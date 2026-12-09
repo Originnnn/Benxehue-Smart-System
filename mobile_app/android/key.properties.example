@@ -1,0 +1,5 @@
+# Sao chép tệp này thành mobile_app/android/key.properties (KHÔNG commit lên Git)
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=benxehue_release
+storeFile=../release-keystore.jks

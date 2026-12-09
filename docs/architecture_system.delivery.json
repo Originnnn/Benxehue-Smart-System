@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "fa2565c3-4423-47c0-8087-b91b1fada5a2",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.html",
+  "specification": {
+    "sha256": "9e8cda03254e8b93a24581514d186ca51ad7b5d41d0ea44c79277044ef41ae36",
+    "bytes": 14993
+  },
+  "artifact": {
+    "sha256": "131f5e6dc201dc7bbf74355562e9c3d00e2bf2db9317be01f09f0916904d539e",
+    "bytes": 989058
+  }
+}

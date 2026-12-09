@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiến Trúc Phân Hệ Giám Sát Cổng Xe Thông Minh (/admin/gate-monitor)",
+    "output": "docs/architecture/gate-monitor-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "iot-edge",
+      "type": "external",
+      "label": "Camera ALPR & RFID UHF",
+      "sublabel": "Edge Gate Hardware",
+      "tag": "X-Gate-Api-Key / HMAC"
+    },
+    {
+      "id": "booth-ui",
+      "type": "frontend",
+      "label": "Gate Monitor Portal",
+      "sublabel": "/admin/gate-monitor",
+      "tag": "SSE + Polling 1s"
+    },
+    {
+      "id": "mobile-staff",
+      "type": "frontend",
+      "label": "Staff Mobile App",
+      "sublabel": "Flutter Ops Client",
+      "tag": "Sanctum Bearer"
+    },
+    {
+      "id": "bank-ipn",
+      "type": "external",
+      "label": "Banking IPN Webhook",
+      "sublabel": "VietQR Napas 247",
+      "tag": "HMAC-SHA256"
+    },
+    {
+      "id": "iot-auth",
+      "type": "security",
+      "label": "VerifyGateDevice",
+      "sublabel": "API Key & Timestamp HMAC",
+      "tag": "throttle:180,1"
+    },
+    {
+      "id": "rbac-mw",
+      "type": "security",
+      "label": "RBAC CheckRole",
+      "sublabel": "admin / staff / manager",
+      "tag": "Session & Sanctum"
+    },
+    {
+      "id": "event-processors",
+      "type": "backend",
+      "label": "Event Processors",
+      "sublabel": "Camera & RFID Fusion"
+    },
+    {
+      "id": "gate-ctrl",
+      "type": "backend",
+      "label": "GateMonitorController",
+      "sublabel": "Thin HTTP Orchestrator"
+    },
+    {
+      "id": "gate-services",
+      "type": "backend",
+      "label": "Domain Services",
+      "sublabel": "Monitor / Deduction / Receipt",
+      "tag": "Simulation Flag"
+    },
+    {
+      "id": "barrier-svc",
+      "type": "backend",
+      "label": "GateBarrierService",
+      "sublabel": "Cache / HTTP Relay + Audit"
+    },
+    {
+      "id": "webhook-ctrl",
+      "type": "backend",
+      "label": "PaymentWebhookController",
+      "sublabel": "IPN Reconciliation"
+    },
+    {
+      "id": "barrier-hw",
+      "type": "external",
+      "label": "Barrier PLC / Relay",
+      "sublabel": "Lane In & Lane Out",
+      "tag": "http_relay / cache"
+    },
+    {
+      "id": "cache-bus",
+      "type": "messagebus",
+      "label": "Gate Cache Bus",
+      "sublabel": "manual_barrier & SSE signal"
+    },
+    {
+      "id": "mysql-db",
+      "type": "database",
+      "label": "Relational Database",
+      "sublabel": "plate_normalized + AuditLog"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Laravel Smart Gate Backend",
+      "wraps": [
+        "iot-auth",
+        "rbac-mw",
+        "event-processors",
+        "gate-ctrl",
+        "gate-services",
+        "barrier-svc",
+        "webhook-ctrl",
+        "cache-bus",
+        "mysql-db"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Auth & RBAC Perimeter",
+      "wraps": ["iot-auth", "rbac-mw"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "iot-to-auth",
+      "from": "iot-edge",
+      "to": "iot-auth",
+      "label": "POST /camera|rfid/event",
+      "variant": "security"
+    },
+    {
+      "id": "auth-to-proc",
+      "from": "iot-auth",
+      "to": "event-processors",
+      "label": "verified payload",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-to-rbac",
+      "from": "booth-ui",
+      "to": "rbac-mw",
+      "label": "SSE / Actions",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mobile-to-rbac",
+      "from": "mobile-staff",
+      "to": "rbac-mw",
+      "label": "REST Sanctum"
+    },
+    {
+      "id": "rbac-to-ctrl",
+      "from": "rbac-mw",
+      "to": "gate-ctrl",
+      "label": "role-checked",
+      "variant": "security"
+    },
+    {
+      "id": "ctrl-to-services",
+      "from": "gate-ctrl",
+      "to": "gate-services",
+      "label": "delegate"
+    },
+    {
+      "id": "ctrl-to-barrier",
+      "from": "gate-ctrl",
+      "to": "barrier-svc",
+      "label": "override"
+    },
+    {
+      "id": "proc-to-barrier",
+      "from": "event-processors",
+      "to": "barrier-svc",
+      "label": "auto open",
+      "variant": "dashed"
+    },
+    {
+      "id": "ipn-to-webhook",
+      "from": "bank-ipn",
+      "to": "webhook-ctrl",
+      "label": "HMAC IPN",
+      "variant": "security"
+    },
+    {
+      "id": "webhook-to-barrier",
+      "from": "webhook-ctrl",
+      "to": "barrier-svc",
+      "label": "paid open",
+      "variant": "dashed"
+    },
+    {
+      "id": "barrier-to-hw",
+      "from": "barrier-svc",
+      "to": "barrier-hw",
+      "label": "HTTP relay + ACK",
+      "variant": "emphasis"
+    },
+    {
+      "id": "barrier-to-cache",
+      "from": "barrier-svc",
+      "to": "cache-bus",
+      "label": "signal & state"
+    },
+    {
+      "id": "proc-to-db",
+      "from": "event-processors",
+      "to": "mysql-db",
+      "label": "events & sessions"
+    },
+    {
+      "id": "services-to-db",
+      "from": "gate-services",
+      "to": "mysql-db",
+      "label": "indexed query"
+    },
+    {
+      "id": "barrier-to-db",
+      "from": "barrier-svc",
+      "to": "mysql-db",
+      "label": "AuditLog"
+    },
+    {
+      "id": "webhook-to-db",
+      "from": "webhook-ctrl",
+      "to": "mysql-db",
+      "label": "wallet & session"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Security Perimeter (P0)",
+      "items": [
+        "VerifyGateDevice validates X-Gate-Api-Key or timestamped HMAC-SHA256",
+        "CheckRole separates staff booth ops from admin wallet & simulation actions",
+        "GATE_SIMULATION_ENABLED disables demo/test-QR flows in production"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Service & Hardware Control (P1)",
+      "items": [
+        "GateBarrierService dispatches cache or http_relay commands and records AuditLog",
+        "GateReceiptService converts VND amounts to Vietnamese words without fallbacks",
+        "Hardware status is fail-closed when missing or stale beyond heartbeat timeout"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Performance & Exception Ops (P2)",
+      "items": [
+        "Indexed plate_normalized columns replace full-table REPLACE() scans",
+        "Staff can correct OCR misreads via /sessions/{id}/correct-plate with audit trail",
+        "SSE closes PHP session lock before streaming to avoid blocking concurrent requests"
+      ]
+    }
+  ]
+}

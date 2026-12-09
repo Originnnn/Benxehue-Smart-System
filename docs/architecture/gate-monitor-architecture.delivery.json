@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "460c8a7a-f24f-43ca-a794-cb7694085796",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-gate-monitor-20261206\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\gate-monitor-architecture.html",
+  "specification": {
+    "sha256": "0b66a87ff23394a0b04f64a99a67c991789c41e34dcd76b7ac1ef27955f306d8",
+    "bytes": 6496
+  },
+  "artifact": {
+    "sha256": "fa642c5b6f60514bdf362a36da53709acff16142b7bd72c711eb600175bc12f7",
+    "bytes": 965408
+  }
+}

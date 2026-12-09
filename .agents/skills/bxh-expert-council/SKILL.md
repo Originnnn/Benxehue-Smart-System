@@ -1,0 +1,37 @@
+---
+name: bxh-expert-council
+description: Use when the user asks to convene project experts, run a multi-domain design review or codebase audit, get proactive improvement suggestions across Kiosk Rental System, record a new field pitfall into an expert handbook, or handle a cross-cutting issue spanning backend, ALPR, and edge hardware.
+---
+
+# Điều phối Hội đồng Chuyên gia — Bến xe Huế (`bxh-expert-council`)
+
+## Danh sách Chuyên gia của Dự án
+- **Đang hoạt động (3)**:
+  - `bxh-backend-fintech`: Laravel 13.8, DB schema, RBAC/Sanctum/HMAC, VietQR/VETC, hợp đồng & công nợ (`kiosk_rental/`).
+  - `bxh-alpr-vision`: YOLOv8, LPRNet, `fast-plate-ocr`, `PlateParser`, `VehicleTracker`, ROI hai vùng, ONNX (`ai_service/`, `datasets/`).
+  - `bxh-edge-iot`: USB Relay CH340, `http_relay_server.py`, RFID bridge, SQLite offline resolver, NSSM & Docker (`scripts/`, `simulators/`, `deploy/`).
+- **Kế hoạch mở rộng (Chưa tạo)**: `bxh-mobile-flutter`, `bxh-architect-domain`, `bxh-qa-auditor`.
+
+## 3 Chế độ Vận hành
+
+### 1. Gọi Đích danh 1 Chuyên gia
+- Mở và làm đúng theo `SKILL.md`, `references/codebase-map.md`, `references/known-pitfalls.md` của chuyên gia liên quan.
+- Kiểm tra file code thật trước khi góp ý hay đề xuất chỉnh sửa.
+
+### 2. Họp Hội đồng Song song (Audit / Phản biện / Đề xuất nâng cấp)
+Áp dụng khi người dùng yêu cầu rà soát toàn diện, góp ý kiến trúc hoặc đánh giá tính năng liên phân hệ (ví dụ: Camera ALPR → Laravel Webhook/Gate → Relay COM13):
+1. Gọi song song các subagent độc lập bằng `invoke_subagent` (`TypeName: "research"` cho audit chỉ đọc, mỗi subagent mang 1 `Role` chuyên gia cụ thể).
+2. Prompt bắt buộc mỗi subagent đọc `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md` của mình, sau đó đối chiếu trực tiếp mã nguồn thật trong phân hệ được giao.
+3. Điều phối viên tổng hợp thành 1 báo cáo duy nhất theo thứ tự:
+   - **Critical** (rủi ro tiền, bảo mật, kẹt barie, sai biển số)
+   - **Important** (lệch API contract, hiệu năng, thiếu test)
+   - **Đề xuất cải tiến** (nâng độ tin cậy production)
+   - **Xung đột liên phân hệ** (lệch port, auth header, CLI flags, schema giữa các service)
+4. **Dừng xác nhận trước khi sửa code**: Áp dụng mục ⑤ của `AGENTS.md` gốc (bật pop-up `ask_question` kèm gợi ý Model/Thinking Effort) để người dùng chọn hạng mục cần sửa.
+
+### 3. Nạp Lỗi Thực địa & Cập nhật Bản đồ
+- **Khi người dùng kể lỗi thực địa mới**: Định tuyến ghi vào mục `## Nhật ký Lỗi Thực địa (Đã ghi nhận)` trong `references/known-pitfalls.md` của đúng chuyên gia (dùng chuẩn 6 dòng `PITFALL-*-XX`, không bịa thêm chi tiết người dùng chưa nói).
+- **Khi thay đổi schema/API/CLI lớn**: Cập nhật ngắn gọn `references/codebase-map.md` của chuyên gia tương ứng ngay sau khi test pass.
+
+## Nguyên tắc Chống Ảo giác
+- Cấm nhận xét chung chung không dẫn chứng. Mọi phát hiện phải kèm đường dẫn file, tên symbol/bảng/endpoint thật, hoặc output log lệnh kiểm chứng.

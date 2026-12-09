@@ -1,0 +1,289 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\candidate.json",
+    "sha256": "9e8cda03254e8b93a24581514d186ca51ad7b5d41d0ea44c79277044ef41ae36",
+    "bytes": 14993
+  },
+  "artifact": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.html",
+    "sha256": "131f5e6dc201dc7bbf74355562e9c3d00e2bf2db9317be01f09f0916904d539e",
+    "bytes": 989058
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.finalize.json",
+    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-27T14:27:40.984Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5750,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 6,
+      "routesOverSuggestedBends": 11
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "from": "payment_hub",
+            "to": "vietqr_gateway",
+            "label": "Mã VietQR EMVCo",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "right": {
+            "from": "mobile_fleet",
+            "to": "payment_hub",
+            "label": "Tra Cứu Ví VETC",
+            "collectionIndex": 14,
+            "artifactIndex": 15
+          },
+          "point": [
+            654,
+            343.95
+          ],
+          "sharedNode": "payment_hub"
+        },
+        {
+          "left": {
+            "from": "vietqr_gateway",
+            "to": "payment_hub",
+            "label": "Webhook IPN",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "right": {
+            "from": "mobile_fleet",
+            "to": "payment_hub",
+            "label": "Tra Cứu Ví VETC",
+            "collectionIndex": 14,
+            "artifactIndex": 15
+          },
+          "point": [
+            654,
+            408
+          ],
+          "sharedNode": "payment_hub"
+        },
+        {
+          "left": {
+            "from": "mobile_staff",
+            "to": "kiosk_contract_service",
+            "label": "Chỉ Số Điện Nước",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "right": {
+            "from": "mobile_merchant",
+            "to": "kiosk_contract_service",
+            "label": "Xem Hóa Đơn Quầy",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            214,
+            555
+          ],
+          "sharedNode": "kiosk_contract_service"
+        },
+        {
+          "left": {
+            "from": "mobile_merchant",
+            "to": "kiosk_contract_service",
+            "label": "Xem Hóa Đơn Quầy",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "right": {
+            "from": "parking_billing_service",
+            "to": "database_rdbms",
+            "label": "Lưu Phiên Xe",
+            "collectionIndex": 19,
+            "artifactIndex": 20
+          },
+          "point": [
+            422.5,
+            555
+          ]
+        },
+        {
+          "left": {
+            "from": "kiosk_contract_service",
+            "to": "database_rdbms",
+            "label": "Hợp Đồng &amp; Hóa Đơn",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "right": {
+            "from": "kiosk_contract_service",
+            "to": "media_storage",
+            "label": "Xuất DOCX / Ảnh",
+            "collectionIndex": 17,
+            "artifactIndex": 18
+          },
+          "point": [
+            256,
+            636
+          ],
+          "sharedNode": "kiosk_contract_service"
+        },
+        {
+          "left": {
+            "from": "kiosk_contract_service",
+            "to": "gemini_api",
+            "label": "OCR CCCD &amp; Chatbot",
+            "collectionIndex": 18,
+            "artifactIndex": 19
+          },
+          "right": {
+            "from": "parking_billing_service",
+            "to": "database_rdbms",
+            "label": "Lưu Phiên Xe",
+            "collectionIndex": 19,
+            "artifactIndex": 20
+          },
+          "point": [
+            365,
+            587
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "from": "gate_hardware",
+            "to": "ai_stream_reader",
+            "label": "RTSP Stream 2K",
+            "collectionIndex": 0,
+            "artifactIndex": 1
+          },
+          "bends": 3,
+          "stretch": 1.3
+        },
+        {
+          "relationship": {
+            "from": "gate_hardware",
+            "to": "sensor_fusion_service",
+            "label": "Bản Tin Thẻ RFID",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "from": "ai_stream_reader",
+            "to": "ai_detector",
+            "label": "Video Frames",
+            "collectionIndex": 2,
+            "artifactIndex": 3
+          },
+          "bends": 3,
+          "stretch": 1.107
+        },
+        {
+          "relationship": {
+            "from": "ai_detector",
+            "to": "ai_ocr_engine",
+            "label": "Crop Biển Số",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "bends": 3,
+          "stretch": 1.336
+        },
+        {
+          "relationship": {
+            "from": "sensor_fusion_service",
+            "to": "parking_billing_service",
+            "label": "Đồng Bộ Vào/Ra",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 3,
+          "stretch": 1.11
+        },
+        {
+          "relationship": {
+            "from": "payment_hub",
+            "to": "vietqr_gateway",
+            "label": "Mã VietQR EMVCo",
+            "collectionIndex": 9,
+            "artifactIndex": 10
+          },
+          "bends": 3,
+          "stretch": 1
+        },
+        {
+          "relationship": {
+            "from": "vietqr_gateway",
+            "to": "payment_hub",
+            "label": "Webhook IPN",
+            "collectionIndex": 11,
+            "artifactIndex": 12
+          },
+          "bends": 3,
+          "stretch": 1.201
+        },
+        {
+          "relationship": {
+            "from": "kiosk_contract_service",
+            "to": "database_rdbms",
+            "label": "Hợp Đồng &amp; Hóa Đơn",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "bends": 3,
+          "stretch": 1.093
+        }
+      ],
+      "truncated": true
+    },
+    "hints": [
+      "kiosk_contract_service has 5 relationships facing its right side, which fits 3 ports: make that side at least 88px, or move some of those neighbours so they face another side of kiosk_contract_service.",
+      "payment_hub → vietqr_gateway and mobile_fleet → payment_hub cross next to payment_hub: move node vietqr_gateway or mobile_fleet so the two reach payment_hub from different sides (for example one level with it, one directly above or below it).",
+      "vietqr_gateway → payment_hub and mobile_fleet → payment_hub cross next to payment_hub: move node vietqr_gateway or mobile_fleet so the two reach payment_hub from different sides (for example one level with it, one directly above or below it).",
+      "mobile_staff → kiosk_contract_service and mobile_merchant → kiosk_contract_service cross next to kiosk_contract_service: move node mobile_staff or mobile_merchant so the two reach kiosk_contract_service from different sides (for example one level with it, one directly above or below it).",
+      "mobile_merchant → kiosk_contract_service crosses parking_billing_service → database_rdbms: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "kiosk_contract_service → database_rdbms and kiosk_contract_service → media_storage cross next to kiosk_contract_service: move node database_rdbms or media_storage so the two reach kiosk_contract_service from different sides (for example one level with it, one directly above or below it).",
+      "kiosk_contract_service → gemini_api crosses parking_billing_service → database_rdbms: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "gate_hardware → ai_stream_reader needs 3 bends: move node gate_hardware or ai_stream_reader so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

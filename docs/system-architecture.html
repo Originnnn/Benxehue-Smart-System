@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kiosk Rental System - Architecture Diagram</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f1f5f9;
+            color: #334155;
+            margin: 0;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+            padding: 40px;
+            max-width: 1100px;
+            width: 1000px;
+        }
+        h1 {
+            text-align: center;
+            color: #0f172a;
+            margin-bottom: 10px;
+            font-size: 28px;
+        }
+        .description {
+            text-align: center;
+            color: #64748b;
+            margin-bottom: 40px;
+            line-height: 1.6;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .diagram-container {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 30px;
+            overflow-x: auto;
+        }
+        .legend-container {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 10px;
+            padding-top: 20px;
+            border-top: 1px solid #e2e8f0;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            font-size: 14px;
+            color: #475569;
+        }
+        .legend-color {
+            width: 18px;
+            height: 18px;
+            border-radius: 4px;
+            margin-right: 8px;
+            border: 2px solid;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Kiến Trúc Hệ Thống - Kiosk Rental System</h1>
+        <p class="description">
+            Sơ đồ kiến trúc thể hiện cấu trúc tổng thể của hệ thống cho thuê ki-ốt (Kiosk Rental System). Luồng tương tác bắt đầu từ người dùng qua trình duyệt web, gửi HTTP requests tới máy chủ ứng dụng Laravel. Yêu cầu đi qua hệ thống Routes, qua lớp xác thực phân quyền (Auth), sau đó được xử lý bởi Controllers và Services. Models tương tác với CSDL MySQL thông qua Eloquent ORM, và kết quả được trả về qua hệ thống Views (Blade) dưới dạng Dashboard hoặc Báo cáo.
+        </p>
+        
+        <div class="diagram-container">
+            <svg width="900" height="850" viewBox="0 0 900 850" xmlns="http://www.w3.org/2000/svg">
+                <!-- Styles for SVG -->
+                <style>
+                    .box { stroke-width: 2px; rx: 8px; ry: 8px; }
+                    .box-laravel { fill: #f8fafc; stroke: #ef4444; stroke-width: 2px; stroke-dasharray: 6,6; rx: 12px; }
+                    
+                    .node-actor { fill: #ffffff; stroke: #64748b; }
+                    .node-browser { fill: #ffffff; stroke: #3b82f6; }
+                    .node-routing { fill: #e0f2fe; stroke: #0ea5e9; }
+                    .node-auth { fill: #fef9c3; stroke: #eab308; }
+                    .node-controller { fill: #dcfce7; stroke: #22c55e; }
+                    .node-service { fill: #ffedd5; stroke: #f97316; }
+                    .node-view { fill: #fae8ff; stroke: #d946ef; }
+                    .node-model { fill: #f3e8ff; stroke: #a855f7; }
+                    
+                    .text-bold { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 15px; font-weight: 600; fill: #1e293b; }
+                    .text-normal { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 13px; fill: #475569; }
+                    .text-laravel { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-size: 18px; font-weight: 700; fill: #ef4444; }
+                    
+                    .line { stroke: #94a3b8; stroke-width: 2px; fill: none; }
+                    .arrow { stroke: #94a3b8; stroke-width: 2px; fill: none; marker-end: url(#arrowhead); }
+                    .arrow-bi { stroke: #94a3b8; stroke-width: 2px; fill: none; marker-start: url(#arrowhead-rev); marker-end: url(#arrowhead); }
+                </style>
+                
+                <!-- Markers & Filters -->
+                <defs>
+                    <marker id="arrowhead" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8" />
+                    </marker>
+                    <marker id="arrowhead-rev" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                        <path d="M 10 0 L 0 5 L 10 10 z" fill="#94a3b8" />
+                    </marker>
+                    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%">
+                        <feDropShadow dx="0" dy="4" stdDeviation="4" flood-opacity="0.08" />
+                    </filter>
+                </defs>
+                
+                <!-- Actors -->
+                <g transform="translate(200, 50)" filter="url(#shadow)">
+                    <rect x="-80" y="0" width="160" height="50" class="box node-actor" />
+                    <text x="0" y="30" class="text-bold" text-anchor="middle">Admin</text>
+                </g>
+                <g transform="translate(700, 50)" filter="url(#shadow)">
+                    <rect x="-80" y="0" width="160" height="50" class="box node-actor" />
+                    <text x="0" y="30" class="text-bold" text-anchor="middle">Người thuê ki-ốt</text>
+                </g>
+                
+                <!-- Browser -->
+                <g transform="translate(450, 150)" filter="url(#shadow)">
+                    <rect x="-180" y="0" width="360" height="50" class="box node-browser" />
+                    <text x="0" y="30" class="text-bold" text-anchor="middle">Trình duyệt Web (Client)</text>
+                </g>
+                
+                <!-- Arrows: Actors -> Browser -->
+                <path d="M 200 100 L 200 175 L 270 175" class="arrow" />
+                <path d="M 700 100 L 700 175 L 630 175" class="arrow" />
+                
+                <!-- Laravel App Container -->
+                <rect x="100" y="260" width="700" height="430" class="box-laravel" />
+                <text x="120" y="290" class="text-laravel">Laravel Application</text>
+                
+                <!-- HTTP Request -->
+                <path d="M 450 200 L 450 290" class="arrow-bi" />
+                <text x="460" y="240" class="text-normal">HTTP / HTTPS</text>
+                
+                <!-- Routing -->
+                <g transform="translate(450, 300)" filter="url(#shadow)">
+                    <rect x="-150" y="0" width="300" height="50" class="box node-routing" />
+                    <text x="0" y="30" class="text-bold" text-anchor="middle">Routes</text>
+                </g>
+                
+                <!-- Auth -->
+                <g transform="translate(450, 380)" filter="url(#shadow)">
+                    <rect x="-150" y="0" width="300" height="50" class="box node-auth" />
+                    <text x="0" y="30" class="text-bold" text-anchor="middle">Authentication &amp; Authorization</text>
+                </g>
+                
+                <path d="M 450 350 L 450 380" class="arrow-bi" />
+                
+                <!-- Controllers -->
+                <g transform="translate(450, 470)" filter="url(#shadow)">
+                    <rect x="-150" y="0" width="300" height="60" class="box node-controller" />
+                    <text x="0" y="25" class="text-bold" text-anchor="middle">Controllers</text>
+                    <text x="0" y="45" class="text-normal" text-anchor="middle">KioskController, DashboardController...</text>
+                </g>
+                
+                <path d="M 450 430 L 450 470" class="arrow-bi" />
+                
+                <!-- Services -->
+                <g transform="translate(710, 470)" filter="url(#shadow)">
+                    <rect x="-90" y="0" width="180" height="60" class="box node-service" />
+                    <text x="0" y="25" class="text-bold" text-anchor="middle">Services / Logic</text>
+                    <text x="0" y="45" class="text-normal" text-anchor="middle">Business Rules</text>
+                </g>
+                
+                <path d="M 600 500 L 620 500" class="arrow-bi" />
+                
+                <!-- Views -->
+                <g transform="translate(210, 470)" filter="url(#shadow)">
+                    <rect x="-80" y="0" width="160" height="80" class="box node-view" />
+                    <text x="0" y="25" class="text-bold" text-anchor="middle">Views (Blade)</text>
+                    <text x="0" y="45" class="text-normal" text-anchor="middle">Dashboard / UI</text>
+                    <text x="0" y="65" class="text-normal" text-anchor="middle">Báo cáo (Reports)</text>
+                </g>
+                
+                <path d="M 300 500 L 290 500" class="arrow-bi" />
+                
+                <!-- Models -->
+                <g transform="translate(450, 580)" filter="url(#shadow)">
+                    <rect x="-250" y="0" width="500" height="55" class="box node-model" />
+                    <text x="0" y="22" class="text-bold" text-anchor="middle">Models (Eloquent ORM)</text>
+                    <text x="0" y="42" class="text-normal" text-anchor="middle">User, Role, Kiosk, Contract, Payment, RentalRequest...</text>
+                </g>
+                
+                <path d="M 450 530 L 450 580" class="arrow-bi" />
+                <path d="M 710 530 L 710 607 L 700 607" class="arrow-bi" />
+                
+                <!-- Database -->
+                <g transform="translate(450, 750)" filter="url(#shadow)">
+                    <path d="M -90 -20 L -90 40 A 90 25 0 0 0 90 40 L 90 -20" fill="#f1f5f9" stroke="#475569" stroke-width="2" />
+                    <ellipse cx="0" cy="-20" rx="90" ry="25" fill="#e2e8f0" stroke="#475569" stroke-width="2" />
+                    <text x="0" y="20" class="text-bold" text-anchor="middle">MySQL Database</text>
+                </g>
+                
+                <path d="M 450 635 L 450 725" class="arrow-bi" />
+                
+            </svg>
+        </div>
+        
+        <div class="legend-container">
+            <div class="legend-item"><div class="legend-color" style="background-color: #ffffff; border-color: #64748b;"></div> Người dùng</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #ffffff; border-color: #3b82f6;"></div> Trình duyệt / Client</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #e0f2fe; border-color: #0ea5e9;"></div> Routes</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #fef9c3; border-color: #eab308;"></div> Auth/Middleware</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #dcfce7; border-color: #22c55e;"></div> Controllers</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #ffedd5; border-color: #f97316;"></div> Services</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #fae8ff; border-color: #d946ef;"></div> Views / UI</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #f3e8ff; border-color: #a855f7;"></div> Models</div>
+            <div class="legend-item"><div class="legend-color" style="background-color: #f1f5f9; border-color: #475569;"></div> Database</div>
+        </div>
+    </div>
+</body>
+</html>

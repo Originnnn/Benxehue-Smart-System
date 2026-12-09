@@ -1,0 +1,3 @@
+[submodule "kiosk_rental"]
+	path = kiosk_rental
+	url = https://github.com/Originnnn/Kiosk_Rental_System.git

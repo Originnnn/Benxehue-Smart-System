@@ -1,0 +1,494 @@
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/currency_formatter.dart';
+import '../data/merchant_repository.dart';
+import '../domain/merchant_models.dart';
+
+class InvoiceVatDetailScreen extends StatefulWidget {
+  const InvoiceVatDetailScreen({
+    super.key,
+    this.invoiceType,
+    this.invoiceId,
+    this.invoiceNumber = '--',
+    this.lookupCode = '--',
+    this.issueDate = '--',
+    this.dueDate = '--',
+    this.kioskCode = 'Kiosk',
+    this.merchantName = 'Chủ Kiosk',
+    this.totalAmount = 0,
+    this.isPaid = false,
+    this.lineItems,
+    this.contractCode,
+    this.customerTaxId,
+    this.receiptUrl,
+  });
+
+  final String? invoiceType;
+  final int? invoiceId;
+  final String invoiceNumber;
+  final String lookupCode;
+  final String issueDate;
+  final String dueDate;
+  final String kioskCode;
+  final String merchantName;
+  final double totalAmount;
+  final bool isPaid;
+  final List<MerchantInvoiceLineItem>? lineItems;
+  final String? contractCode;
+  final String? customerTaxId;
+  final String? receiptUrl;
+
+  @override
+  State<InvoiceVatDetailScreen> createState() => _InvoiceVatDetailScreenState();
+}
+
+class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
+  MerchantInvoiceDetail? _detail;
+  bool _isLoading = false;
+  bool _isExportingPdf = false;
+  String? _activeType;
+  int? _activeId;
+  List<({String type, int id, String code, String label})> _availableInvoices = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _activeType = widget.invoiceType;
+    _activeId = widget.invoiceId;
+    if (_activeType != null && _activeId != null) {
+      Future.microtask(_loadInvoiceDetail);
+    } else {
+      Future.microtask(_loadLatestMerchantInvoice);
+    }
+  }
+
+  Future<void> _loadLatestMerchantInvoice() async {
+    try {
+      final repo = ProviderScope.containerOf(context, listen: false).read(merchantRepositoryProvider);
+      if (!mounted) return;
+      setState(() => _isLoading = true);
+
+      final bills = await repo.fetchUtilityBills();
+      final schedules = await repo.fetchRentSchedules();
+      final list = <({String type, int id, String code, String label})>[
+        ...bills.map((b) => (type: 'utility', id: b.id, code: b.referenceCode, label: 'Điện nước ${b.billingMonth} (${b.kioskCode})')),
+        ...schedules.map((s) => (type: 'rent', id: s.id, code: '${s.contractCode}-K${s.id}', label: 'Tiền thuê ${s.dueDateFormatted} (${s.kioskCode})')),
+      ];
+
+      if (!mounted) return;
+      setState(() => _availableInvoices = list);
+
+      if (list.isNotEmpty) {
+        _activeType = list.first.type;
+        _activeId = list.first.id;
+        await _loadInvoiceDetail();
+      } else {
+        setState(() => _isLoading = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _loadInvoiceDetail() async {
+    if (_activeType == null || _activeId == null) return;
+    try {
+      final repo = ProviderScope.containerOf(context, listen: false).read(merchantRepositoryProvider);
+      if (!mounted) return;
+      setState(() => _isLoading = true);
+      final fetched = await repo.fetchInvoiceDetail(
+        invoiceType: _activeType!,
+        invoiceId: _activeId!,
+      );
+      if (!mounted) return;
+      setState(() {
+        _detail = fetched;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
+  }
+
+  Future<void> _downloadAndSharePdf() async {
+    if (_activeType == null || _activeId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chưa có chứng từ cụ thể để xuất PDF.')),
+      );
+      return;
+    }
+    setState(() => _isExportingPdf = true);
+    try {
+      final repo = ProviderScope.containerOf(context, listen: false).read(merchantRepositoryProvider);
+      final bytes = await repo.downloadInvoicePdfBytes(
+        invoiceType: _activeType!,
+        invoiceId: _activeId!,
+      );
+      final tempDir = await getTemporaryDirectory();
+      final safeCode = _invoiceNumber.replaceAll(RegExp(r'[^A-Za-z0-9\-_]'), '_');
+      final file = File('${tempDir.path}/ChungTu_$safeCode.pdf');
+      await file.writeAsBytes(bytes, flush: true);
+
+      if (!mounted) return;
+      setState(() => _isExportingPdf = false);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text: 'Chứng từ điện tử Bến xe Huế - $_invoiceNumber',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isExportingPdf = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Không xuất được PDF: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _callHotline() async {
+    final uri = Uri(scheme: 'tel', path: '02343813226');
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Hotline Bến xe Huế: 0234.3813.226')),
+      );
+    }
+  }
+
+  String get _invoiceNumber => _detail?.invoiceCode.isNotEmpty == true ? _detail!.invoiceCode : widget.invoiceNumber;
+  String get _lookupCode => widget.lookupCode != '--' ? widget.lookupCode : 'EINV-$_invoiceNumber';
+  String get _issueDate => _detail?.issueDate.isNotEmpty == true ? _detail!.issueDate : widget.issueDate;
+  String get _dueDate => _detail?.dueDate.isNotEmpty == true ? _detail!.dueDate : widget.dueDate;
+  String get _kioskLabel => _detail != null
+      ? '${_detail!.kioskCode} - ${_detail!.kioskName}'
+      : widget.kioskCode;
+  String get _merchantName => _detail?.customerName.isNotEmpty == true ? _detail!.customerName : widget.merchantName;
+  double get _totalAmount => _detail != null ? _detail!.totalAmount : widget.totalAmount;
+  bool get _isPaid => _detail != null ? _detail!.status == 'paid' : widget.isPaid;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = _detail?.items ??
+        widget.lineItems ??
+        [
+          MerchantInvoiceLineItem(
+            title: 'Khoản thu mặt bằng / dịch vụ $_kioskLabel',
+            detail: 'Kỳ hóa đơn: $_issueDate',
+            amount: _totalAmount,
+          ),
+        ];
+
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      appBar: AppBar(
+        title: const Text('Hóa Đơn Điện Tử VAT'),
+        actions: [
+          IconButton(
+            tooltip: 'Sao chép liên kết',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () {
+              final url = _detail?.receiptUrl ?? widget.receiptUrl ?? _lookupCode;
+              Clipboard.setData(ClipboardData(text: url));
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Đã sao chép thông tin tra cứu hóa đơn: $url')),
+              );
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: LinearProgressIndicator(color: AppTheme.brandPrimary),
+            ),
+          if (_availableInvoices.length > 1) ...[
+            DropdownButtonFormField<String>(
+              initialValue: '$_activeType:$_activeId',
+              decoration: const InputDecoration(
+                labelText: 'Chọn chứng từ cần xem',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: _availableInvoices
+                  .map(
+                    (inv) => DropdownMenuItem(
+                      value: '${inv.type}:${inv.id}',
+                      child: Text('${inv.code} • ${inv.label}', overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) {
+                if (val == null) return;
+                final parts = val.split(':');
+                if (parts.length == 2) {
+                  _activeType = parts[0];
+                  _activeId = int.tryParse(parts[1]);
+                  _loadInvoiceDetail();
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+          ],
+          // Header Status Badge
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: _isPaid
+                    ? [AppTheme.brandEmerald, const Color(0xFF0F766E)]
+                    : [AppTheme.brandPrimary, const Color(0xFF004D3B)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        'Số HĐ: $_invoiceNumber',
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _isPaid ? Colors.white : AppTheme.brandAmber,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _isPaid ? 'ĐÃ THANH TOÁN' : 'CHỜ THANH TOÁN',
+                        style: TextStyle(
+                          color: _isPaid ? AppTheme.brandEmerald : Colors.black,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                const Text('TỔNG TIỀN THANH TOÁN', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                const SizedBox(height: 4),
+                Text(
+                  CurrencyFormatter.formatVnd(_totalAmount),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 28,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Hạn thanh toán: $_dueDate • Mã tra cứu CQT: $_lookupCode',
+                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Parties Details Card
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppTheme.cardBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('ĐƠN VỊ PHÁT HÀNH', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                  const SizedBox(height: 4),
+                  const Text('CÔNG TY CỔ PHẦN BẾN XE HUẾ', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  const Text('Đ/c: 97 An Dương Vương, TP. Huế • ĐT: 0234.3813.226', style: TextStyle(fontSize: 12, color: AppTheme.textMuted)),
+                  const Divider(height: 24),
+                  const Text('KHÁCH HÀNG / TIỂU THƯƠNG', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                  const SizedBox(height: 4),
+                  Text('$_merchantName - $_kioskLabel', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  Text(
+                    'CCCD/MST: ${_detail?.customerCccd ?? widget.customerTaxId ?? "--"} • Hợp đồng: ${_detail?.contractCode ?? widget.contractCode ?? "--"}',
+                    style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Itemized Breakdown
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppTheme.cardBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('CHI TIẾT DỊCH VỤ & CHỈ SỐ TIÊU THỤ', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  const Divider(height: 20),
+                  ...items.asMap().entries.map((entry) {
+                    final item = entry.value;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _buildLineItem(
+                        title: '${entry.key + 1}. ${item.title}',
+                        detail: item.detail,
+                        amount: '${CurrencyFormatter.formatVnd(item.amount).replaceAll(' VNĐ', '')} đ',
+                      ),
+                    );
+                  }),
+                  const Divider(height: 16),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('TỔNG CỘNG TIỀN THANH TOÁN:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                      const SizedBox(width: 8),
+                      Text(
+                        CurrencyFormatter.formatVnd(_totalAmount),
+                        style: const TextStyle(
+                          color: AppTheme.brandPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Digital signature status
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFF86EFAC), width: 1.5),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDCFCE7),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFF22C55E), width: 2),
+                  ),
+                  child: const Icon(Icons.verified_rounded, color: Color(0xFF15803D), size: 30),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'CHỨNG TỪ ĐIỆN TỬ BẾN XE HUẾ',
+                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Color(0xFF166534), letterSpacing: 0.3),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text('Đơn vị phát hành: CÔNG TY CỔ PHẦN BẾN XE HUẾ', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF15803D))),
+                      Text('Ngày lập: $_issueDate • Mã: $_invoiceNumber', style: const TextStyle(fontSize: 10.5, color: Color(0xFF166534))),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          if (!_isPaid) ...[
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppTheme.brandPrimary,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: _invoiceNumber));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Vui lòng thanh toán hóa đơn $_invoiceNumber tại màn hình Hóa đơn & Nộp cước.')),
+                );
+              },
+              icon: const Icon(Icons.qr_code),
+              label: const Text('Thanh toán VietQR Ngay'),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.brandPrimary,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+            onPressed: _isExportingPdf ? null : _downloadAndSharePdf,
+            icon: _isExportingPdf
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.picture_as_pdf_outlined),
+            label: Text(_isExportingPdf ? 'Đang tạo tệp PDF...' : 'Tải & Chia sẻ Chứng Từ PDF'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              side: const BorderSide(color: AppTheme.cardBorder),
+            ),
+            onPressed: _callHotline,
+            icon: const Icon(Icons.phone_in_talk_outlined, color: AppTheme.brandPrimary),
+            label: const Text('Gọi Hotline Kế Toán (0234.3813.226)', style: TextStyle(color: AppTheme.darkSlate, fontWeight: FontWeight.w600)),
+          ),
+          const SizedBox(height: 20),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLineItem({required String title, required String detail, required String amount}) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.darkSlate)),
+              const SizedBox(height: 2),
+              Text(detail, style: const TextStyle(fontSize: 11, color: AppTheme.textMuted)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(amount, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.darkSlate)),
+      ],
+    );
+  }
+}

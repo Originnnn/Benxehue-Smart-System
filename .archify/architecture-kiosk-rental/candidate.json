@@ -1,0 +1,382 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiến Trúc Tổng Thể Hệ Sinh Thái Bến Xe Thông Minh & Quản Trị Kiosk",
+    "subtitle": "Hệ thống liên thông đa tầng: Thiết bị Cổng & Edge AI YOLOv8n, Laravel 13 Core Hub, Flutter Mobile 3 Roles & VietQR/VETC",
+    "output": "docs/architecture_system.html",
+    "quality_profile": "showcase",
+    "visual_preset": "signal-flow",
+    "animation": "trace"
+  },
+  "components": [
+    {
+      "id": "gate_hardware",
+      "type": "external",
+      "label": "Thiết Bị Cổng Bến Xe",
+      "sublabel": "Camera 2K IP + RFID UHF + Barie",
+      "tag": "In/Out Gate Lanes",
+      "pos": [50, 60],
+      "size": [170, 60],
+      "explanation": "Bố trí tại Cổng 1 Bến xe Huế: Thu nhận luồng video 2K, nhận diện sóng vô tuyến EPC/TID thẻ xe khách và chấp hành lệnh nâng/hạ cần barie điện cơ tự động."
+    },
+    {
+      "id": "ai_stream_reader",
+      "type": "backend",
+      "label": "Thu & Đệm Luồng RTSP",
+      "sublabel": "ai_service/stream_reader.py",
+      "tag": "RTSP Buffer & OpenCV",
+      "pos": [260, 60],
+      "size": [160, 60],
+      "explanation": "Thu nhận luồng RTSP thời gian thực từ 02 Camera IP Cổng Vào và Cổng Ra; đệm khung hình bằng luồng đa nhiệm (Threaded Buffer) chống nghẽn đường truyền."
+    },
+    {
+      "id": "ai_detector",
+      "type": "backend",
+      "label": "YOLOv8n Nhận Diện Xe",
+      "sublabel": "ai_service/detector.py + weights",
+      "tag": "Object Detection",
+      "pos": [460, 60],
+      "size": [160, 60],
+      "explanation": "Mô hình mạng nơ-ron YOLOv8n tối ưu cho phần cứng biên trạm; phát hiện vùng xe ô tô/xe khách và cắt tọa độ bounding box biển số xe độ nét cao."
+    },
+    {
+      "id": "ai_ocr_engine",
+      "type": "backend",
+      "label": "Nhận Dạng OCR & ALPR",
+      "sublabel": "ai_service/ocr_engine.py",
+      "tag": "PaddleOCR + CLAHE",
+      "pos": [660, 60],
+      "size": [160, 60],
+      "explanation": "Nắn thẳng phối cảnh hình ảnh biển số, tiền xử lý tăng tương phản CLAHE, đọc chuỗi ký tự OCR, phân loại màu sơn xe và đối soát theo Thông tư 24/2023/TT-BCA."
+    },
+    {
+      "id": "cache_memory",
+      "type": "database",
+      "label": "RAM Cache Khử Trùng",
+      "sublabel": "Sliding Window Buffer",
+      "tag": "Cache RAM (TTL 8-10s)",
+      "pos": [50, 190],
+      "size": [170, 64],
+      "explanation": "Lưu trữ khóa bộ nhớ đệm phục vụ thuật toán Sliding Window khử đọc trùng lặp bản tin RFID và Camera; lưu vết nhịp tim (Heartbeat) của các thiết bị cổng kiểm soát."
+    },
+    {
+      "id": "sensor_fusion_service",
+      "type": "backend",
+      "label": "Dung Hợp Đa Cảm Biến",
+      "sublabel": "CameraEventProcessor & Rfid",
+      "tag": "Multi-Sensor Fusion",
+      "pos": [260, 190],
+      "size": [170, 64],
+      "explanation": "Khử đọc trùng sóng RFID bằng thuật toán Sliding Window Cache (8s-10s); dung hợp tín hiệu Camera và Thẻ RFID trong cửa sổ thời gian Delta-t <= 5s để phát hiện gian lận tráo thẻ."
+    },
+    {
+      "id": "parking_billing_service",
+      "type": "backend",
+      "label": "Quản Lý Phiên & Cước Đỗ",
+      "sublabel": "VehicleEntryExit & Pricing",
+      "tag": "Check-in/Out & Fares",
+      "pos": [480, 190],
+      "size": [170, 64],
+      "explanation": "Khởi tạo và đối soát phiên xe vào/ra bến; tính cước lũy tiến theo loại xe (16/29/45 chỗ), áp dụng chính sách miễn phí 15 phút đầu và phụ thu lưu đêm qua mốc 24:00."
+    },
+    {
+      "id": "payment_hub",
+      "type": "backend",
+      "label": "Thanh Toán Điện Tử",
+      "sublabel": "VietQrGenerator & VetcWallet",
+      "tag": "VietQR & VETC Wallet",
+      "pos": [720, 190],
+      "size": [160, 64],
+      "explanation": "Tự động sinh mã VietQR động chuẩn EMVCo hiển thị tại cổng ra cho xe vãng lai; trừ trực tiếp số dư ví trả trước VETC cho phương tiện đội xe ký hợp đồng cố định."
+    },
+    {
+      "id": "vietqr_gateway",
+      "type": "external",
+      "label": "Cổng VietQR Napas 247",
+      "sublabel": "Interbank Network & IPN",
+      "tag": "Instant Payment",
+      "pos": [480, 320],
+      "size": [170, 64],
+      "explanation": "Hạ tầng chuyển mạch tài chính Napas: Khởi tạo mã QR động EMVCo 24/7 và gửi phản hồi Webhook IPN tự động khi tài xế hoặc tiểu thương chuyển khoản thành công."
+    },
+    {
+      "id": "vetc_system",
+      "type": "external",
+      "label": "Thu Phí Tự Động VETC",
+      "sublabel": "ETC Clearing Network",
+      "tag": "Non-Stop Tolling",
+      "pos": [720, 320],
+      "size": [160, 64],
+      "explanation": "Hạ tầng thu phí giao thông không dừng: Kết nối tài khoản định danh phương tiện, trừ cước lưu thông tự động qua tài khoản giao thông liên thông."
+    },
+    {
+      "id": "web_portal",
+      "type": "frontend",
+      "label": "Web Portal Quản Trị",
+      "sublabel": "Blade + Alpine.js + Tailwind CSS 4",
+      "tag": "Admin & Operations",
+      "pos": [50, 460],
+      "size": [160, 60],
+      "explanation": "Giao diện web trực quan hiển thị luồng camera trực tiếp OSD, trạng thái barie, sơ đồ mặt bằng Panzoom tương tác, danh mục hợp đồng và báo cáo tài chính."
+    },
+    {
+      "id": "mobile_staff",
+      "type": "frontend",
+      "label": "Mobile App - Staff Ops",
+      "sublabel": "mobile_app/lib/features/staff_ops",
+      "tag": "Nhân Viên Hiện Trường",
+      "pos": [250, 460],
+      "size": [170, 60],
+      "explanation": "Ứng dụng Flutter dành cho nhân viên điều hành: Giám sát cổng trực tiếp, điều khiển barie khẩn cấp, chụp ảnh ghi chỉ số điện nước kiosk và lập biên bản vi phạm bến xe."
+    },
+    {
+      "id": "mobile_fleet",
+      "type": "frontend",
+      "label": "Mobile App - Fleet VETC",
+      "sublabel": "mobile_app/lib/features/vetc_portal",
+      "tag": "Doanh Nghiệp Đội Xe",
+      "pos": [460, 460],
+      "size": [170, 60],
+      "explanation": "Ứng dụng Flutter cho các nhà xe (Phương Trang, Camel...): Tra cứu số dư ví điện tử VETC, nạp tiền nhanh qua VietQR, theo dõi thẻ RFID và lịch sử các lượt xe qua cổng."
+    },
+    {
+      "id": "mobile_merchant",
+      "type": "frontend",
+      "label": "Mobile App - Merchant Hub",
+      "sublabel": "mobile_app/lib/features/merchant",
+      "tag": "Tiểu Thương Quầy Kiosk",
+      "pos": [670, 460],
+      "size": [170, 60],
+      "explanation": "Ứng dụng Flutter cho chủ quầy ki-ốt: Quản lý thông tin hợp đồng thuê, nhận thông báo hóa đơn tiền điện/nước/mặt bằng hàng tháng và thanh toán một chạm qua VietQR."
+    },
+    {
+      "id": "kiosk_contract_service",
+      "type": "backend",
+      "label": "Mặt Bằng & Hợp Đồng Kiosk",
+      "sublabel": "ContractWordExportService",
+      "tag": "Leasing & Utilities",
+      "pos": [50, 590],
+      "size": [180, 64],
+      "explanation": "Số hóa quản lý danh mục quầy kiosk trên sơ đồ mặt bằng; tự động tính lịch thanh toán định kỳ, quản lý chỉ số điện nước và kết xuất văn bản hợp đồng mẫu DOCX/PDF."
+    },
+    {
+      "id": "database_rdbms",
+      "type": "database",
+      "label": "CSDL Quan Hệ MySQL 8.0",
+      "sublabel": "kiosk_rental/database",
+      "tag": "Relational 3NF",
+      "pos": [280, 590],
+      "size": [170, 64],
+      "explanation": "Lưu trữ lược đồ CSDL chuẩn hóa 3NF: users, vehicles, rfid_tags, vehicle_events, vehicle_entries_exits, fleet_wallets, kiosks, contracts, utility_bills kèm chỉ mục tối ưu."
+    },
+    {
+      "id": "media_storage",
+      "type": "database",
+      "label": "Kho Snapshot & Hồ Sơ Số",
+      "sublabel": "Media & Document Storage",
+      "tag": "Evidence & DOCX",
+      "pos": [500, 590],
+      "size": [170, 64],
+      "explanation": "Lưu trữ các ảnh chụp bằng chứng crop biển số xe vào/ra, ảnh chụp hiện trường vi phạm, ảnh công tơ điện nước và các file hợp đồng điện tử DOCX/PDF xuất khẩu."
+    },
+    {
+      "id": "gemini_api",
+      "type": "cloud",
+      "label": "Google Gemini Cloud AI",
+      "sublabel": "GeminiChatService.php",
+      "tag": "Vision & NLP Assistant",
+      "pos": [720, 590],
+      "size": [170, 64],
+      "explanation": "Dịch vụ AI đám mây: Nhận diện và trích xuất dữ liệu thẻ Căn cước công dân (CCCD) tự động khi lập hồ sơ thuê kiosk; cung cấp trợ lý ảo AI giải đáp thông tin bến xe."
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Tầng Ngoại Vi Hiện Trường",
+      "wraps": ["gate_hardware"]
+    },
+    {
+      "kind": "region",
+      "label": "Phân Hệ Xử Lý Biên AI Thị Giác (YOLOv8n ALPR)",
+      "wraps": ["ai_stream_reader", "ai_detector", "ai_ocr_engine"]
+    },
+    {
+      "kind": "region",
+      "label": "Phân Hệ Kiểm Soát & Thu Phí Cổng Bến (Smart Gate Platform)",
+      "wraps": ["cache_memory", "sensor_fusion_service", "parking_billing_service", "payment_hub"]
+    },
+    {
+      "kind": "region",
+      "label": "Hạ Tầng Thu Phí & Thanh Toán Ngoại Vi (ETC & Fintech)",
+      "wraps": ["vietqr_gateway", "vetc_system"]
+    },
+    {
+      "kind": "region",
+      "label": "Tầng Giao Diện Trình Diễn Đa Nền Tảng (Web & Flutter Mobile)",
+      "wraps": ["web_portal", "mobile_staff", "mobile_fleet", "mobile_merchant"]
+    },
+    {
+      "kind": "region",
+      "label": "Phân Hệ Quản Trị Mặt Bằng & Lưu Trữ Bền Vững",
+      "wraps": ["kiosk_contract_service", "database_rdbms", "media_storage", "gemini_api"]
+    }
+  ],
+  "connections": [
+    {
+      "from": "gate_hardware",
+      "to": "ai_stream_reader",
+      "label": "RTSP Stream 2K",
+      "variant": "emphasis"
+    },
+    {
+      "from": "gate_hardware",
+      "to": "sensor_fusion_service",
+      "label": "Bản Tin Thẻ RFID",
+      "variant": "emphasis"
+    },
+    {
+      "from": "ai_stream_reader",
+      "to": "ai_detector",
+      "label": "Video Frames",
+      "variant": "default"
+    },
+    {
+      "from": "ai_detector",
+      "to": "ai_ocr_engine",
+      "label": "Crop Biển Số",
+      "variant": "default"
+    },
+    {
+      "from": "ai_ocr_engine",
+      "to": "sensor_fusion_service",
+      "label": "POST Camera Event",
+      "variant": "emphasis"
+    },
+    {
+      "from": "sensor_fusion_service",
+      "to": "cache_memory",
+      "label": "Khử Trùng Lặp 8s",
+      "variant": "default"
+    },
+    {
+      "from": "sensor_fusion_service",
+      "to": "gate_hardware",
+      "label": "Lệnh Mở Barie (Relay)",
+      "variant": "emphasis"
+    },
+    {
+      "from": "sensor_fusion_service",
+      "to": "parking_billing_service",
+      "label": "Đồng Bộ Vào/Ra",
+      "variant": "emphasis"
+    },
+    {
+      "from": "parking_billing_service",
+      "to": "payment_hub",
+      "label": "Cước Lưu Bến",
+      "variant": "emphasis"
+    },
+    {
+      "from": "payment_hub",
+      "to": "vietqr_gateway",
+      "label": "Mã VietQR EMVCo",
+      "variant": "default"
+    },
+    {
+      "from": "payment_hub",
+      "to": "vetc_system",
+      "label": "Trừ Tiền Ví VETC",
+      "variant": "default"
+    },
+    {
+      "from": "vietqr_gateway",
+      "to": "payment_hub",
+      "label": "Webhook IPN",
+      "variant": "emphasis"
+    },
+    {
+      "from": "web_portal",
+      "to": "kiosk_contract_service",
+      "label": "Quản Trị Mặt Bằng",
+      "variant": "default"
+    },
+    {
+      "from": "mobile_staff",
+      "to": "kiosk_contract_service",
+      "label": "Chỉ Số Điện Nước",
+      "variant": "default"
+    },
+    {
+      "from": "mobile_fleet",
+      "to": "payment_hub",
+      "label": "Tra Cứu Ví VETC",
+      "variant": "default"
+    },
+    {
+      "from": "mobile_merchant",
+      "to": "kiosk_contract_service",
+      "label": "Xem Hóa Đơn Quầy",
+      "variant": "default"
+    },
+    {
+      "from": "kiosk_contract_service",
+      "to": "database_rdbms",
+      "label": "Hợp Đồng & Hóa Đơn",
+      "variant": "default"
+    },
+    {
+      "from": "kiosk_contract_service",
+      "to": "media_storage",
+      "label": "Xuất DOCX / Ảnh",
+      "variant": "dashed"
+    },
+    {
+      "from": "kiosk_contract_service",
+      "to": "gemini_api",
+      "label": "OCR CCCD & Chatbot",
+      "variant": "default"
+    },
+    {
+      "from": "parking_billing_service",
+      "to": "database_rdbms",
+      "label": "Lưu Phiên Xe",
+      "variant": "default"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Kiến Trúc Phân Tầng Rời Rạc (Decoupled Multi-Tier)",
+      "items": [
+        "Tách biệt hoàn toàn Tầng Biên AI (Python), Nền tảng Điều hành (Laravel 13), Ứng dụng Di động (Flutter 3.44) và Thiết bị Cổng.",
+        "Xử lý nhận diện AI cục bộ tại trạm (Edge IPC) giúp giảm tải máy chủ và duy trì hoạt động ngay cả khi chập chờn mạng Internet."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Dung Hợp Đa Cảm Biến & Khử Trùng Lặp (Sensor Fusion)",
+      "items": [
+        "Thuật toán Sliding Window với bộ đệm RAM Cache triệt tiêu 100% hiện tượng 'bão đọc dội sóng' (Tag Chatter) của đầu đọc RFID.",
+        "Cửa sổ thời gian đồng bộ Delta-t <= 5.0s giữa Camera AI và Thẻ RFID phát hiện chính xác mọi hành vi tráo thẻ hoặc biển số giả."
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Thanh Toán Tự Động VietQR & Ví VETC Không Dừng",
+      "items": [
+        "Xe khách doanh nghiệp (Fleet): Nhận diện không dừng và trừ cước lưu bến tự động qua tài khoản Ví VETC trả trước.",
+        "Phương tiện vãng lai: Hiển thị mã VietQR động chuẩn EMVCo tại cổng ra, Webhook ngân hàng tự động mở barie dưới 1.5 giây."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Hệ Sinh Thái Di Động Đa Vai Trò (Flutter Multi-Role)",
+      "items": [
+        "Phục vụ 03 phân hệ người dùng chuyên biệt: Nhân viên hiện trường (Staff Ops), Doanh nghiệp đội xe (Fleet) và Tiểu thương (Merchant).",
+        "Số hóa toàn diện công tác ghi chỉ số điện nước, lập biên bản vi phạm bến xe và quản trị hợp đồng điện tử mặt bằng Kiosk."
+      ]
+    }
+  ]
+}

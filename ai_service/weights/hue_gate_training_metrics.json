@@ -1,0 +1,18 @@
+{
+  "base_model": "ai_service/weights/best_hue_gate.pt (v1 warm-start)",
+  "output_pt": "ai_service/weights/best_hue_gate.pt",
+  "output_onnx": "ai_service/weights/best_hue_gate.onnx",
+  "imgsz": 416,
+  "epochs": 15,
+  "train_images": 216,
+  "val_images": 67,
+  "precision": 0.915,
+  "recall": 0.9168,
+  "map50": 0.9602,
+  "map50_95": 0.7439,
+  "old_val_precision": 0.8835,
+  "old_val_recall": 0.8428,
+  "old_val_map50": 0.9591,
+  "old_val_map50_95": 0.6,
+  "training_seconds": 437.5
+}

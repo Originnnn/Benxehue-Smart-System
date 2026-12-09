@@ -1,0 +1,519 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/currency_formatter.dart';
+import '../data/vetc_repository.dart';
+import '../domain/vetc_models.dart';
+
+class ParkingSessionDetailScreen extends ConsumerStatefulWidget {
+  const ParkingSessionDetailScreen({
+    super.key,
+    this.session,
+    this.sessionId,
+    this.plateNumber = '',
+    this.lane = 'Cổng Smart Gate',
+    this.checkInTime = '--',
+    this.walletCode = '--',
+    this.vehicleType = 'Phương tiện',
+    this.parkingFee = 0,
+    this.durationMinutes,
+    this.isActive = true,
+    this.fusionStatus = 'verified',
+    this.paymentStatus = 'unpaid',
+    this.snapshotUrl,
+  });
+
+  final FleetSession? session;
+  final int? sessionId;
+  final String plateNumber;
+  final String lane;
+  final String checkInTime;
+  final String walletCode;
+  final String vehicleType;
+  final double parkingFee;
+  final int? durationMinutes;
+  final bool isActive;
+  final String fusionStatus;
+  final String paymentStatus;
+  final String? snapshotUrl;
+
+  @override
+  ConsumerState<ParkingSessionDetailScreen> createState() => _ParkingSessionDetailScreenState();
+}
+
+class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetailScreen> {
+  Timer? _timer;
+  late int _secondsElapsed;
+  FleetSession? _liveSession;
+  bool _isRefreshing = false;
+  bool _isSubmittingIssue = false;
+
+  FleetSession? get _effectiveSession => _liveSession ?? widget.session;
+  int? get _effectiveSessionId => _effectiveSession?.id ?? widget.sessionId;
+  bool get _isActive => _effectiveSession?.isActive ?? widget.isActive;
+  String get _plate => _effectiveSession?.plateNumber.isNotEmpty == true ? _effectiveSession!.plateNumber : widget.plateNumber;
+  String get _lane => _effectiveSession?.lane ?? widget.lane;
+  String get _checkInTime => _effectiveSession?.entryTimeFormatted ?? widget.checkInTime;
+  String get _vehicleType => _effectiveSession?.vehicleType ?? widget.vehicleType;
+  double get _parkingFee => _effectiveSession?.parkingFee ?? widget.parkingFee;
+  String get _fusionStatus => _effectiveSession?.fusionStatus ?? widget.fusionStatus;
+  String get _paymentStatus => _effectiveSession?.paymentStatus ?? widget.paymentStatus;
+  String? get _snapshotUrl => _effectiveSession?.snapshotUrl ?? widget.snapshotUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _liveSession = widget.session;
+    final mins = _effectiveSession?.durationMinutes ?? widget.durationMinutes ?? 0;
+    _secondsElapsed = mins > 0 ? mins * 60 : 0;
+    if (_isActive) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) {
+          setState(() => _secondsElapsed++);
+        }
+      });
+    }
+    if (widget.session == null && widget.sessionId != null && widget.sessionId! > 0) {
+      Future.microtask(_refreshSession);
+    }
+  }
+
+  Future<void> _refreshSession() async {
+    final sid = _effectiveSessionId;
+    if (sid == null || sid <= 0) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Phiên xe này chưa có mã phiên trên máy chủ để làm mới.')),
+        );
+      }
+      return;
+    }
+    setState(() => _isRefreshing = true);
+    try {
+      final fetched = await ref.read(vetcRepositoryProvider).fetchSessionDetail(sid);
+      if (!mounted) return;
+      setState(() {
+        _liveSession = fetched;
+        _isRefreshing = false;
+        final mins = fetched.durationMinutes ?? 0;
+        if (mins > 0) _secondsElapsed = mins * 60;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Đã đồng bộ trạng thái phiên đỗ mới nhất từ máy chủ.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isRefreshing = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _submitIssue(String issueType, {String? description}) async {
+    final sid = _effectiveSessionId;
+    if (sid == null || sid <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Chưa xác định được mã phiên để gửi yêu cầu hỗ trợ.')),
+      );
+      return;
+    }
+    setState(() => _isSubmittingIssue = true);
+    try {
+      final msg = await ref.read(vetcRepositoryProvider).reportSessionIssue(
+            sid,
+            issueType: issueType,
+            description: description,
+          );
+      if (!mounted) return;
+      setState(() => _isSubmittingIssue = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(msg), backgroundColor: const Color(0xFF059669)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmittingIssue = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _showIssueDialog() async {
+    String selectedType = 'barrier_stuck';
+    final noteController = TextEditingController();
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Báo Sự Cố Tại Cổng'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: selectedType,
+                decoration: const InputDecoration(labelText: 'Loại sự cố', border: OutlineInputBorder()),
+                items: const [
+                  DropdownMenuItem(value: 'barrier_stuck', child: Text('Barie không mở / Kẹt cổng')),
+                  DropdownMenuItem(value: 'wrong_plate', child: Text('Sai nhận diện biển số')),
+                  DropdownMenuItem(value: 'fee_dispute', child: Text('Khiếu nại cước lưu bến')),
+                  DropdownMenuItem(value: 'other', child: Text('Sự cố khác')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setDialogState(() => selectedType = v);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteController,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Mô tả thêm (tùy chọn)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Gửi Trực Ban')),
+          ],
+        ),
+      ),
+    );
+    if (submitted == true) {
+      await _submitIssue(selectedType, description: noteController.text);
+    }
+    noteController.dispose();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _formatDuration(int totalSeconds) {
+    final hours = (totalSeconds ~/ 3600).toString().padLeft(2, '0');
+    final minutes = ((totalSeconds % 3600) ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$hours:$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      appBar: AppBar(
+        title: const Text('Chi Tiết Phiên Đỗ & Ra Vào'),
+        actions: [
+          IconButton(
+            tooltip: 'Làm mới',
+            icon: _isRefreshing
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh),
+            onPressed: _isRefreshing ? null : _refreshSession,
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // Vehicle & Timer Card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppTheme.brandPrimary, Color(0xFF004D3B)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.brandPrimary.withAlpha(50),
+                  blurRadius: 10,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white24,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        _lane,
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _isActive ? AppTheme.brandEmerald : Colors.white24,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_isActive ? Icons.check_circle : Icons.history, color: Colors.white, size: 14),
+                          const SizedBox(width: 4),
+                          Text(
+                            _isActive ? 'ĐANG LƯU BẾN' : 'ĐÃ XUẤT BẾN',
+                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.black87, width: 2),
+                  ),
+                  child: Text(
+                    _plate.isNotEmpty ? _plate : '---',
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text('THỜI GIAN ĐỖ HIỆN TẠI', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+                const SizedBox(height: 4),
+                Text(
+                  _formatDuration(_secondsElapsed),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // ANPR & Gate Passage Info
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppTheme.cardBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.camera_alt_outlined, color: AppTheme.brandPrimary, size: 20),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text('Thông Tin Nhận Diện ANPR Cổng Vào', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  // ANPR Camera Snapshot or Status Box
+                  if (_snapshotUrl != null && _snapshotUrl!.isNotEmpty)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Image.network(
+                        _snapshotUrl!,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) => _buildAnprStatusBox(),
+                      ),
+                    )
+                  else
+                    _buildAnprStatusBox(),
+                  const SizedBox(height: 14),
+                  _buildDetailRow('Thời điểm vào:', _checkInTime),
+                  _buildDetailRow('Làn barie:', _lane),
+                  _buildDetailRow('Đối soát ANPR/RFID:', _fusionStatus.toUpperCase()),
+                  _buildDetailRow('Loại phương tiện:', _vehicleType),
+                  _buildDetailRow('Trạng thái phiên:', _isActive ? 'Đang lưu bến' : 'Đã hoàn tất'),
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.image_outlined, color: AppTheme.brandPrimary),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _snapshotUrl != null && _snapshotUrl!.isNotEmpty
+                                ? 'Ảnh chụp camera đối soát lúc xe qua cổng đã được đồng bộ.'
+                                : 'Chưa có ảnh chụp đính kèm cho phiên ra vào này.',
+                            style: const TextStyle(fontSize: 12, color: AppTheme.darkSlate),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Billing & Deduction Details
+          Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppTheme.cardBorder),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(
+                    children: [
+                      Icon(Icons.receipt_outlined, color: AppTheme.brandEmerald, size: 20),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text('Cước Phí & Trừ Ví VETC', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  _buildDetailRow('Tài khoản liên kết:', widget.walletCode),
+                  _buildDetailRow('Trạng thái thanh toán:', _paymentStatus == 'paid' ? 'Đã thanh toán' : 'Chờ đối soát / Thanh toán'),
+                  _buildDetailRow('Hình thức:', 'VETC Tự động (Không dừng)'),
+                  const Divider(height: 20),
+                  Row(
+                    children: [
+                      const Expanded(child: Text('TỔNG CƯỚC TẠM TÍNH:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${CurrencyFormatter.formatVnd(_parkingFee.round()).replaceAll(' VNĐ', '')} đ',
+                        style: const TextStyle(
+                          color: AppTheme.brandPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 18,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Action Buttons
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppTheme.brandPrimary,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+            ),
+            onPressed: _isSubmittingIssue
+                ? null
+                : () => _submitIssue(
+                      'support_exit',
+                      description: 'Nhà xe xác nhận chuẩn bị xuất bến cho xe $_plate',
+                    ),
+            icon: const Icon(Icons.exit_to_app),
+            label: Text(_isSubmittingIssue ? 'Đang gửi yêu cầu...' : 'Xác nhận Xuất Bến & Mở Barie Ra'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.brandDanger,
+              side: const BorderSide(color: AppTheme.cardBorder),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+            onPressed: _isSubmittingIssue ? null : _showIssueDialog,
+            icon: const Icon(Icons.help_outline),
+            label: const Text('Báo Sự Cố / Cần Hỗ Trợ Tại Cổng'),
+          ),
+          const SizedBox(height: 20),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAnprStatusBox() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF1E293B)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFF10B981), width: 1.5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '[ ${_plate.isNotEmpty ? _plate : "---"} ] • ${_fusionStatus.toUpperCase()}',
+              style: const TextStyle(
+                color: Color(0xFF10B981),
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _checkInTime,
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted))),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.darkSlate),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

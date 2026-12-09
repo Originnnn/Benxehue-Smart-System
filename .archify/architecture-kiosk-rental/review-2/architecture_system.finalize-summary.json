@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\candidate.json",
+    "sha256": "b81ab5d23b86591e0f1c308b380cfcc1c01c4333d9a1d6c95610079abda6f08c",
+    "bytes": 15015
+  },
+  "artifact": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture_system.html",
+    "sha256": "131f5e6dc201dc7bbf74355562e9c3d00e2bf2db9317be01f09f0916904d539e",
+    "bytes": 989058
+  },
+  "gates": {
+    "validate": "fail",
+    "deliver": "not-run",
+    "check": "not-run",
+    "browser-check": "not-run"
+  },
+  "failedStage": "validate",
+  "diagnostics": [
+    {
+      "code": "composition/label-route-clearance",
+      "severity": "error",
+      "message": "[composition/label-route-clearance] showcase architecture label \"Mã VietQR EMVCo\" on connections[9] \"payment_hub\" -> \"vietqr_gateway\" label \"Mã VietQR EMVCo\" is 0.5px from connections[11] \"vietqr_gateway\" -> \"payment_hub\" label \"Webhook IPN\" segment 1 [685, 359] -> [685, 236] (label rect [686, 297, 82, 14]; minimum 4px) — adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "index": 9,
+        "from": "payment_hub",
+        "to": "vietqr_gateway"
+      },
+      "evidence": {
+        "label": "Mã VietQR EMVCo",
+        "otherRelationship": {
+          "diagramType": "architecture",
+          "collection": "connections",
+          "index": 11,
+          "from": "vietqr_gateway",
+          "to": "payment_hub"
+        },
+        "segmentIndex": 1,
+        "clearancePx": 0.5,
+        "minimumPx": 4,
+        "labelRect": {
+          "relation": {
+            "from": "payment_hub",
+            "to": "vietqr_gateway",
+            "label": "Mã VietQR EMVCo",
+            "variant": "default"
+          },
+          "relationIndex": 9,
+          "label": "Mã VietQR EMVCo",
+          "x": 685.5,
+          "y": 297,
+          "width": 82,
+          "height": 14,
+          "lx": 726.5,
+          "ly": 307
+        },
+        "from": [
+          685,
+          359
+        ],
+        "to": [
+          685,
+          236
+        ]
+      },
+      "supportedFixes": [
+        "adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel"
+      ]
+    },
+    {
+      "code": "layout/constraint",
+      "severity": "error",
+      "message": "Boundary label \"Hạ Tầng Thu Phí & Thanh Toán Ngoại Vi (ETC & Fintech)\" overlaps connection label \"Mã VietQR EMVCo\" — move the boundary title rail by adjusting wrapped component positions, or move the connection label with labelAt/labelDx/labelDy/labelSegment.",
+      "subject": {
+        "diagramType": "architecture"
+      }
+    },
+    {
+      "code": "composition/label-gap",
+      "severity": "error",
+      "message": "Label \"Hợp Đồng & Hóa Đơn\" has only 50px between \"kiosk_contract_service\" and \"database_rdbms\"; it needs at least 113px to stay beside its route — increase that clear gap or place the connected nodes on another readable row, preserving the label.",
+      "subject": {
+        "diagramType": "architecture",
+        "collection": "connections",
+        "from": "kiosk_contract_service",
+        "to": "database_rdbms"
+      },
+      "evidence": {
+        "clearGapPx": 50,
+        "minimumGapPx": 113,
+        "labelWidthPx": 96.39999999999999,
+        "obstacles": [
+          "kiosk_contract_service",
+          "database_rdbms"
+        ]
+      },
+      "supportedFixes": [
+        "increase the clear gap between the connected nodes to at least 113px",
+        "reposition the connected nodes together while preserving the full relationship label"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 3,
+    "shown": 3,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\review-2\\architecture_system.finalize.json",
+    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\review-2\\architecture_system.finalize-summary.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-27T14:27:40.984Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 1898,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  },
+  "nextAction": {
+    "action": "edit-in-place",
+    "candidate": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-kiosk-rental\\candidate.json",
+    "constraint": "Preserve unaffected semantics and geometry; apply each diagnostic's supportedFixes, or the fix its message names, and do not replace the whole candidate.",
+    "then": "finalize-once"
+  }
+}

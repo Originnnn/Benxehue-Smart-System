@@ -1,0 +1,78 @@
+# ==============================================================================
+# Environment, Secrets & Local Configurations
+# ==============================================================================
+.env
+.env.*
+!.env.example
+ai_service/.env
+mobile_app/.env
+*.pem
+*.key
+*service-account*.json
+*firebase-adminsdk*.json
+
+# ==============================================================================
+# Large Binaries, Datasets, Demo Media & Training Artifacts
+# ==============================================================================
+docs/demo_videos/
+docs/releases/*.apk
+docs/releases/*.aab
+docs/*.png
+docs/*.xml
+docs/*.bak
+docs/~$*
+datasets/
+runs/
+ai_service/snapshots/
+sample_plates/
+ai_service/runs/
+ai_service/offline_queue.db*
+*.mp4
+*.avi
+*.mkv
+*.apk
+*.aab
+*.pt
+*.pth
+*.onnx
+
+# ==============================================================================
+# Scratch, Logs & Temporary Artifacts
+# ==============================================================================
+scratch/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.tmp
+*.temp
+*.bak
+~$*
+window_dump.xml
+err.txt
+out.txt
+cautruc.txt
+
+# ==============================================================================
+# Dependencies & Build Outputs
+# ==============================================================================
+mobile_app/.dart_tool/
+mobile_app/build/
+mobile_app/.flutter-plugins-dependencies
+
+# ==============================================================================
+# OS & IDE Files
+# ==============================================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.phpunit.result.cache

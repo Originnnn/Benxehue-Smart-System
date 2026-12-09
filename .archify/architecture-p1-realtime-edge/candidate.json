@@ -1,0 +1,131 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiosk Rental & Smart Gate P1 Realtime Edge Architecture",
+    "output": "docs/architecture/p1-realtime-edge-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "web_portal",
+      "type": "external",
+      "label": "Web Portal & Admin UI",
+      "sublabel": "Vite + Tailwind v4 (#006C53)"
+    },
+    {
+      "id": "mobile_app",
+      "type": "external",
+      "label": "Flutter Mobile App",
+      "sublabel": "Fleet / Staff / Merchant"
+    },
+    {
+      "id": "edge_ai",
+      "type": "backend",
+      "label": "ALPR & RFID Edge",
+      "sublabel": "YOLOv8 + Occluded Tracker"
+    },
+    {
+      "id": "edge_sqlite",
+      "type": "database",
+      "label": "Edge Offline SQLite",
+      "sublabel": "Buffered ALPR / RFID"
+    },
+    {
+      "id": "laravel_api",
+      "type": "backend",
+      "label": "Laravel Sanctum API",
+      "sublabel": "v1 Mobile & Gate Auth"
+    },
+    {
+      "id": "notif_center",
+      "type": "messagebus",
+      "label": "Notification Center",
+      "sublabel": "DB Push & Unread Badges"
+    },
+    {
+      "id": "core_db",
+      "type": "database",
+      "label": "Primary Database",
+      "sublabel": "Events, Schedules, Kiosks"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Edge Gate Station (Offline-Resilient)",
+      "wraps": ["edge_ai", "edge_sqlite"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Bến xe Phía Nam TP. Huế Core Backend",
+      "wraps": ["laravel_api", "notif_center", "core_db"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "web-to-api",
+      "from": "web_portal",
+      "to": "laravel_api",
+      "label": "HTTPS Session",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mobile-to-api",
+      "from": "mobile_app",
+      "to": "laravel_api",
+      "label": "Sanctum Bearer v1",
+      "variant": "emphasis"
+    },
+    {
+      "id": "edge-to-api",
+      "from": "edge_ai",
+      "to": "laravel_api",
+      "label": "X-Gate-Api-Key + Crop",
+      "variant": "security"
+    },
+    {
+      "id": "edge-to-sqlite",
+      "from": "edge_ai",
+      "to": "edge_sqlite",
+      "label": "Offline Enqueue / Replay",
+      "variant": "dashed"
+    },
+    {
+      "id": "api-to-notif",
+      "from": "laravel_api",
+      "to": "notif_center",
+      "label": "Dispatch & Mark Read"
+    },
+    {
+      "id": "api-to-db",
+      "from": "laravel_api",
+      "to": "core_db",
+      "label": "SQL Transactions"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "P1 Mobile Real-Data Wiring",
+      "items": [
+        "Unified Hue Pine Green (#006C53 / #12A480) theme & company hotline config",
+        "Notification Center (/v1/notifications), Fleet sessions, Change Password & Staff recent records",
+        "Merchant Rent Schedules, VietQR settlement, VAT invoice details & Contract Renewal requests"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Edge AI Tailgating & Offline Sync",
+      "items": [
+        "All-vehicle IoU tracking catches plate-occluded tailgating behind leading vehicles",
+        "Saves cropped plate image (plate_crop_path) and buffers failed HTTP posts to SQLite",
+        "RFID Bridge & Offline Resolver authenticate all requests with X-Gate-Api-Key"
+      ]
+    }
+  ]
+}

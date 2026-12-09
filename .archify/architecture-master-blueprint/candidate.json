@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiosk Rental & Smart Gate Master System Blueprint (Post-P0/P1)",
+    "output": "docs/architecture/master-system-blueprint.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "components": [
+    { "id": "public_web", "type": "frontend", "label": "Public Portal", "sublabel": "SVG Map, Lookup, Chat", "pos": [140, 140], "size": [160, 60] },
+    { "id": "admin_web", "type": "frontend", "label": "Admin & Gate UI", "sublabel": "Contracts, Bills, Monitor", "pos": [365, 140], "size": [175, 60] },
+    { "id": "mobile_client", "type": "external", "label": "Flutter 3-Role App", "sublabel": "Fleet, Staff, Merchant", "pos": [610, 140], "size": [180, 60] },
+    { "id": "edge_cam", "type": "backend", "label": "RTSP & ALPR Engine", "sublabel": "YOLO + OCR + Tracker", "pos": [900, 70], "size": [180, 60] },
+    { "id": "edge_cache", "type": "database", "label": "Edge Offline SQLite", "sublabel": "Whitelist & Buffers", "pos": [1170, 70], "size": [185, 60] },
+    { "id": "edge_rfid", "type": "backend", "label": "RFID & Relay Bridge", "sublabel": "COM3 PK-101U + CH340", "pos": [900, 225], "size": [185, 60] },
+    { "id": "auth_gate", "type": "security", "label": "Auth & Device Guard", "sublabel": "Sanctum, RBAC, HMAC", "pos": [360, 405], "size": [185, 60] },
+    { "id": "kiosk_core", "type": "backend", "label": "Kiosk & Billing Core", "sublabel": "Contracts, Rates, Audits", "pos": [85, 535], "size": [195, 68] },
+    { "id": "fcm_mail", "type": "messagebus", "label": "Queue, Mail & Push", "sublabel": "DB Notifs, SMTP, FCM", "pos": [365, 535], "size": [180, 68] },
+    { "id": "gate_fusion", "type": "backend", "label": "Smart Gate Processor", "sublabel": "Dedup, Fusion, Slots", "pos": [650, 535], "size": [195, 68] },
+    { "id": "primary_db", "type": "database", "label": "Primary RDBMS + Cache", "sublabel": "Kiosks, Ledger, Events", "pos": [355, 675], "size": [200, 60] },
+    { "id": "dwh_db", "type": "database", "label": "DWH Analytics DB", "sublabel": "Fact & Dim (dwh:etl)", "pos": [373, 795], "size": [165, 60] },
+    { "id": "ai_ocr_svc", "type": "cloud", "label": "Gemini & Tesseract", "sublabel": "Chatbot & CCCD E-KYC", "pos": [90, 915], "size": [185, 60] },
+    { "id": "bank_vietqr", "type": "external", "label": "VietQR & Bank IPN", "sublabel": "EMVCo + Webhook", "pos": [660, 915], "size": [175, 60] }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
+      "wraps": ["edge_cam", "edge_rfid", "edge_cache"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Laravel 13 Application Core (Web + Sanctum API v1)",
+      "wraps": ["auth_gate", "kiosk_core", "gate_fusion", "fcm_mail", "primary_db", "dwh_db"]
+    }
+  ],
+  "connections": [
+    { "id": "pub-to-auth", "from": "public_web", "to": "auth_gate", "label": "Throttle Web", "variant": "default" },
+    { "id": "adm-to-auth", "from": "admin_web", "to": "auth_gate", "label": "Session + SSE", "variant": "emphasis" },
+    { "id": "mob-to-auth", "from": "mobile_client", "to": "auth_gate", "label": "Bearer /v1", "variant": "emphasis" },
+    { "id": "cam-to-auth", "from": "edge_cam", "to": "auth_gate", "label": "X-Gate-Api-Key", "variant": "security" },
+    { "id": "rfid-to-auth", "from": "edge_rfid", "to": "auth_gate", "label": "RFID & Sync", "variant": "security" },
+    { "id": "cam-to-cache", "from": "edge_cam", "to": "edge_cache", "label": "ALPR Queue", "variant": "dashed" },
+    { "id": "rfid-to-cache", "from": "edge_rfid", "to": "edge_cache", "label": "Whitelist DB", "variant": "dashed" },
+    { "id": "auth-to-kiosk", "from": "auth_gate", "to": "kiosk_core", "label": "RBAC Checked", "variant": "default" },
+    { "id": "auth-to-gate", "from": "auth_gate", "to": "gate_fusion", "label": "Validated Event", "variant": "emphasis" },
+    { "id": "kiosk-to-ai", "from": "kiosk_core", "to": "ai_ocr_svc", "label": "REST / CLI", "variant": "dashed" },
+    { "id": "bank-to-gate", "from": "bank_vietqr", "to": "gate_fusion", "label": "HMAC Webhook", "variant": "security" },
+    { "id": "kiosk-to-bank", "from": "kiosk_core", "to": "bank_vietqr", "label": "EMVCo Bills", "variant": "dashed", "fromSide": "bottom", "toSide": "left" },
+    { "id": "kiosk-to-msg", "from": "kiosk_core", "to": "fcm_mail", "label": "Dispatch", "variant": "default" },
+    { "id": "gate-to-msg", "from": "gate_fusion", "to": "fcm_mail", "label": "Alerts & SSE", "variant": "default" },
+    { "id": "kiosk-to-db", "from": "kiosk_core", "to": "primary_db", "label": "ACID SQL", "variant": "emphasis" },
+    { "id": "gate-to-db", "from": "gate_fusion", "to": "primary_db", "label": "Lock Ledger", "variant": "emphasis" },
+    { "id": "db-to-dwh", "from": "primary_db", "to": "dwh_db", "label": "Daily ETL", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Completed in P0 & P1 (~80-92% Core)",
+      "items": [
+        "Security hardening: backdoors removed, RBAC/IDOR patched, strict CCCD check, APK creds wiped",
+        "Unified Hue Pine Green (#006C53) Vite UI + config('company.*') + real mobile data across 3 roles",
+        "AI occluded tailgating tracker + plate_crop_path persistence + SQLite offline ALPR queue"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Critical P2 Gaps Before Unattended 24/7 Ops",
+      "items": [
+        "env() calls in PushNotification & IdCard services break config:cache; missing FCM SDK & config/services.firebase",
+        "Bank webhook lacks Utility/Rent auto-settlement; Gate http_relay receiver & RFID auto-sync loop missing",
+        "SSE polls DB every 100ms (no Reverb/Redis), no Docker/Supervisor/Backup, best_hue_gate recall 77.78% (no night/rain video)"
+      ]
+    }
+  ]
+}

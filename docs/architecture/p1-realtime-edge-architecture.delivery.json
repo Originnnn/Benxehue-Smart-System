@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "89ae3b3a-02eb-44cf-b6f8-2d1400d5fa6a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-p1-realtime-edge\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-realtime-edge-architecture.html",
+  "specification": {
+    "sha256": "2a53f495a4adaa0e49152014c46a56a8cac5a83b490380e07630fc6fc77ebe71",
+    "bytes": 3407
+  },
+  "artifact": {
+    "sha256": "622a09aaee7a5f49c022062bfe813bd2b4b98a040bf165e83e5920669cc6820f",
+    "bytes": 941943
+  }
+}

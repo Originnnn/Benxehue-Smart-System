@@ -1,0 +1,82 @@
+﻿<#
+.SYNOPSIS
+    Cài đặt / Gỡ bỏ các Windows Service chạy 24/7 cho Bến xe Huế bằng NSSM.
+    Tự động khởi động cùng Windows & tự restart khi gặp sự cố hoặc mất điện.
+#>
+param(
+    [string]$NssmPath = "nssm",
+    [string]$PhpPath = "php",
+    [string]$PythonPath = "python",
+    [switch]$Uninstall,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$LogDir = Join-Path $RepoRoot "logs\services"
+if (-not (Test-Path $LogDir)) {
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
+
+$Services = @(
+    @{ Name = "BXH_QueueWorker";  Exe = $PhpPath;    Args = "artisan queue:work --sleep=2 --tries=3 --max-time=3600"; WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
+    @{ Name = "BXH_Scheduler";    Exe = $PhpPath;    Args = "artisan schedule:work";                                WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
+    @{ Name = "BXH_ReverbWS";     Exe = $PhpPath;    Args = "artisan reverb:start --host=0.0.0.0 --port=8080";     WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
+    @{ Name = "BXH_StreamServer"; Exe = $PythonPath; Args = "stream_server.py";                                     WorkDir = (Join-Path $RepoRoot "ai_service") },
+    @{ Name = "BXH_AlprIn";       Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_IN_01 --gate in --stream-url http://127.0.0.1:8554/snapshot/CAM_IN_01 --snapshots-dir ../kiosk_rental/public/snapshots";   WorkDir = (Join-Path $RepoRoot "ai_service") },
+    @{ Name = "BXH_AlprOut";      Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_OUT_01 --gate out --stream-url http://127.0.0.1:8554/snapshot/CAM_OUT_01 --snapshots-dir ../kiosk_rental/public/snapshots"; WorkDir = (Join-Path $RepoRoot "ai_service") },
+    @{ Name = "BXH_RfidBridgeIn";  Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=in", "RFID_READER_CODE=RFID_IN_01", "RFID_COM_PORT=COM3") },
+    @{ Name = "BXH_RfidBridgeOut"; Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=out", "RFID_READER_CODE=RFID_OUT_01", "RFID_COM_PORT=COM4") },
+    @{ Name = "BXH_HttpRelay";    Exe = $PythonPath; Args = "http_relay_server.py";                                 WorkDir = (Join-Path $RepoRoot "scripts") }
+)
+
+if (-not $DryRun) {
+    $nssmCmd = Get-Command $NssmPath -ErrorAction SilentlyContinue
+    if (-not $nssmCmd) {
+        Write-Error "Không tìm thấy NSSM ('$NssmPath'). Vui lòng cài NSSM (winget install NSSM.NSSM) hoặc truyền -NssmPath."
+        exit 1
+    }
+}
+
+foreach ($svc in $Services) {
+    $name = $svc.Name
+    if ($Uninstall) {
+        Write-Host "[REMOVE] $name"
+        if (-not $DryRun) {
+            & $NssmPath stop $name 2>$null
+            & $NssmPath remove $name confirm
+        }
+        continue
+    }
+
+    $stdoutLog = Join-Path $LogDir "$name.out.log"
+    $stderrLog = Join-Path $LogDir "$name.err.log"
+    Write-Host "[INSTALL] $name -> $($svc.Exe) $($svc.Args) (cwd=$($svc.WorkDir))"
+    if ($svc.ContainsKey("Env") -and $svc.Env.Count -gt 0) {
+        Write-Host "[ENV]     $name -> $($svc.Env -join '; ')"
+    }
+    if (-not $DryRun) {
+        & $NssmPath install $name $svc.Exe $svc.Args
+        & $NssmPath set $name AppDirectory $svc.WorkDir
+        & $NssmPath set $name Start SERVICE_AUTO_START
+        & $NssmPath set $name AppStdout $stdoutLog
+        & $NssmPath set $name AppStderr $stderrLog
+        & $NssmPath set $name AppRotateFiles 1
+        & $NssmPath set $name AppRotateBytes 10485760
+        & $NssmPath set $name AppRestartDelay 5000
+        if ($svc.ContainsKey("Env") -and $svc.Env.Count -gt 0) {
+            & $NssmPath set $name AppEnvironmentExtra @($svc.Env)
+        }
+        & $NssmPath start $name
+    }
+}
+
+if ($Uninstall) {
+    Write-Host "[REMOVE] BXH_RfidBridge (legacy)"
+    if (-not $DryRun) {
+        & $NssmPath stop BXH_RfidBridge 2>$null
+        & $NssmPath remove BXH_RfidBridge confirm 2>$null
+    }
+}
+
+Write-Host "[DONE] Hoàn tất cấu hình dịch vụ 24/7."

@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kiến Trúc Bảo Mật & Toàn Vẹn Dữ Liệu Sau Nâng Cấp P0",
+    "output": "docs/architecture/p0-security-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "public_portal",
+      "type": "frontend",
+      "label": "Public Web Portal",
+      "sublabel": "Portal & Booking Forms",
+      "tag": "Rate-Limited Public"
+    },
+    {
+      "id": "mobile_apk",
+      "type": "frontend",
+      "label": "Flutter Mobile App",
+      "sublabel": "HTTPS-First & No Hardcoded Creds",
+      "tag": "DevTools Disabled"
+    },
+    {
+      "id": "edge_ai_stream",
+      "type": "external",
+      "label": "Edge AI & Stream Bridge",
+      "sublabel": "alpr_pipeline.py & stream_server.py",
+      "tag": "Token + Env RTSP"
+    },
+    {
+      "id": "web_rbac_guard",
+      "type": "security",
+      "label": "Web RBAC & Session Guard",
+      "sublabel": "AuthController & role:admin,staff",
+      "tag": "Zero Backdoors"
+    },
+    {
+      "id": "cccd_server_ocr",
+      "type": "security",
+      "label": "CCCD Server Verification",
+      "sublabel": "IdCardVerificationService",
+      "tag": "Strict Server OCR"
+    },
+    {
+      "id": "iot_webhook_auth",
+      "type": "security",
+      "label": "IoT & Webhook Auth Gate",
+      "sublabel": "VerifyGateDevice & PaymentWebhook",
+      "tag": "Fail-Closed .env Secrets"
+    },
+    {
+      "id": "finance_tx_core",
+      "type": "backend",
+      "label": "Finance & Schedule Engine",
+      "sublabel": "PaymentScheduleService & Locks",
+      "tag": "DB::transaction + lockForUpdate"
+    },
+    {
+      "id": "offline_vetc_sync",
+      "type": "backend",
+      "label": "Offline Gate & VETC Sync",
+      "sublabel": "OfflineGateSyncService",
+      "tag": "Idempotent Deduct"
+    },
+    {
+      "id": "mysql_dwh_storage",
+      "type": "database",
+      "label": "MySQL Production & DWH",
+      "sublabel": "Fact.Rental / Dim.Date + Private Disk",
+      "tag": "No Auto-SQLite in Prod"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Laravel P0 Hardened Backend Core",
+      "wraps": [
+        "web_rbac_guard",
+        "cccd_server_ocr",
+        "iot_webhook_auth",
+        "finance_tx_core",
+        "offline_vetc_sync",
+        "mysql_dwh_storage"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "P0 Security & Identity Perimeter",
+      "wraps": ["web_rbac_guard", "cccd_server_ocr", "iot_webhook_auth"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "portal-to-rbac",
+      "from": "public_portal",
+      "to": "web_rbac_guard",
+      "label": "Throttled Portal & Lookup",
+      "variant": "security"
+    },
+    {
+      "id": "portal-to-cccd",
+      "from": "public_portal",
+      "to": "cccd_server_ocr",
+      "label": "Required CCCD Upload",
+      "variant": "emphasis"
+    },
+    {
+      "id": "mobile-to-rbac",
+      "from": "mobile_apk",
+      "to": "web_rbac_guard",
+      "label": "Sanctum Bearer (HTTPS)"
+    },
+    {
+      "id": "edge-to-iot",
+      "from": "edge_ai_stream",
+      "to": "iot_webhook_auth",
+      "label": "X-Gate-Api-Key / HMAC",
+      "variant": "security"
+    },
+    {
+      "id": "rbac-to-finance",
+      "from": "web_rbac_guard",
+      "to": "finance_tx_core",
+      "label": "Role-Verified Ops"
+    },
+    {
+      "id": "cccd-to-db",
+      "from": "cccd_server_ocr",
+      "to": "mysql_dwh_storage",
+      "label": "Private Local Disk + DB",
+      "variant": "dashed"
+    },
+    {
+      "id": "iot-to-offline",
+      "from": "iot_webhook_auth",
+      "to": "offline_vetc_sync",
+      "label": "Verified Batch / IPN",
+      "variant": "emphasis"
+    },
+    {
+      "id": "finance-to-db",
+      "from": "finance_tx_core",
+      "to": "mysql_dwh_storage",
+      "label": "Pessimistic Lock Commit"
+    },
+    {
+      "id": "offline-to-db",
+      "from": "offline_vetc_sync",
+      "to": "mysql_dwh_storage",
+      "label": "credit_limit & Deduct"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Closed Backdoors & RBAC Hardening",
+      "items": [
+        "Removed /system/deploy-sync, /admin/system/run-migrate, and legacy .cpanel.yml",
+        "Moved /admin/fleet* under role:admin,manager,staff and blocked fleet/customer from Web Admin login",
+        "Restricted KioskPolicy::view and /kiosks/{kiosk}/quick-view to backoffice staff"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "IDOR, CCCD & Financial Integrity",
+      "items": [
+        "Removed client OCR trust & testing bypass in IdCardVerificationService; required CCCD across all booking routes",
+        "Hardened public RQ-XXXXX lookup (phone match + masked PII) and removed 4-digit CCCD violation shortcut",
+        "Fixed OfflineGateSyncService deduct() signature, credit_limit column, Api\\ReportController, and meter-reset math"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Secrets, Mobile APK & Edge Hygiene",
+      "items": [
+        "Removed hardcoded Admin credentials & fake biometric login from Flutter WelcomeScreen (enableDevTools=false)",
+        "Scoped Android network_security_config.xml cleartext HTTP to local dev hosts only",
+        "Moved Webhook, Gate Key, and RTSP secrets to .env and initialized Git with 2.74 GB media gitignored"
+      ]
+    }
+  ]
+}
