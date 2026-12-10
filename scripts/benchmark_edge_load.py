@@ -6,7 +6,8 @@ Edge Load Benchmark Runner — F2
   - Modes: gpu (DirectML RTX 3050, device_id=0), igpu (DirectML Radeon iGPU, device_id=1), cpu (CPUExecutionProvider)
   - Baseline hệ thống 10s trước khi chạy
   - Loại bỏ warmup (--warmup 60s) khỏi thống kê tổng hợp (vẫn ghi CSV với is_warmup=1/0)
-  - Ghi CPU/RSS riêng từng tiến trình + GPU util/temp/clock + CPU clock + compute-apps PIDs
+  - Ghi CPU/RSS/GPU-Engine (RTX & Radeon) riêng từng tiến trình + CPU temp (LibreHardwareMonitor WMI) + GPU temp/clock
+  - Xuất CSV sự kiện: run_id, camera, timestamp_iso, video_loop, video_pos_sec, plate, track_id, http_status
   - Đặt Power Plan High performance trong lúc đo và khôi phục sau khi đo
   - Mặc định dùng video Imou 3K (2880x1620 @ 20fps) có cả cảnh xe và cảnh vắng (Spaced30s)
 """
@@ -19,6 +20,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import statistics
 import subprocess
@@ -49,8 +51,18 @@ def percentile(values: List[float], pct: float) -> Optional[float]:
     return round(float(s[lo] * (1.0 - frac) + s[hi] * frac), 2)
 
 
+def get_video_duration_sec(video_path: Path) -> float:
+    cap = cv2.VideoCapture(str(video_path))
+    try:
+        fps = cap.get(cv2.CAP_PROP_FPS) or 20.0
+        frames = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0
+        return max(1.0, float(frames) / max(1.0, float(fps)))
+    finally:
+        cap.release()
+
+
 def enumerate_dxgi_adapters() -> List[Dict[str, Any]]:
-    """Liệt kê chính xác thứ tự DXGI adapter (device_id cho DirectML) trên Windows."""
+    """Liệt kê chính xác thứ tự DXGI adapter và LUID cho DirectML / GPU Engine counter."""
     if sys.platform != "win32":
         return []
     try:
@@ -87,11 +99,13 @@ def enumerate_dxgi_adapters() -> List[Dict[str, Any]]:
             get_desc = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(DXGI_ADAPTER_DESC1))(avtbl[10])
             desc = DXGI_ADAPTER_DESC1()
             get_desc(adapter, ctypes.byref(desc))
+            luid_str = f"0x{desc.AdapterLuid.HighPart & 0xFFFFFFFF:08x}_0x{desc.AdapterLuid.LowPart:08x}"
             adapters.append({
                 "device_id": i,
                 "description": desc.Description.strip(),
                 "vram_mb": int(desc.DedicatedVideoMemory // (1024 * 1024)),
                 "vendor_id": f"0x{desc.VendorId:04X}",
+                "luid": luid_str,
                 "flags": int(desc.Flags),
             })
             i += 1
@@ -109,7 +123,6 @@ def resolve_adapter_for_mode(mode: str, adapters: List[Dict[str, Any]]) -> Tuple
             if ad.get("vendor_id") == "0x1002" and ad.get("flags", 0) == 0:
                 return "dml", int(ad["device_id"]), ad["description"]
         return "dml", 1, "AMD Radeon(TM) Graphics (fallback id=1)"
-    # mode == "gpu"
     for ad in adapters:
         if ad.get("vendor_id") == "0x10DE" and ad.get("flags", 0) == 0:
             return "dml", int(ad["device_id"]), ad["description"]
@@ -117,7 +130,7 @@ def resolve_adapter_for_mode(mode: str, adapters: List[Dict[str, Any]]) -> Tuple
 
 
 def run_worker(args: argparse.Namespace) -> None:
-    """Chế độ worker: chạy AlprPipeline cho 1 làn, đo FPS & độ trễ p50/p95."""
+    """Chế độ worker: chạy AlprPipeline cho 1 làn, đo FPS, độ trễ & ghi sự kiện CSV."""
     if args.dml_device_id is not None and int(args.dml_device_id) >= 0:
         import onnxruntime as ort
 
@@ -145,6 +158,7 @@ def run_worker(args: argparse.Namespace) -> None:
     from alpr_pipeline import AlprPipeline  # noqa: E402
 
     telemetry_path = Path(args.telemetry_file)
+    events_log_path = Path(args.events_log_file)
     telemetry_path.parent.mkdir(parents=True, exist_ok=True)
 
     stream_url = f"http://127.0.0.1:{args.stream_port}/snapshot/{args.camera}"
@@ -163,6 +177,21 @@ def run_worker(args: argparse.Namespace) -> None:
         device=args.device,
         offline_queue_db=offline_db,
     )
+
+    api_status_counts: Dict[str, int] = {}
+    last_api_status: Optional[int] = None
+    _orig_http_post = pipeline._http.post
+
+    def _wrapped_post(url, *pargs, **pkwargs):
+        nonlocal last_api_status
+        resp = _orig_http_post(url, *pargs, **pkwargs)
+        if "/api/v1/camera/event" in str(url):
+            last_api_status = int(resp.status_code)
+            key = str(resp.status_code)
+            api_status_counts[key] = api_status_counts.get(key, 0) + 1
+        return resp
+
+    pipeline._http.post = _wrapped_post
 
     det_provider = getattr(pipeline.detector, "execution_provider", "unknown")
     ocr_provider = getattr(pipeline.ocr_engine, "active_provider", "unknown")
@@ -198,6 +227,7 @@ def run_worker(args: argparse.Namespace) -> None:
             "cum_decision_lat_p50_ms": percentile(post_dec_lats, 50),
             "cum_decision_lat_p95_ms": percentile(post_dec_lats, 95),
             "events_total": events_total,
+            "api_status_counts": api_status_counts,
             "updated_at": time.time(),
         }
         tmp = telemetry_path.with_suffix(".tmp")
@@ -206,6 +236,8 @@ def run_worker(args: argparse.Namespace) -> None:
 
     t_worker_start = time.monotonic()
     warmup_sec = float(args.warmup_sec)
+    video_duration = max(1.0, float(args.video_duration))
+    stream_start_epoch = float(args.stream_start_epoch)
     win_start = t_worker_start
     win_frames = 0
     win_frame_lats: List[float] = []
@@ -231,6 +263,7 @@ def run_worker(args: argparse.Namespace) -> None:
                     arr = np.frombuffer(resp.content, dtype=np.uint8)
                     frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
                     if frame is not None and frame.size > 0:
+                        last_api_status = None
                         t_proc0 = time.perf_counter()
                         evs = pipeline.process_frame(frame)
                         lat_ms = (time.perf_counter() - t_proc0) * 1000.0
@@ -244,6 +277,21 @@ def run_worker(args: argparse.Namespace) -> None:
                             win_dec_lats.append(lat_ms)
                             if not in_warmup:
                                 post_dec_lats.append(lat_ms)
+                            stream_elapsed = max(0.0, time.time() - stream_start_epoch)
+                            v_loop = int(stream_elapsed // video_duration) + 1
+                            v_pos = round(stream_elapsed % video_duration, 2)
+                            with open(events_log_path, "a", encoding="utf-8") as ef:
+                                for ev in evs:
+                                    ef.write(json.dumps({
+                                        "run_id": args.run_id,
+                                        "camera": args.camera,
+                                        "timestamp_iso": datetime.now().isoformat(timespec="seconds"),
+                                        "video_loop": v_loop,
+                                        "video_pos_sec": v_pos,
+                                        "plate": ev.get("detected_plate"),
+                                        "track_id": ev.get("track_id"),
+                                        "http_status": last_api_status,
+                                    }) + "\n")
             except Exception:
                 pass
 
@@ -297,7 +345,6 @@ def get_active_power_scheme() -> Optional[str]:
 
 
 def set_high_performance_power_plan() -> Tuple[Optional[str], Optional[str]]:
-    """Chuyển sang High performance (tạo nếu ẩn) và trả (old_guid, active_guid)."""
     if sys.platform != "win32":
         return None, None
     old_guid = get_active_power_scheme()
@@ -332,14 +379,80 @@ def restore_power_plan(guid: Optional[str]) -> None:
             pass
 
 
-def query_nvidia_telemetry(tracked_pids: List[int]) -> Dict[str, Any]:
-    data: Dict[str, Any] = {
+_GPU_ENGINE_RE = re.compile(r"^pid_(\d+)_luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)_")
+
+
+def query_windows_gpu_engine_and_lhm(luid_vendor_map: Dict[str, str], pid_groups: Dict[str, List[int]]) -> Dict[str, Any]:
+    """Đọc Windows GPU Engine counter theo PID/adapter (RTX & Radeon) + nhiệt độ CPU từ LibreHardwareMonitor."""
+    result: Dict[str, Any] = {
+        "cpu_temp_c": None,
+        "rtx_total_pct": 0.0,
+        "radeon_total_pct": 0.0,
+        "rtx_by_group": {k: 0.0 for k in pid_groups},
+        "radeon_by_group": {k: 0.0 for k in pid_groups},
+    }
+    if sys.platform != "win32":
+        return result
+
+    pid_to_group: Dict[int, str] = {}
+    for gname, pids in pid_groups.items():
+        for p in pids:
+            pid_to_group[p] = gname
+
+    ps_script = (
+        "$gpu = @((Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | "
+        "Where-Object { $_.CookedValue -gt 0.01 } | ForEach-Object { @{n=$_.InstanceName; v=[math]::Round($_.CookedValue,2)} }); "
+        "$lhm = @(Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'CPU|Core \\(Tctl|Package' } | "
+        "Select-Object -First 3 Name,Value); "
+        "@{gpu=$gpu; lhm=$lhm} | ConvertTo-Json -Depth 3 -Compress"
+    )
+    try:
+        out = subprocess.check_output(["powershell", "-NoProfile", "-Command", ps_script], text=True, timeout=4.0).strip()
+        if not out:
+            return result
+        parsed = json.loads(out)
+
+        lhm_list = parsed.get("lhm") or []
+        if isinstance(lhm_list, dict):
+            lhm_list = [lhm_list]
+        temps = [float(item["Value"]) for item in lhm_list if item.get("Value") is not None]
+        if temps:
+            result["cpu_temp_c"] = round(max(temps), 1)
+
+        gpu_list = parsed.get("gpu") or []
+        if isinstance(gpu_list, dict):
+            gpu_list = [gpu_list]
+        for sample in gpu_list:
+            inst = str(sample.get("n") or "")
+            val = float(sample.get("v") or 0.0)
+            m = _GPU_ENGINE_RE.match(inst)
+            if not m:
+                continue
+            pid = int(m.group(1))
+            luid = m.group(2).lower()
+            vendor = luid_vendor_map.get(luid, "")
+            gname = pid_to_group.get(pid)
+            if vendor == "0x10DE":
+                result["rtx_total_pct"] = round(result["rtx_total_pct"] + val, 2)
+                if gname:
+                    result["rtx_by_group"][gname] = round(result["rtx_by_group"][gname] + val, 2)
+            elif vendor == "0x1002":
+                result["radeon_total_pct"] = round(result["radeon_total_pct"] + val, 2)
+                if gname:
+                    result["radeon_by_group"][gname] = round(result["radeon_by_group"][gname] + val, 2)
+    except Exception:
+        pass
+    return result
+
+
+def query_nvidia_telemetry() -> Dict[str, Optional[float]]:
+    data: Dict[str, Optional[float]] = {
         "gpu_util_pct": None,
         "gpu_mem_used_mb": None,
         "gpu_mem_total_mb": None,
         "gpu_temp_c": None,
         "gpu_clock_mhz": None,
-        "compute_apps_matched": [],
     }
     try:
         out = subprocess.check_output(
@@ -362,38 +475,7 @@ def query_nvidia_telemetry(tracked_pids: List[int]) -> Dict[str, Any]:
                 data["gpu_clock_mhz"] = float(parts[4])
     except Exception:
         pass
-
-    if tracked_pids:
-        try:
-            apps_out = subprocess.check_output(
-                ["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader,nounits"],
-                text=True,
-                timeout=2.0,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-            pid_set = set(tracked_pids)
-            matched = []
-            for line in apps_out.splitlines():
-                parts = [p.strip() for p in line.split(",")]
-                if parts and parts[0].isdigit() and int(parts[0]) in pid_set:
-                    matched.append(f"{parts[0]}:{parts[2] if len(parts) > 2 else 'N/A'}")
-            data["compute_apps_matched"] = matched
-        except Exception:
-            pass
     return data
-
-
-def query_cpu_clock_and_temp() -> Tuple[Optional[float], Optional[float]]:
-    cpu_mhz: Optional[float] = None
-    try:
-        freq = psutil.cpu_freq()
-        if freq and freq.current:
-            cpu_mhz = round(float(freq.current), 1)
-    except Exception:
-        pass
-    # CPU package temp requires LibreHardwareMonitor/OpenHardwareMonitor WMI when running
-    cpu_temp: Optional[float] = None
-    return cpu_mhz, cpu_temp
 
 
 def collect_machine_specs(adapters: List[Dict[str, Any]], active_power_guid: Optional[str]) -> Dict[str, Any]:
@@ -432,23 +514,27 @@ def collect_machine_specs(adapters: List[Dict[str, Any]], active_power_guid: Opt
     return specs
 
 
-def measure_idle_baseline(seconds: float = 10.0) -> Dict[str, Any]:
-    """Đo baseline CPU/RAM/GPU của hệ thống trước khi bật stack."""
+def measure_idle_baseline(luid_vendor_map: Dict[str, str], seconds: float = 10.0) -> Dict[str, Any]:
     psutil.cpu_percent(interval=None)
     cpus: List[float] = []
     rams: List[float] = []
     gpus: List[float] = []
+    cpu_temps: List[float] = []
     steps = max(2, int(seconds / 2.0))
     for _ in range(steps):
         time.sleep(2.0)
         cpus.append(psutil.cpu_percent(interval=None))
         rams.append(psutil.virtual_memory().used / (1024 ** 2))
-        nv = query_nvidia_telemetry([])
+        nv = query_nvidia_telemetry()
         if nv["gpu_util_pct"] is not None:
             gpus.append(float(nv["gpu_util_pct"]))
+        win_m = query_windows_gpu_engine_and_lhm(luid_vendor_map, {})
+        if win_m["cpu_temp_c"] is not None:
+            cpu_temps.append(float(win_m["cpu_temp_c"]))
     return {
         "duration_sec": seconds,
         "cpu_total_avg_pct": round(statistics.mean(cpus), 2) if cpus else None,
+        "cpu_temp_avg_c": round(statistics.mean(cpu_temps), 1) if cpu_temps else None,
         "ram_used_avg_mb": round(statistics.mean(rams), 2) if rams else None,
         "ram_available_mb": round(psutil.virtual_memory().available / (1024 ** 2), 2),
         "gpu_util_avg_pct": round(statistics.mean(gpus), 2) if gpus else None,
@@ -550,6 +636,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     adapters = enumerate_dxgi_adapters()
+    luid_vendor_map = {ad["luid"].lower(): ad["vendor_id"] for ad in adapters if ad.get("luid")}
     alpr_device, dml_device_id, adapter_name = resolve_adapter_for_mode(args.mode, adapters)
 
     old_power_guid, active_power_guid = set_high_performance_power_plan()
@@ -562,6 +649,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     run_id = f"{args.mode}_{run_stamp}"
     csv_path = out_dir / f"benchmark_{run_id}.csv"
+    events_csv_path = out_dir / f"benchmark_{run_id}_events.csv"
     summary_path = out_dir / f"benchmark_{run_id}.summary.json"
     work_dir = out_dir / f"_work_{run_id}"
     snapshots_dir = work_dir / "snapshots"
@@ -575,15 +663,18 @@ def run_benchmark(args: argparse.Namespace) -> int:
             print(f"[ERROR] Không tìm thấy video test: {in_video} hoặc {out_video}")
             return 1
 
+        in_dur = get_video_duration_sec(in_video)
+        out_dur = get_video_duration_sec(out_video)
         specs = collect_machine_specs(adapters, active_power_guid)
-        baseline = measure_idle_baseline(seconds=args.baseline_sec)
+        baseline = measure_idle_baseline(luid_vendor_map, seconds=args.baseline_sec)
 
         print("=" * 76)
         print(f" [BENCHMARK F2] Mode: {args.mode.upper()} | Adapter: {adapter_name} (dml_id={dml_device_id})")
         print(f" [SCHEDULE]     Duration: {args.duration}s (warmup={args.warmup_sec}s) | Interval: {args.sample_interval}s")
         print(f" [MACHINE]      CPU: {specs.get('cpu_name', 'N/A')} | RAM: {specs.get('ram_total_gb')} GB | {specs.get('power_scheme', '')}")
-        print(f" [BASELINE]     CPU={baseline['cpu_total_avg_pct']}% | RAM={baseline['ram_used_avg_mb']} MB | GPU={baseline['gpu_util_avg_pct']}%")
+        print(f" [BASELINE]     CPU={baseline['cpu_total_avg_pct']}% | CPU_TEMP={baseline['cpu_temp_avg_c']}°C | RAM={baseline['ram_used_avg_mb']} MB | GPU={baseline['gpu_util_avg_pct']}%")
         print(f" [OUTPUT]       CSV: {csv_path}")
+        print(f" [EVENTS]       CSV: {events_csv_path}")
         print("=" * 76)
 
         stream_log = open(work_dir / "stream_server.log", "w", encoding="utf-8")
@@ -592,6 +683,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
         out_log = open(work_dir / "worker_out.log", "w", encoding="utf-8")
         log_files.extend([stream_log, laravel_log, in_log, out_log])
 
+        stream_start_epoch = time.time()
         stream_proc = subprocess.Popen(
             [
                 sys.executable,
@@ -626,8 +718,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
         tel_in = work_dir / "telemetry_in.json"
         tel_out = work_dir / "telemetry_out.json"
+        events_jsonl_in = work_dir / "events_in.jsonl"
+        events_jsonl_out = work_dir / "events_out.jsonl"
 
         common_worker_args = [
+            "--run-id",
+            run_id,
             "--device",
             alpr_device,
             "--dml-device-id",
@@ -640,18 +736,20 @@ def run_benchmark(args: argparse.Namespace) -> int:
             str(args.alpr_interval),
             "--warmup-sec",
             str(args.warmup_sec),
+            "--stream-start-epoch",
+            str(stream_start_epoch),
             "--snapshots-dir",
             str(snapshots_dir),
         ]
 
         worker_in_proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_IN_01", "--gate", "in", "--telemetry-file", str(tel_in), *common_worker_args],
+            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_IN_01", "--gate", "in", "--video-duration", str(in_dur), "--telemetry-file", str(tel_in), "--events-log-file", str(events_jsonl_in), *common_worker_args],
             cwd=str(REPO_ROOT),
             stdout=in_log,
             stderr=subprocess.STDOUT,
         )
         worker_out_proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_OUT_01", "--gate", "out", "--telemetry-file", str(tel_out), *common_worker_args],
+            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_OUT_01", "--gate", "out", "--video-duration", str(out_dur), "--telemetry-file", str(tel_out), "--events-log-file", str(events_jsonl_out), *common_worker_args],
             cwd=str(REPO_ROOT),
             stdout=out_log,
             stderr=subprocess.STDOUT,
@@ -704,7 +802,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "gpu_mem_total_mb",
             "gpu_temp_c",
             "gpu_clock_mhz",
-            "nvidia_compute_apps",
+            "gpu_rtx_total_pct",
+            "gpu_rtx_alpr_in_pct",
+            "gpu_rtx_alpr_out_pct",
+            "gpu_radeon_total_pct",
+            "gpu_radeon_alpr_in_pct",
+            "gpu_radeon_alpr_out_pct",
             "fps_in",
             "fps_out",
             "frame_lat_in_p50_ms",
@@ -736,15 +839,24 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 is_warmup = 1 if elapsed <= args.warmup_sec else 0
                 vm = psutil.virtual_memory()
                 cpu_total = round(psutil.cpu_percent(interval=None), 2)
-                cpu_mhz, cpu_temp = query_cpu_clock_and_temp()
+                freq_obj = psutil.cpu_freq()
+                cpu_mhz = round(float(freq_obj.current), 1) if (freq_obj and freq_obj.current) else None
 
                 m_stream = get_proc_tree_metrics(stream_proc.pid, proc_cache)
                 m_in = get_proc_tree_metrics(worker_in_proc.pid, proc_cache)
                 m_out = get_proc_tree_metrics(worker_out_proc.pid, proc_cache)
                 m_lar = get_proc_tree_metrics(laravel_proc.pid, proc_cache)
                 m_sql = get_proc_tree_metrics(mysql_pid, proc_cache)
-                tracked_pids = m_stream["pids"] + m_in["pids"] + m_out["pids"] + m_lar["pids"] + m_sql["pids"]
-                nv = query_nvidia_telemetry(tracked_pids)
+
+                pid_groups = {
+                    "stream": m_stream["pids"],
+                    "alpr_in": m_in["pids"],
+                    "alpr_out": m_out["pids"],
+                    "laravel": m_lar["pids"],
+                    "mysql": m_sql["pids"],
+                }
+                nv = query_nvidia_telemetry()
+                win_m = query_windows_gpu_engine_and_lhm(luid_vendor_map, pid_groups)
 
                 t_in = read_json_safe(tel_in)
                 t_out = read_json_safe(tel_out)
@@ -759,7 +871,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "dml_adapter": adapter_name,
                     "cpu_total_pct": cpu_total,
                     "cpu_freq_mhz": cpu_mhz if cpu_mhz is not None else "",
-                    "cpu_temp_c": cpu_temp if cpu_temp is not None else "",
+                    "cpu_temp_c": win_m["cpu_temp_c"] if win_m["cpu_temp_c"] is not None else "",
                     "cpu_stream_pct": m_stream["cpu_pct"],
                     "cpu_alpr_in_pct": m_in["cpu_pct"],
                     "cpu_alpr_out_pct": m_out["cpu_pct"],
@@ -778,7 +890,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "gpu_mem_total_mb": nv["gpu_mem_total_mb"] if nv["gpu_mem_total_mb"] is not None else "",
                     "gpu_temp_c": nv["gpu_temp_c"] if nv["gpu_temp_c"] is not None else "",
                     "gpu_clock_mhz": nv["gpu_clock_mhz"] if nv["gpu_clock_mhz"] is not None else "",
-                    "nvidia_compute_apps": ";".join(nv["compute_apps_matched"]),
+                    "gpu_rtx_total_pct": win_m["rtx_total_pct"],
+                    "gpu_rtx_alpr_in_pct": win_m["rtx_by_group"]["alpr_in"],
+                    "gpu_rtx_alpr_out_pct": win_m["rtx_by_group"]["alpr_out"],
+                    "gpu_radeon_total_pct": win_m["radeon_total_pct"],
+                    "gpu_radeon_alpr_in_pct": win_m["radeon_by_group"]["alpr_in"],
+                    "gpu_radeon_alpr_out_pct": win_m["radeon_by_group"]["alpr_out"],
                     "fps_in": t_in.get("fps_window", 0.0),
                     "fps_out": t_out.get("fps_window", 0.0),
                     "frame_lat_in_p50_ms": t_in.get("frame_lat_p50_ms") or "",
@@ -798,18 +915,37 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     break
                 next_tick += args.sample_interval
 
+        # Xuất CSV sự kiện chi tiết
+        event_rows: List[Dict[str, Any]] = []
+        for ep in (events_jsonl_in, events_jsonl_out):
+            if ep.exists():
+                for line in ep.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        event_rows.append(json.loads(line))
+        event_rows.sort(key=lambda r: (r.get("timestamp_iso", ""), r.get("camera", "")))
+        with open(events_csv_path, "w", newline="", encoding="utf-8") as ef:
+            ev_fields = ["run_id", "camera", "timestamp_iso", "video_loop", "video_pos_sec", "plate", "track_id", "http_status"]
+            ev_writer = csv.DictWriter(ef, fieldnames=ev_fields)
+            ev_writer.writeheader()
+            for er in event_rows:
+                ev_writer.writerow(er)
+
         post_samples = [s for s in samples if s["is_warmup"] == 0] or samples
         final_in = read_json_safe(tel_in)
         final_out = read_json_safe(tel_out)
 
         cpu_vals = [float(s["cpu_total_pct"]) for s in post_samples]
+        cpu_temps = [float(s["cpu_temp_c"]) for s in post_samples if s["cpu_temp_c"] != ""]
         ram_vals = [float(s["ram_used_mb"]) for s in post_samples]
         gpu_vals = [float(s["gpu_util_pct"]) for s in post_samples if s["gpu_util_pct"] != ""]
         gpu_temps = [float(s["gpu_temp_c"]) for s in post_samples if s["gpu_temp_c"] != ""]
+        rtx_in_vals = [float(s["gpu_rtx_alpr_in_pct"]) for s in post_samples]
+        rtx_out_vals = [float(s["gpu_rtx_alpr_out_pct"]) for s in post_samples]
+        rad_in_vals = [float(s["gpu_radeon_alpr_in_pct"]) for s in post_samples]
+        rad_out_vals = [float(s["gpu_radeon_alpr_out_pct"]) for s in post_samples]
         cpu_freqs = [float(s["cpu_freq_mhz"]) for s in post_samples if s["cpu_freq_mhz"] != ""]
         fps_in_vals = [float(s["fps_in"]) for s in post_samples if float(s["fps_in"]) > 0]
         fps_out_vals = [float(s["fps_out"]) for s in post_samples if float(s["fps_out"]) > 0]
-
         stack_ram_vals = [
             float(s["ram_stream_mb"]) + float(s["ram_alpr_in_mb"]) + float(s["ram_alpr_out_mb"]) + float(s["ram_laravel_mb"]) + float(s["ram_mysql_mb"])
             for s in post_samples
@@ -828,21 +964,31 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "sample_count_total": len(samples),
             "sample_count_post_warmup": len(post_samples),
             "csv_path": str(csv_path),
+            "events_csv_path": str(events_csv_path),
             "machine_specs": specs,
             "baseline": baseline,
             "providers": {
                 "cam_in": {"detector": final_in.get("detector_provider"), "ocr": final_in.get("ocr_provider")},
                 "cam_out": {"detector": final_out.get("detector_provider"), "ocr": final_out.get("ocr_provider")},
             },
+            "api_status_counts": {
+                "cam_in": final_in.get("api_status_counts", {}),
+                "cam_out": final_out.get("api_status_counts", {}),
+            },
             "metrics_post_warmup": {
                 "cpu_total_avg_pct": round(statistics.mean(cpu_vals), 2) if cpu_vals else None,
                 "cpu_total_peak_pct": round(max(cpu_vals), 2) if cpu_vals else None,
                 "cpu_freq_avg_mhz": round(statistics.mean(cpu_freqs), 1) if cpu_freqs else None,
+                "cpu_temp_peak_c": round(max(cpu_temps), 1) if cpu_temps else None,
                 "ram_used_peak_mb": round(max(ram_vals), 2) if ram_vals else None,
                 "stack_rss_peak_mb": round(max(stack_ram_vals), 2) if stack_ram_vals else None,
                 "gpu_util_avg_pct": round(statistics.mean(gpu_vals), 2) if gpu_vals else None,
                 "gpu_util_peak_pct": round(max(gpu_vals), 2) if gpu_vals else None,
                 "gpu_temp_peak_c": round(max(gpu_temps), 1) if gpu_temps else None,
+                "gpu_rtx_alpr_in_avg_pct": round(statistics.mean(rtx_in_vals), 2) if rtx_in_vals else None,
+                "gpu_rtx_alpr_out_avg_pct": round(statistics.mean(rtx_out_vals), 2) if rtx_out_vals else None,
+                "gpu_radeon_alpr_in_avg_pct": round(statistics.mean(rad_in_vals), 2) if rad_in_vals else None,
+                "gpu_radeon_alpr_out_avg_pct": round(statistics.mean(rad_out_vals), 2) if rad_out_vals else None,
                 "fps_in_p5": percentile(fps_in_vals, 5),
                 "fps_in_p50": percentile(fps_in_vals, 50),
                 "fps_in_p95": percentile(fps_in_vals, 95),
@@ -862,6 +1008,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
         summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
         print("\n=== TÓM TẮT BENCHMARK F2 (POST-WARMUP) ===")
         print(json.dumps(summary["metrics_post_warmup"], indent=2, ensure_ascii=False))
+        print("API Status Counts:", summary["api_status_counts"])
         return 0
     finally:
         kill_process_tree(worker_in_proc)
@@ -880,12 +1027,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Edge Load Benchmark F2 (GPU / iGPU / CPU)")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--mode", default="gpu", choices=["gpu", "igpu", "cpu"], help="gpu (RTX 3050), igpu (Radeon), hoặc cpu")
-    parser.add_argument("--duration", type=int, default=1800, help="Thời lượng chạy (giây, mặc định 1800 = 30 phút)")
-    parser.add_argument("--warmup-sec", type=float, default=60.0, help="Thời gian warmup bị loại khỏi summary (giây)")
-    parser.add_argument("--baseline-sec", type=float, default=10.0, help="Thời gian đo baseline trước khi chạy (giây)")
-    parser.add_argument("--sample-interval", type=float, default=5.0, help="Chu kỳ ghi CSV (giây)")
-    parser.add_argument("--alpr-interval", type=float, default=0.10, help="Chu kỳ đọc frame ALPR (giây)")
+    parser.add_argument("--mode", default="gpu", choices=["gpu", "igpu", "cpu"])
+    parser.add_argument("--duration", type=int, default=1800)
+    parser.add_argument("--warmup-sec", type=float, default=60.0)
+    parser.add_argument("--baseline-sec", type=float, default=10.0)
+    parser.add_argument("--sample-interval", type=float, default=5.0)
+    parser.add_argument("--alpr-interval", type=float, default=0.10)
     parser.add_argument("--stream-port", type=int, default=8554)
     parser.add_argument("--laravel-port", type=int, default=8000)
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "runs" / "benchmark_edge_load_f2"))
@@ -893,12 +1040,16 @@ def main() -> int:
     parser.add_argument("--out-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_OUT_01_Spaced30s.mp4"))
 
     # Worker-only args
+    parser.add_argument("--run-id", default="")
     parser.add_argument("--camera", default="CAM_IN_01")
     parser.add_argument("--gate", default="in")
     parser.add_argument("--device", default="auto")
     parser.add_argument("--dml-device-id", type=int, default=-1)
+    parser.add_argument("--video-duration", type=float, default=100.0)
+    parser.add_argument("--stream-start-epoch", type=float, default=0.0)
     parser.add_argument("--snapshots-dir", default="")
     parser.add_argument("--telemetry-file", default="")
+    parser.add_argument("--events-log-file", default="")
 
     args = parser.parse_args()
     if args.worker:
