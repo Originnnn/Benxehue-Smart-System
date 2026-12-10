@@ -21,7 +21,6 @@ if (-not (Test-Path $LogDir)) {
 $Services = @(
     @{ Name = "BXH_QueueWorker";  Exe = $PhpPath;    Args = "artisan queue:work --sleep=2 --tries=3 --max-time=3600"; WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_Scheduler";    Exe = $PhpPath;    Args = "artisan schedule:work";                                WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
-    @{ Name = "BXH_ReverbWS";     Exe = $PhpPath;    Args = "artisan reverb:start --host=0.0.0.0 --port=8080";     WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_StreamServer"; Exe = $PythonPath; Args = "stream_server.py";                                     WorkDir = (Join-Path $RepoRoot "ai_service") },
     @{ Name = "BXH_AlprIn";       Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_IN_01 --gate in --stream-url http://127.0.0.1:8554/snapshot/CAM_IN_01 --snapshots-dir ../kiosk_rental/public/snapshots";   WorkDir = (Join-Path $RepoRoot "ai_service") },
     @{ Name = "BXH_AlprOut";      Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_OUT_01 --gate out --stream-url http://127.0.0.1:8554/snapshot/CAM_OUT_01 --snapshots-dir ../kiosk_rental/public/snapshots"; WorkDir = (Join-Path $RepoRoot "ai_service") },
@@ -72,10 +71,12 @@ foreach ($svc in $Services) {
 }
 
 if ($Uninstall) {
-    Write-Host "[REMOVE] BXH_RfidBridge (legacy)"
-    if (-not $DryRun) {
-        & $NssmPath stop BXH_RfidBridge 2>$null
-        & $NssmPath remove BXH_RfidBridge confirm 2>$null
+    foreach ($legacyName in @("BXH_RfidBridge", "BXH_ReverbWS")) {
+        Write-Host "[REMOVE] $legacyName (legacy)"
+        if (-not $DryRun) {
+            & $NssmPath stop $legacyName 2>$null
+            & $NssmPath remove $legacyName confirm 2>$null
+        }
     }
 }
 
