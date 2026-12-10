@@ -88,6 +88,8 @@ services:
       MYSQL_USER: ${DB_USERNAME:-bxh_user}
       MYSQL_PASSWORD: ${DB_PASSWORD:-bxh_secret_change_me}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-bxh_root_change_me}
+    ports:
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
