@@ -693,20 +693,70 @@ def parse_lhm_cpu_temp(data: Any) -> Tuple[Optional[float], Optional[str]]:
     return round(best_val, 1), best_name
 
 
-def query_lhm_cpu_temp(lhm_url: str) -> Tuple[Optional[float], Optional[str], str]:
-    """Đọc nhiệt độ CPU từ LibreHardwareMonitor Remote Web Server (localhost:8085/data.json)."""
+def parse_lhm_cpu_clock(data: Any) -> Optional[float]:
+    """Lấy xung CPU thực (Cores Average MHz) từ JSON LibreHardwareMonitor."""
+    candidates: List[Tuple[int, float]] = []
+
+    def _walk(node: Any, in_cpu_hw: bool, in_clocks: bool) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item, in_cpu_hw, in_clocks)
+            return
+        if not isinstance(node, dict):
+            return
+        text = str(node.get("Text") or "").strip()
+        sensor_id = str(node.get("SensorId") or "").lower()
+        image_url = str(node.get("ImageURL") or "").lower()
+        node_type = str(node.get("Type") or "").lower()
+        children = node.get("Children") or []
+
+        is_cpu = in_cpu_hw or ("cpu.png" in image_url) or ("/amdcpu/" in sensor_id) or ("/intelcpu/" in sensor_id)
+        if not is_cpu and children and _CPU_TEXT_RE.search(text):
+            is_cpu = True
+        is_clk = in_clocks or (text.lower() == "clocks") or (node_type == "clock") or ("/clock/" in sensor_id)
+
+        val_raw = str(node.get("Value") or "").strip()
+        if is_cpu and is_clk and val_raw and not children and "effective" not in text.lower() and "bus" not in text.lower():
+            m = _TEMP_NUM_RE.search(val_raw)
+            if m:
+                try:
+                    val = float(m.group(1).replace(",", "."))
+                except ValueError:
+                    val = -1.0
+                if 400.0 <= val <= 7000.0:
+                    prio = 0 if "average" in text.lower() else 1
+                    candidates.append((prio, val))
+        if children:
+            _walk(children, is_cpu, is_clk)
+
+    _walk(data, False, False)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], -item[1]))
+    return round(candidates[0][1], 1)
+
+
+def query_lhm_cpu_telemetry(lhm_url: str) -> Tuple[Optional[float], Optional[str], Optional[float], str]:
+    """Đọc nhiệt độ CPU (°C) và xung CPU thực (MHz) từ LibreHardwareMonitor."""
     if not lhm_url:
-        return None, None, "disabled"
+        return None, None, None, "disabled"
     try:
         resp = requests.get(lhm_url, timeout=1.5, proxies={"http": None, "https": None})
         resp.raise_for_status()
         data = resp.json()
         temp_c, sensor_name = parse_lhm_cpu_temp(data)
+        clk_mhz = parse_lhm_cpu_clock(data)
         if temp_c is not None:
-            return temp_c, sensor_name, "ok"
-        return None, None, "ok_no_cpu_temp_sensor"
+            return temp_c, sensor_name, clk_mhz, "ok"
+        return None, None, clk_mhz, "ok_no_cpu_temp_sensor"
     except Exception as exc:
-        return None, None, f"unreachable: {type(exc).__name__}"
+        return None, None, None, f"unreachable: {type(exc).__name__}"
+
+
+def query_lhm_cpu_temp(lhm_url: str) -> Tuple[Optional[float], Optional[str], str]:
+    """Đọc nhiệt độ CPU từ LibreHardwareMonitor Remote Web Server (localhost:8085/data.json)."""
+    temp_c, sensor_name, _, status = query_lhm_cpu_telemetry(lhm_url)
+    return temp_c, sensor_name, status
 
 
 class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
@@ -1332,6 +1382,10 @@ def run_benchmark(args: argparse.Namespace) -> int:
         lhm_last_status = "not_queried"
         lhm_temp_sensor: Optional[str] = None
         verified_pids_snapshot: Dict[str, List[int]] = {}
+        high_temp_start: Optional[float] = None
+        thermal_cutoff_triggered = False
+        thermal_cutoff_reason: Optional[str] = None
+        thermal_cutoff_elapsed: Optional[float] = None
         t_start = time.monotonic()
         next_tick = t_start + args.sample_interval
 
@@ -1377,7 +1431,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
                         pid_to_group[p] = gname
 
                 nv = query_nvidia_telemetry()
-                cpu_temp_c, sensor_name, lhm_last_status = query_lhm_cpu_temp(args.lhm_url)
+                cpu_temp_c, sensor_name, cpu_lhm_mhz, lhm_last_status = query_lhm_cpu_telemetry(args.lhm_url)
+                if cpu_lhm_mhz is not None:
+                    cpu_mhz = cpu_lhm_mhz
                 if sensor_name:
                     lhm_temp_sensor = sensor_name
 
@@ -1543,6 +1599,23 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 f.flush()
                 samples.append(row)
 
+                if args.max_cpu_temp > 0 and cpu_temp_c is not None:
+                    if cpu_temp_c >= args.max_cpu_temp:
+                        if high_temp_start is None:
+                            high_temp_start = time.monotonic()
+                        streak_s = time.monotonic() - high_temp_start
+                        if streak_s > args.max_cpu_temp_sec:
+                            thermal_cutoff_triggered = True
+                            thermal_cutoff_elapsed = elapsed
+                            thermal_cutoff_reason = (
+                                f"cpu_temp_c >= {args.max_cpu_temp}C continuously for {round(streak_s, 1)}s "
+                                f"(limit={args.max_cpu_temp_sec}s, last={cpu_temp_c}C)"
+                            )
+                            print(f"\n[THERMAL CUTOFF] {thermal_cutoff_reason} -> Dừng an toàn tại elapsed={elapsed}s!", flush=True)
+                            break
+                    else:
+                        high_temp_start = None
+
                 if elapsed >= args.duration:
                     break
                 next_tick += args.sample_interval
@@ -1616,6 +1689,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "lhm_url": args.lhm_url,
             "lhm_status": lhm_last_status,
             "cpu_temp_sensor": lhm_temp_sensor,
+            "thermal_cutoff_triggered": thermal_cutoff_triggered,
+            "thermal_cutoff_reason": thermal_cutoff_reason,
+            "thermal_cutoff_elapsed_sec": thermal_cutoff_elapsed,
             "machine_specs": specs,
             "baseline": baseline,
             "worker_health": {
@@ -1722,6 +1798,8 @@ def main() -> int:
     parser.add_argument("--laravel-port", type=int, default=8000)
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "runs" / "benchmark_edge_load_f2"))
     parser.add_argument("--lhm-url", default="http://127.0.0.1:8085/data.json")
+    parser.add_argument("--max-cpu-temp", type=float, default=0.0, help="Ngưỡng nhiệt CPU (°C) để tự dừng an toàn (0 = tắt)")
+    parser.add_argument("--max-cpu-temp-sec", type=float, default=120.0, help="Thời gian liên tục vượt --max-cpu-temp (giây) trước khi tự dừng")
     parser.add_argument("--in-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_IN_01_Spaced30s.mp4"))
     parser.add_argument("--out-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_OUT_01_Spaced30s.mp4"))
 
