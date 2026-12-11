@@ -72,3 +72,15 @@
   - `gpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_gpu_20261211_090449.csv` | `_events.csv` | `.summary.json`
   - `igpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_igpu_20261211_091647.csv` | `_events.csv` | `.summary.json`
   - `cpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_cpu_20261211_092735.csv` | `_events.csv` | `.summary.json`
+
+---
+
+## 4. Kết luận & Trạng thái Nghiệm thu F2 (Dừng Ma trận dài)
+
+- **Mục 6 (Ma trận tải dài 7 giờ — `2×30m` mỗi chế độ + `4h` liên tục):** **CHƯA ĐẠT / DỪNG** do quá nhiệt phần cứng trên laptop đo:
+  - Nhiệt độ CPU lúc rảnh (`Core (Tctl/Tdie)` qua LHM): **`84.9 – 95.5 °C`**.
+  - Nhiệt độ CPU khi vào tải ở cả 3 chế độ (`gpu`, `igpu`, `cpu`): **`101.1 – 102.9 °C`** (`100%` thời gian `> 95 °C` và `>= 100 °C`).
+  - Lượt chạy thử `igpu` 30 phút có bảo vệ nhiệt (`--max-cpu-temp 100 --max-cpu-temp-sec 120`, `runs/benchmark_edge_load_f2_igpu_30m/benchmark_igpu_20261211_095241.csv`) đã **tự ngắt an toàn ở `elapsed = 130.0s`** sau **`125.0s`** liên tục `>= 100.0 °C` (đỉnh `102.5 °C`, xung thực tế LHM vẫn giữ boost `3456 – 3984 MHz`, TB `3673.8 MHz`).
+- **Tính chất dữ liệu 10 phút ở Mục 3:** Các số liệu `gpu`, `igpu`, `cpu` 10 phút là **kết quả tạm thời**, được đo trên laptop đang ở trạng thái quá nhiệt; chỉ dùng để tham chiếu tương đối và cần đo lại Mục 6 trên máy PC bốt / phần cứng tản nhiệt đạt chuẩn.
+- **Giới hạn `FPS p50 ~10 FPS` khi nguồn `20 FPS`:** Do giới hạn chủ đích từ cấu hình chu kỳ đọc (`--interval 0.10` trong `ai_service/alpr_pipeline.py:1036` và `--alpr-interval 0.10` trong `scripts/benchmark_edge_load.py:262`), không phải nghẽn phần cứng ở `gpu`/`igpu`.
+- **`F2-BUG-01` (EasyOCR lazy-load):** Vẫn giữ trạng thái **OPEN — Chưa sửa**.
