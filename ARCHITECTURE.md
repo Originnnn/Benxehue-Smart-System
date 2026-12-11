@@ -1,6 +1,6 @@
 # ARCHITECTURE — KIẾN TRÚC HỆ THỐNG KIOSK RENTAL & SMART GATE (BẾN XE HUẾ)
 
-> **Phạm vi:** Tài liệu kỹ thuật tóm gọn cho AI trợ lý không truy cập repo. Mọi thông số trích từ code/config thật tại repo gốc `cf82376` & submodule `kiosk_rental@838f8fa` (2026-12-11), kèm [DEPLOYMENT_PLAN.md](./docs/DEPLOYMENT_PLAN.md) & [BENCHMARK_F2_REPORT.md](./docs/BENCHMARK_F2_REPORT.md).
+> **Phạm vi:** Tài liệu kỹ thuật tóm gọn cho AI trợ lý không truy cập repo. Mọi thông số trích từ code/config thật tại repo gốc `cf82376` & submodule `kiosk_rental@0534e2c` (2026-12-11), kèm [DEPLOYMENT_PLAN.md](./docs/DEPLOYMENT_PLAN.md) & [BENCHMARK_F2_REPORT.md](./docs/BENCHMARK_F2_REPORT.md).
 
 ---
 
@@ -73,7 +73,7 @@ flowchart LR
 | `GET/POST` | `/api/v1/gate/offline-whitelist`, `/api/v1/gate/sync-offline-events` | `gate.device` + `throttle:180,1` | Kéo whitelist & đồng bộ FIFO sự kiện offline *(nguồn: `api.php:81-82`)* |
 | `POST` | `/api/v1/payment/webhook`, `/api/v1/webhook/banking-ipn` | `BANK_WEBHOOK_AUTH_MODE` (`hmac`/`secret`/`either`), `throttle:120,1` | IPN ngân hàng gạch nợ VietQR / nạp ví *(nguồn: `api.php:84-85`; `PaymentWebhookController.php:32-84`)* |
 | `POST` | `/api/v1/payment/simulate-transfer` | `auth:sanctum`, `role:admin`, `throttle:20,1` | Giả lập chuyển khoản webhook phục vụ kiểm thử *(nguồn: `api.php:86-87`; `PaymentWebhookController.php`)* |
-| `GET` | `/api/v1/payment/wallet-status` | Public (`throttle:60,1`) — ⚠️ *không auth* | Tra cứu số dư ví & giao dịch gần nhất theo `wallet_code`/biển số *(nguồn: `api.php:88`; `PublicPaymentLookupController.php:478-541`)* |
+| `GET` | `/api/v1/payment/wallet-status` | Public (`throttle:20,1`) — trả dữ liệu rút gọn, khớp chính xác | Poll trạng thái số dư ví khi nạp QR (bỏ `operator_name`/`credit_limit`/chi tiết giao dịch) *(nguồn: `api.php:88`; `PublicPaymentLookupController.php:479-545`)* |
 | `GET/POST` | `/api/v1/public/vetc/{presets,lookup,topup-qr}` | Public (`throttle:60,1`) | Tra cứu nhanh VETC & tạo QR nạp không cần login *(nguồn: `api.php:97-101`)* |
 | `POST/GET` | `/api/v1/auth/{login,me,logout,change-password}` | Public (`/login`) / `auth:sanctum` | Đăng nhập & quản lý phiên Mobile App *(nguồn: `api.php:95,103-106`)* |
 | `GET/POST` | `/api/v1/notifications/{,read-all,{id}/read}` | `auth:sanctum` | Hộp thông báo in-app trên Mobile *(nguồn: `api.php:108-112`)* |
