@@ -17,6 +17,7 @@ import csv
 import ctypes
 import ctypes.wintypes as w
 from datetime import datetime
+import faulthandler
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 import cv2
@@ -131,6 +133,7 @@ def resolve_adapter_for_mode(mode: str, adapters: List[Dict[str, Any]]) -> Tuple
 
 def run_worker(args: argparse.Namespace) -> None:
     """Chế độ worker: chạy AlprPipeline cho 1 làn, đo FPS, độ trễ & ghi sự kiện CSV."""
+    faulthandler.enable()
     if args.dml_device_id is not None and int(args.dml_device_id) >= 0:
         import onnxruntime as ort
 
@@ -232,7 +235,15 @@ def run_worker(args: argparse.Namespace) -> None:
         }
         tmp = telemetry_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(payload), encoding="utf-8")
-        os.replace(tmp, telemetry_path)
+        for attempt in range(6):
+            try:
+                os.replace(tmp, telemetry_path)
+                return
+            except (PermissionError, OSError) as exc:
+                if attempt == 5:
+                    print(f"[WORKER {args.camera}] write_telemetry replace failed: {exc}", file=sys.stderr, flush=True)
+                    return
+                time.sleep(0.015 * (attempt + 1))
 
     t_worker_start = time.monotonic()
     warmup_sec = float(args.warmup_sec)
@@ -250,6 +261,7 @@ def run_worker(args: argparse.Namespace) -> None:
     write_telemetry(True, win_start, 0, [], [], [], [], 0)
     interval = max(0.02, float(args.alpr_interval))
 
+    last_err_log = 0.0
     try:
         while True:
             t_loop = time.perf_counter()
@@ -292,8 +304,11 @@ def run_worker(args: argparse.Namespace) -> None:
                                         "track_id": ev.get("track_id"),
                                         "http_status": last_api_status,
                                     }) + "\n")
-            except Exception:
-                pass
+            except Exception as exc:
+                now_err = time.monotonic()
+                if (now_err - last_err_log) >= 10.0:
+                    print(f"[WORKER {args.camera}] loop exception: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                    last_err_log = now_err
 
             now_m = time.monotonic()
             if (now_m - last_flush) >= 1.0:
@@ -318,6 +333,11 @@ def run_worker(args: argparse.Namespace) -> None:
             time.sleep(sleep_sec)
     except KeyboardInterrupt:
         pass
+    except BaseException:
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        sys.stderr.flush()
+        raise
     finally:
         write_telemetry(
             True,
@@ -379,71 +399,247 @@ def restore_power_plan(guid: Optional[str]) -> None:
             pass
 
 
-_GPU_ENGINE_RE = re.compile(r"^pid_(\d+)_luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)_")
+_GPU_ENGINE_FULL_RE = re.compile(r"^pid_(\d+)_luid_(0x[0-9a-fA-F]+_0x[0-9a-fA-F]+)_.*engtype_(.+)$", re.IGNORECASE)
+_TEMP_NUM_RE = re.compile(r"(-?\d+(?:[.,]\d+)?)")
+_CPU_TEXT_RE = re.compile(r"(ryzen|intel|core\s*i\d|xeon|epyc|\bcpu\b)", re.IGNORECASE)
 
 
-def query_windows_gpu_engine_and_lhm(luid_vendor_map: Dict[str, str], pid_groups: Dict[str, List[int]]) -> Dict[str, Any]:
-    """Đọc Windows GPU Engine counter theo PID/adapter (RTX & Radeon) + nhiệt độ CPU từ LibreHardwareMonitor."""
-    result: Dict[str, Any] = {
-        "cpu_temp_c": None,
-        "rtx_total_pct": 0.0,
-        "radeon_total_pct": 0.0,
-        "rtx_by_group": {k: 0.0 for k in pid_groups},
-        "radeon_by_group": {k: 0.0 for k in pid_groups},
-    }
-    if sys.platform != "win32":
-        return result
+def parse_lhm_cpu_temp(data: Any) -> Tuple[Optional[float], Optional[str]]:
+    """Phân tích JSON từ LibreHardwareMonitor Remote Web Server để lấy nhiệt độ CPU (°C)."""
+    candidates: List[Tuple[int, float, str]] = []
 
-    pid_to_group: Dict[int, str] = {}
-    for gname, pids in pid_groups.items():
-        for p in pids:
-            pid_to_group[p] = gname
+    def _walk(node: Any, in_cpu_hw: bool, in_temps: bool) -> None:
+        if isinstance(node, list):
+            for item in node:
+                _walk(item, in_cpu_hw, in_temps)
+            return
+        if not isinstance(node, dict):
+            return
 
-    ps_script = (
-        "$gpu = @((Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -ErrorAction SilentlyContinue).CounterSamples | "
-        "Where-Object { $_.CookedValue -gt 0.01 } | ForEach-Object { @{n=$_.InstanceName; v=[math]::Round($_.CookedValue,2)} }); "
-        "$lhm = @(Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor -ErrorAction SilentlyContinue | "
-        "Where-Object { $_.SensorType -eq 'Temperature' -and $_.Name -match 'CPU|Core \\(Tctl|Package' } | "
-        "Select-Object -First 3 Name,Value); "
-        "@{gpu=$gpu; lhm=$lhm} | ConvertTo-Json -Depth 3 -Compress"
-    )
+        text = str(node.get("Text") or "").strip()
+        sensor_id = str(node.get("SensorId") or "").lower()
+        image_url = str(node.get("ImageURL") or "").lower()
+        node_type = str(node.get("Type") or "").lower()
+        children = node.get("Children") or []
+
+        is_cpu = in_cpu_hw or ("cpu.png" in image_url) or ("/amdcpu/" in sensor_id) or ("/intelcpu/" in sensor_id)
+        if not is_cpu and children and _CPU_TEXT_RE.search(text):
+            is_cpu = True
+
+        is_temp = in_temps or (text.lower() == "temperatures") or (node_type == "temperature") or ("/temperature/" in sensor_id)
+
+        val_raw = str(node.get("Value") or "").strip()
+        if is_cpu and is_temp and val_raw and not children:
+            m = _TEMP_NUM_RE.search(val_raw)
+            if m:
+                try:
+                    val = float(m.group(1).replace(",", "."))
+                except ValueError:
+                    val = -1.0
+                if 0.0 < val < 125.0:
+                    low = text.lower()
+                    if "tctl/tdie" in low:
+                        prio = 0
+                    elif "cpu package" in low or low == "package":
+                        prio = 1
+                    elif "tdie" in low or "core average" in low or "core max" in low:
+                        prio = 2
+                    else:
+                        prio = 3
+                    candidates.append((prio, val, text or "CPU Temp"))
+
+        if children:
+            _walk(children, is_cpu, is_temp)
+
+    _walk(data, False, False)
+    if not candidates:
+        return None, None
+    candidates.sort(key=lambda item: (item[0], -item[1]))
+    _, best_val, best_name = candidates[0]
+    return round(best_val, 1), best_name
+
+
+def query_lhm_cpu_temp(lhm_url: str) -> Tuple[Optional[float], Optional[str], str]:
+    """Đọc nhiệt độ CPU từ LibreHardwareMonitor Remote Web Server (localhost:8085/data.json)."""
+    if not lhm_url:
+        return None, None, "disabled"
     try:
-        out = subprocess.check_output(["powershell", "-NoProfile", "-Command", ps_script], text=True, timeout=4.0).strip()
-        if not out:
-            return result
-        parsed = json.loads(out)
+        resp = requests.get(lhm_url, timeout=1.5, proxies={"http": None, "https": None})
+        resp.raise_for_status()
+        data = resp.json()
+        temp_c, sensor_name = parse_lhm_cpu_temp(data)
+        if temp_c is not None:
+            return temp_c, sensor_name, "ok"
+        return None, None, "ok_no_cpu_temp_sensor"
+    except Exception as exc:
+        return None, None, f"unreachable: {type(exc).__name__}"
 
-        lhm_list = parsed.get("lhm") or []
-        if isinstance(lhm_list, dict):
-            lhm_list = [lhm_list]
-        temps = [float(item["Value"]) for item in lhm_list if item.get("Value") is not None]
-        if temps:
-            result["cpu_temp_c"] = round(max(temps), 1)
 
-        gpu_list = parsed.get("gpu") or []
-        if isinstance(gpu_list, dict):
-            gpu_list = [gpu_list]
-        for sample in gpu_list:
-            inst = str(sample.get("n") or "")
-            val = float(sample.get("v") or 0.0)
-            m = _GPU_ENGINE_RE.match(inst)
+class _PDH_FMT_COUNTERVALUE(ctypes.Structure):
+    _fields_ = [("CStatus", w.DWORD), ("_pad", w.DWORD), ("doubleValue", ctypes.c_double)]
+
+
+class _PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
+    _fields_ = [("szName", w.LPWSTR), ("FmtValue", _PDH_FMT_COUNTERVALUE)]
+
+
+class GpuEngineSampler:
+    """Thread lấy mẫu Windows PDH '\\GPU Engine(*)\\Utilization Percentage' mỗi 1 giây theo (PID, LUID, engtype)."""
+
+    _PDH_FMT_DOUBLE = 0x00000200
+
+    def __init__(self, interval_sec: float = 1.0) -> None:
+        self.interval_sec = max(0.25, float(interval_sec))
+        self._lock = threading.Lock()
+        self._window_ticks: List[Dict[Tuple[int, str], Dict[str, Any]]] = []
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._pdh = ctypes.windll.pdh if sys.platform == "win32" else None
+        self._query = w.HANDLE()
+        self._counter = w.HANDLE()
+        self._ready = False
+        self.error: Optional[str] = None
+
+    def start(self) -> bool:
+        if sys.platform != "win32" or self._pdh is None:
+            self.error = "non-win32"
+            return False
+        try:
+            if self._pdh.PdhOpenQueryW(None, 0, ctypes.byref(self._query)) != 0:
+                self.error = "PdhOpenQueryW failed"
+                return False
+            if self._pdh.PdhAddEnglishCounterW(
+                self._query,
+                r"\GPU Engine(*)\Utilization Percentage",
+                0,
+                ctypes.byref(self._counter),
+            ) != 0:
+                self.error = "PdhAddEnglishCounterW failed"
+                self._pdh.PdhCloseQuery(self._query)
+                return False
+            self._pdh.PdhCollectQueryData(self._query)
+            self._ready = True
+            self._stop_event.clear()
+            self._thread = threading.Thread(target=self._run, name="pdh-gpu-engine", daemon=True)
+            self._thread.start()
+            return True
+        except Exception as exc:
+            self.error = f"{type(exc).__name__}: {exc}"
+            return False
+
+    def _collect_once(self) -> Dict[Tuple[int, str], Dict[str, Any]]:
+        tick: Dict[Tuple[int, str], Dict[str, Any]] = {}
+        if not self._ready or self._pdh is None:
+            return tick
+        if self._pdh.PdhCollectQueryData(self._query) != 0:
+            return tick
+        sz = w.DWORD(0)
+        cnt = w.DWORD(0)
+        self._pdh.PdhGetFormattedCounterArrayW(self._counter, self._PDH_FMT_DOUBLE, ctypes.byref(sz), ctypes.byref(cnt), None)
+        if sz.value == 0 or cnt.value == 0:
+            return tick
+        buf = ctypes.create_string_buffer(sz.value)
+        if self._pdh.PdhGetFormattedCounterArrayW(self._counter, self._PDH_FMT_DOUBLE, ctypes.byref(sz), ctypes.byref(cnt), buf) != 0:
+            return tick
+        items = ctypes.cast(buf, ctypes.POINTER(_PDH_FMT_COUNTERVALUE_ITEM_W))
+        for i in range(cnt.value):
+            fmt = items[i].FmtValue
+            if fmt.CStatus not in (0, 1):
+                continue
+            val = float(fmt.doubleValue)
+            if val <= 0.001:
+                continue
+            name = items[i].szName or ""
+            m = _GPU_ENGINE_FULL_RE.match(name)
             if not m:
                 continue
             pid = int(m.group(1))
             luid = m.group(2).lower()
-            vendor = luid_vendor_map.get(luid, "")
-            gname = pid_to_group.get(pid)
-            if vendor == "0x10DE":
-                result["rtx_total_pct"] = round(result["rtx_total_pct"] + val, 2)
-                if gname:
-                    result["rtx_by_group"][gname] = round(result["rtx_by_group"][gname] + val, 2)
-            elif vendor == "0x1002":
-                result["radeon_total_pct"] = round(result["radeon_total_pct"] + val, 2)
-                if gname:
-                    result["radeon_by_group"][gname] = round(result["radeon_by_group"][gname] + val, 2)
-    except Exception:
-        pass
-    return result
+            eng = m.group(3)
+            key = (pid, luid)
+            entry = tick.get(key)
+            if entry is None:
+                entry = {"total": 0.0, "engines": {}}
+                tick[key] = entry
+            entry["total"] += val
+            entry["engines"][eng] = entry["engines"].get(eng, 0.0) + val
+        return tick
+
+    def _run(self) -> None:
+        next_t = time.monotonic() + self.interval_sec
+        while not self._stop_event.is_set():
+            wait_s = next_t - time.monotonic()
+            if wait_s > 0:
+                if self._stop_event.wait(wait_s):
+                    break
+            tick = self._collect_once()
+            with self._lock:
+                self._window_ticks.append(tick)
+            next_t += self.interval_sec
+            if next_t < time.monotonic():
+                next_t = time.monotonic() + self.interval_sec
+
+    def drain_window(self) -> List[Dict[Tuple[int, str], Dict[str, Any]]]:
+        with self._lock:
+            ticks = list(self._window_ticks)
+            self._window_ticks.clear()
+        return ticks
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+        if self._ready and self._pdh is not None:
+            try:
+                self._pdh.PdhCloseQuery(self._query)
+            except Exception:
+                pass
+            self._ready = False
+
+
+def summarize_pdh_gpu_processes(
+    ticks: List[Dict[Tuple[int, str], Dict[str, Any]]],
+    luid_desc_map: Dict[str, str],
+) -> List[Dict[str, Any]]:
+    """Tổng hợp danh sách tiến trình sử dụng GPU trong một tập mẫu PDH 1s."""
+    n_ticks = max(1, len(ticks))
+    agg: Dict[Tuple[int, str], Dict[str, Any]] = {}
+    for tick in ticks:
+        for (pid, luid), info in tick.items():
+            rec = agg.get((pid, luid))
+            if rec is None:
+                rec = {"sum_total": 0.0, "peak_total": 0.0, "active_ticks": 0, "engines_sum": {}}
+                agg[(pid, luid)] = rec
+            tval = float(info["total"])
+            rec["sum_total"] += tval
+            if tval > rec["peak_total"]:
+                rec["peak_total"] = tval
+            rec["active_ticks"] += 1
+            for eng, ev in info["engines"].items():
+                rec["engines_sum"][eng] = rec["engines_sum"].get(eng, 0.0) + float(ev)
+
+    proc_names: Dict[int, str] = {}
+    results: List[Dict[str, Any]] = []
+    for (pid, luid), rec in agg.items():
+        if pid not in proc_names:
+            try:
+                proc_names[pid] = psutil.Process(pid).name()
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                proc_names[pid] = "system/exited"
+        results.append({
+            "pid": pid,
+            "name": proc_names[pid],
+            "luid": luid,
+            "adapter": luid_desc_map.get(luid, "unknown"),
+            "avg_total_pct": round(rec["sum_total"] / n_ticks, 2),
+            "peak_total_pct": round(rec["peak_total"], 2),
+            "active_ticks": rec["active_ticks"],
+            "total_ticks": len(ticks),
+            "engines_avg_pct": {k: round(v / n_ticks, 2) for k, v in sorted(rec["engines_sum"].items())},
+        })
+    results.sort(key=lambda item: (-item["avg_total_pct"], -item["peak_total_pct"], item["pid"]))
+    return results
 
 
 def query_nvidia_telemetry() -> Dict[str, Optional[float]]:
@@ -514,30 +710,51 @@ def collect_machine_specs(adapters: List[Dict[str, Any]], active_power_guid: Opt
     return specs
 
 
-def measure_idle_baseline(luid_vendor_map: Dict[str, str], seconds: float = 10.0) -> Dict[str, Any]:
+def measure_idle_baseline(
+    luid_desc_map: Dict[str, str],
+    lhm_url: str,
+    seconds: float = 10.0,
+) -> Dict[str, Any]:
     psutil.cpu_percent(interval=None)
     cpus: List[float] = []
     rams: List[float] = []
     gpus: List[float] = []
     cpu_temps: List[float] = []
-    steps = max(2, int(seconds / 2.0))
-    for _ in range(steps):
-        time.sleep(2.0)
-        cpus.append(psutil.cpu_percent(interval=None))
-        rams.append(psutil.virtual_memory().used / (1024 ** 2))
-        nv = query_nvidia_telemetry()
-        if nv["gpu_util_pct"] is not None:
-            gpus.append(float(nv["gpu_util_pct"]))
-        win_m = query_windows_gpu_engine_and_lhm(luid_vendor_map, {})
-        if win_m["cpu_temp_c"] is not None:
-            cpu_temps.append(float(win_m["cpu_temp_c"]))
+    lhm_statuses: List[str] = []
+    temp_sensor: Optional[str] = None
+
+    gpu_sampler = GpuEngineSampler(interval_sec=1.0)
+    gpu_sampler.start()
+    try:
+        steps = max(2, int(seconds / 2.0))
+        for _ in range(steps):
+            time.sleep(2.0)
+            cpus.append(psutil.cpu_percent(interval=None))
+            rams.append(psutil.virtual_memory().used / (1024 ** 2))
+            nv = query_nvidia_telemetry()
+            if nv["gpu_util_pct"] is not None:
+                gpus.append(float(nv["gpu_util_pct"]))
+            t_c, s_name, lhm_st = query_lhm_cpu_temp(lhm_url)
+            lhm_statuses.append(lhm_st)
+            if t_c is not None:
+                cpu_temps.append(float(t_c))
+                temp_sensor = s_name
+        ticks = gpu_sampler.drain_window()
+    finally:
+        gpu_sampler.stop()
+
+    gpu_processes = summarize_pdh_gpu_processes(ticks, luid_desc_map)
     return {
         "duration_sec": seconds,
         "cpu_total_avg_pct": round(statistics.mean(cpus), 2) if cpus else None,
         "cpu_temp_avg_c": round(statistics.mean(cpu_temps), 1) if cpu_temps else None,
+        "cpu_temp_sensor": temp_sensor,
+        "lhm_status": lhm_statuses[-1] if lhm_statuses else "unknown",
         "ram_used_avg_mb": round(statistics.mean(rams), 2) if rams else None,
         "ram_available_mb": round(psutil.virtual_memory().available / (1024 ** 2), 2),
         "gpu_util_avg_pct": round(statistics.mean(gpus), 2) if gpus else None,
+        "gpu_pdh_ticks": len(ticks),
+        "gpu_processes": gpu_processes,
     }
 
 
@@ -637,6 +854,16 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
     adapters = enumerate_dxgi_adapters()
     luid_vendor_map = {ad["luid"].lower(): ad["vendor_id"] for ad in adapters if ad.get("luid")}
+    luid_desc_map = {ad["luid"].lower(): ad["description"] for ad in adapters if ad.get("luid")}
+    dxgi_luid_info = {
+        ad["luid"].lower(): {
+            "device_id": ad["device_id"],
+            "description": ad["description"],
+            "vendor_id": ad["vendor_id"],
+        }
+        for ad in adapters
+        if ad.get("luid")
+    }
     alpr_device, dml_device_id, adapter_name = resolve_adapter_for_mode(args.mode, adapters)
 
     old_power_guid, active_power_guid = set_high_performance_power_plan()
@@ -644,6 +871,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
     laravel_proc: Optional[subprocess.Popen] = None
     worker_in_proc: Optional[subprocess.Popen] = None
     worker_out_proc: Optional[subprocess.Popen] = None
+    run_gpu_sampler: Optional[GpuEngineSampler] = None
     log_files = []
 
     run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -666,13 +894,16 @@ def run_benchmark(args: argparse.Namespace) -> int:
         in_dur = get_video_duration_sec(in_video)
         out_dur = get_video_duration_sec(out_video)
         specs = collect_machine_specs(adapters, active_power_guid)
-        baseline = measure_idle_baseline(luid_vendor_map, seconds=args.baseline_sec)
+        baseline = measure_idle_baseline(luid_desc_map, args.lhm_url, seconds=args.baseline_sec)
 
         print("=" * 76)
         print(f" [BENCHMARK F2] Mode: {args.mode.upper()} | Adapter: {adapter_name} (dml_id={dml_device_id})")
         print(f" [SCHEDULE]     Duration: {args.duration}s (warmup={args.warmup_sec}s) | Interval: {args.sample_interval}s")
         print(f" [MACHINE]      CPU: {specs.get('cpu_name', 'N/A')} | RAM: {specs.get('ram_total_gb')} GB | {specs.get('power_scheme', '')}")
-        print(f" [BASELINE]     CPU={baseline['cpu_total_avg_pct']}% | CPU_TEMP={baseline['cpu_temp_avg_c']}°C | RAM={baseline['ram_used_avg_mb']} MB | GPU={baseline['gpu_util_avg_pct']}%")
+        print(f" [BASELINE]     CPU={baseline['cpu_total_avg_pct']}% | CPU_TEMP={baseline['cpu_temp_avg_c']}°C ({baseline['lhm_status']}) | RAM={baseline['ram_used_avg_mb']} MB | GPU={baseline['gpu_util_avg_pct']}%")
+        if baseline.get("gpu_processes"):
+            top_gpu = ", ".join(f"{p['name']}[{p['pid']}]={p['avg_total_pct']}%" for p in baseline["gpu_processes"][:5])
+            print(f" [BASELINE GPU] {top_gpu}")
         print(f" [OUTPUT]       CSV: {csv_path}")
         print(f" [EVENTS]       CSV: {events_csv_path}")
         print("=" * 76)
@@ -769,6 +1000,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
 
         print(f" [PROVIDERS]    IN: det={d_in.get('detector_provider')} ocr={d_in.get('ocr_provider')} | OUT: det={d_out.get('detector_provider')} ocr={d_out.get('ocr_provider')}")
 
+        # Chờ 1s để DirectML/GPU Engine instances ổn định rồi mới mở PDH query 1s
+        time.sleep(1.0)
+        run_gpu_sampler = GpuEngineSampler(interval_sec=1.0)
+        run_gpu_sampler.start()
+
         mysql_pid = find_mysql_pid()
         proc_cache: Dict[int, psutil.Process] = {}
         psutil.cpu_percent(interval=None)
@@ -781,6 +1017,8 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "is_warmup",
             "mode",
             "dml_adapter",
+            "worker_in_alive",
+            "worker_out_alive",
             "cpu_total_pct",
             "cpu_freq_mhz",
             "cpu_temp_c",
@@ -821,6 +1059,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
         ]
 
         samples: List[Dict[str, Any]] = []
+        pdh_ticks_total = 0
+        pdh_ticks_post_warmup = 0
+        post_gpu_agg: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        lhm_last_status = "not_queried"
+        lhm_temp_sensor: Optional[str] = None
+        verified_pids_snapshot: Dict[str, List[int]] = {}
         t_start = time.monotonic()
         next_tick = t_start + args.sample_interval
 
@@ -842,6 +1086,9 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 freq_obj = psutil.cpu_freq()
                 cpu_mhz = round(float(freq_obj.current), 1) if (freq_obj and freq_obj.current) else None
 
+                in_alive = 1 if worker_in_proc.poll() is None else 0
+                out_alive = 1 if worker_out_proc.poll() is None else 0
+
                 m_stream = get_proc_tree_metrics(stream_proc.pid, proc_cache)
                 m_in = get_proc_tree_metrics(worker_in_proc.pid, proc_cache)
                 m_out = get_proc_tree_metrics(worker_out_proc.pid, proc_cache)
@@ -855,13 +1102,107 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "laravel": m_lar["pids"],
                     "mysql": m_sql["pids"],
                 }
-                nv = query_nvidia_telemetry()
-                win_m = query_windows_gpu_engine_and_lhm(luid_vendor_map, pid_groups)
+                if not verified_pids_snapshot and m_in["pids"] and m_out["pids"]:
+                    verified_pids_snapshot = {k: list(v) for k, v in pid_groups.items()}
+                pid_to_group: Dict[int, str] = {}
+                for gname, pids in pid_groups.items():
+                    for p in pids:
+                        pid_to_group[p] = gname
 
+                nv = query_nvidia_telemetry()
+                cpu_temp_c, sensor_name, lhm_last_status = query_lhm_cpu_temp(args.lhm_url)
+                if sensor_name:
+                    lhm_temp_sensor = sensor_name
+
+                window_ticks = run_gpu_sampler.drain_window() if run_gpu_sampler is not None else []
+                n_ticks = len(window_ticks)
+                pdh_ticks_total += n_ticks
+                if is_warmup == 0:
+                    pdh_ticks_post_warmup += n_ticks
+
+                rtx_tot_ticks: List[float] = []
+                rad_tot_ticks: List[float] = []
+                rtx_grp_ticks: Dict[str, List[float]] = {k: [] for k in pid_groups}
+                rad_grp_ticks: Dict[str, List[float]] = {k: [] for k in pid_groups}
+
+                for tick in window_ticks:
+                    rtx_t = 0.0
+                    rad_t = 0.0
+                    rtx_g = {k: 0.0 for k in pid_groups}
+                    rad_g = {k: 0.0 for k in pid_groups}
+                    grp_luid_tick: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+                    for (pid, luid), info in tick.items():
+                        val = float(info["total"])
+                        vendor = luid_vendor_map.get(luid, "")
+                        gname = pid_to_group.get(pid)
+                        if vendor == "0x10DE":
+                            rtx_t += val
+                            if gname:
+                                rtx_g[gname] += val
+                        elif vendor == "0x1002":
+                            rad_t += val
+                            if gname:
+                                rad_g[gname] += val
+                        if gname and is_warmup == 0:
+                            gl_rec = grp_luid_tick.get((gname, luid))
+                            if gl_rec is None:
+                                gl_rec = {"total": 0.0, "engines": {}}
+                                grp_luid_tick[(gname, luid)] = gl_rec
+                            gl_rec["total"] += val
+                            for eng, ev in info["engines"].items():
+                                gl_rec["engines"][eng] = gl_rec["engines"].get(eng, 0.0) + float(ev)
+
+                    rtx_tot_ticks.append(rtx_t)
+                    rad_tot_ticks.append(rad_t)
+                    for k in pid_groups:
+                        rtx_grp_ticks[k].append(rtx_g[k])
+                        rad_grp_ticks[k].append(rad_g[k])
+
+                    if is_warmup == 0:
+                        for (gname, luid), gl_rec in grp_luid_tick.items():
+                            agg = post_gpu_agg.get((gname, luid))
+                            if agg is None:
+                                agg = {"sum_total": 0.0, "peak_total": 0.0, "active_ticks": 0, "engines_sum": {}}
+                                post_gpu_agg[(gname, luid)] = agg
+                            tval = gl_rec["total"]
+                            agg["sum_total"] += tval
+                            if tval > agg["peak_total"]:
+                                agg["peak_total"] = tval
+                            agg["active_ticks"] += 1
+                            for eng, ev in gl_rec["engines"].items():
+                                agg["engines_sum"][eng] = agg["engines_sum"].get(eng, 0.0) + ev
+
+                rtx_total_pct = round(statistics.mean(rtx_tot_ticks), 2) if rtx_tot_ticks else 0.0
+                rad_total_pct = round(statistics.mean(rad_tot_ticks), 2) if rad_tot_ticks else 0.0
+                rtx_by_group = {k: (round(statistics.mean(v), 2) if v else 0.0) for k, v in rtx_grp_ticks.items()}
+                rad_by_group = {k: (round(statistics.mean(v), 2) if v else 0.0) for k, v in rad_grp_ticks.items()}
+
+                now_epoch = time.time()
                 t_in = read_json_safe(tel_in)
                 t_out = read_json_safe(tel_out)
-                dec_p50_vals = [v for v in (t_in.get("decision_lat_p50_ms"), t_out.get("decision_lat_p50_ms")) if v is not None]
-                dec_p95_vals = [v for v in (t_in.get("decision_lat_p95_ms"), t_out.get("decision_lat_p95_ms")) if v is not None]
+                in_fresh = bool(in_alive and t_in and (now_epoch - float(t_in.get("updated_at") or 0.0)) <= 10.0)
+                out_fresh = bool(out_alive and t_out and (now_epoch - float(t_out.get("updated_at") or 0.0)) <= 10.0)
+
+                fps_in_val = t_in.get("fps_window", 0.0) if in_fresh else 0.0
+                fps_out_val = t_out.get("fps_window", 0.0) if out_fresh else 0.0
+                lat_in_p50 = t_in.get("frame_lat_p50_ms") if in_fresh else ""
+                lat_in_p95 = t_in.get("frame_lat_p95_ms") if in_fresh else ""
+                lat_out_p50 = t_out.get("frame_lat_p50_ms") if out_fresh else ""
+                lat_out_p95 = t_out.get("frame_lat_p95_ms") if out_fresh else ""
+
+                dec_p50_vals = [
+                    v for v in (
+                        t_in.get("decision_lat_p50_ms") if in_fresh else None,
+                        t_out.get("decision_lat_p50_ms") if out_fresh else None,
+                    ) if v is not None
+                ]
+                dec_p95_vals = [
+                    v for v in (
+                        t_in.get("decision_lat_p95_ms") if in_fresh else None,
+                        t_out.get("decision_lat_p95_ms") if out_fresh else None,
+                    ) if v is not None
+                ]
 
                 row = {
                     "timestamp_iso": datetime.now().isoformat(timespec="seconds"),
@@ -869,9 +1210,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "is_warmup": is_warmup,
                     "mode": args.mode,
                     "dml_adapter": adapter_name,
+                    "worker_in_alive": in_alive,
+                    "worker_out_alive": out_alive,
                     "cpu_total_pct": cpu_total,
                     "cpu_freq_mhz": cpu_mhz if cpu_mhz is not None else "",
-                    "cpu_temp_c": win_m["cpu_temp_c"] if win_m["cpu_temp_c"] is not None else "",
+                    "cpu_temp_c": cpu_temp_c if cpu_temp_c is not None else "",
                     "cpu_stream_pct": m_stream["cpu_pct"],
                     "cpu_alpr_in_pct": m_in["cpu_pct"],
                     "cpu_alpr_out_pct": m_out["cpu_pct"],
@@ -890,18 +1233,18 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "gpu_mem_total_mb": nv["gpu_mem_total_mb"] if nv["gpu_mem_total_mb"] is not None else "",
                     "gpu_temp_c": nv["gpu_temp_c"] if nv["gpu_temp_c"] is not None else "",
                     "gpu_clock_mhz": nv["gpu_clock_mhz"] if nv["gpu_clock_mhz"] is not None else "",
-                    "gpu_rtx_total_pct": win_m["rtx_total_pct"],
-                    "gpu_rtx_alpr_in_pct": win_m["rtx_by_group"]["alpr_in"],
-                    "gpu_rtx_alpr_out_pct": win_m["rtx_by_group"]["alpr_out"],
-                    "gpu_radeon_total_pct": win_m["radeon_total_pct"],
-                    "gpu_radeon_alpr_in_pct": win_m["radeon_by_group"]["alpr_in"],
-                    "gpu_radeon_alpr_out_pct": win_m["radeon_by_group"]["alpr_out"],
-                    "fps_in": t_in.get("fps_window", 0.0),
-                    "fps_out": t_out.get("fps_window", 0.0),
-                    "frame_lat_in_p50_ms": t_in.get("frame_lat_p50_ms") or "",
-                    "frame_lat_in_p95_ms": t_in.get("frame_lat_p95_ms") or "",
-                    "frame_lat_out_p50_ms": t_out.get("frame_lat_p50_ms") or "",
-                    "frame_lat_out_p95_ms": t_out.get("frame_lat_p95_ms") or "",
+                    "gpu_rtx_total_pct": rtx_total_pct,
+                    "gpu_rtx_alpr_in_pct": rtx_by_group["alpr_in"],
+                    "gpu_rtx_alpr_out_pct": rtx_by_group["alpr_out"],
+                    "gpu_radeon_total_pct": rad_total_pct,
+                    "gpu_radeon_alpr_in_pct": rad_by_group["alpr_in"],
+                    "gpu_radeon_alpr_out_pct": rad_by_group["alpr_out"],
+                    "fps_in": fps_in_val,
+                    "fps_out": fps_out_val,
+                    "frame_lat_in_p50_ms": lat_in_p50 if lat_in_p50 is not None else "",
+                    "frame_lat_in_p95_ms": lat_in_p95 if lat_in_p95 is not None else "",
+                    "frame_lat_out_p50_ms": lat_out_p50 if lat_out_p50 is not None else "",
+                    "frame_lat_out_p95_ms": lat_out_p95 if lat_out_p95 is not None else "",
                     "decision_lat_p50_ms": round(max(dec_p50_vals), 2) if dec_p50_vals else "",
                     "decision_lat_p95_ms": round(max(dec_p95_vals), 2) if dec_p95_vals else "",
                     "events_in_total": t_in.get("events_total", 0),
@@ -954,6 +1297,20 @@ def run_benchmark(args: argparse.Namespace) -> int:
         dec_p50_candidates = [v for v in (final_in.get("cum_decision_lat_p50_ms"), final_out.get("cum_decision_lat_p50_ms")) if v is not None]
         dec_p95_candidates = [v for v in (final_in.get("cum_decision_lat_p95_ms"), final_out.get("cum_decision_lat_p95_ms")) if v is not None]
 
+        gpu_engine_by_group_luid: List[Dict[str, Any]] = []
+        n_post_ticks = max(1, pdh_ticks_post_warmup)
+        for (gname, luid), agg in sorted(post_gpu_agg.items()):
+            gpu_engine_by_group_luid.append({
+                "group": gname,
+                "luid": luid,
+                "adapter": luid_desc_map.get(luid, "unknown"),
+                "avg_total_pct": round(agg["sum_total"] / n_post_ticks, 2),
+                "peak_total_pct": round(agg["peak_total"], 2),
+                "active_ticks": agg["active_ticks"],
+                "total_post_warmup_ticks": pdh_ticks_post_warmup,
+                "engines_avg_pct": {k: round(v / n_post_ticks, 2) for k, v in sorted(agg["engines_sum"].items())},
+            })
+
         summary = {
             "run_id": run_id,
             "mode": args.mode,
@@ -965,8 +1322,26 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "sample_count_post_warmup": len(post_samples),
             "csv_path": str(csv_path),
             "events_csv_path": str(events_csv_path),
+            "lhm_url": args.lhm_url,
+            "lhm_status": lhm_last_status,
+            "cpu_temp_sensor": lhm_temp_sensor,
             "machine_specs": specs,
             "baseline": baseline,
+            "worker_health": {
+                "in_exit_code": worker_in_proc.poll(),
+                "out_exit_code": worker_out_proc.poll(),
+                "in_alive_post_warmup_samples": sum(int(s["worker_in_alive"]) for s in post_samples),
+                "out_alive_post_warmup_samples": sum(int(s["worker_out_alive"]) for s in post_samples),
+                "post_warmup_samples_total": len(post_samples),
+            },
+            "gpu_engine_verification": {
+                "sample_interval_sec": 1.0,
+                "pdh_ticks_total": pdh_ticks_total,
+                "pdh_ticks_post_warmup": pdh_ticks_post_warmup,
+                "verified_pids": verified_pids_snapshot,
+                "dxgi_luid_map": dxgi_luid_info,
+                "by_group_luid": gpu_engine_by_group_luid,
+            },
             "providers": {
                 "cam_in": {"detector": final_in.get("detector_provider"), "ocr": final_in.get("ocr_provider")},
                 "cam_out": {"detector": final_out.get("detector_provider"), "ocr": final_out.get("ocr_provider")},
@@ -989,9 +1364,11 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 "gpu_rtx_alpr_out_avg_pct": round(statistics.mean(rtx_out_vals), 2) if rtx_out_vals else None,
                 "gpu_radeon_alpr_in_avg_pct": round(statistics.mean(rad_in_vals), 2) if rad_in_vals else None,
                 "gpu_radeon_alpr_out_avg_pct": round(statistics.mean(rad_out_vals), 2) if rad_out_vals else None,
+                "fps_in_nonzero_samples": len(fps_in_vals),
                 "fps_in_p5": percentile(fps_in_vals, 5),
                 "fps_in_p50": percentile(fps_in_vals, 50),
                 "fps_in_p95": percentile(fps_in_vals, 95),
+                "fps_out_nonzero_samples": len(fps_out_vals),
                 "fps_out_p5": percentile(fps_out_vals, 5),
                 "fps_out_p50": percentile(fps_out_vals, 50),
                 "fps_out_p95": percentile(fps_out_vals, 95),
@@ -1008,9 +1385,12 @@ def run_benchmark(args: argparse.Namespace) -> int:
         summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
         print("\n=== TÓM TẮT BENCHMARK F2 (POST-WARMUP) ===")
         print(json.dumps(summary["metrics_post_warmup"], indent=2, ensure_ascii=False))
+        print("Worker Health:", summary["worker_health"])
         print("API Status Counts:", summary["api_status_counts"])
         return 0
     finally:
+        if run_gpu_sampler is not None:
+            run_gpu_sampler.stop()
         kill_process_tree(worker_in_proc)
         kill_process_tree(worker_out_proc)
         kill_process_tree(stream_proc)
@@ -1021,6 +1401,15 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 lf.close()
             except Exception:
                 pass
+        logs_out = out_dir / f"logs_{run_id}"
+        try:
+            logs_out.mkdir(parents=True, exist_ok=True)
+            for lname in ("worker_in.log", "worker_out.log", "stream_server.log", "laravel.log"):
+                src = work_dir / lname
+                if src.is_file():
+                    shutil.copy2(src, logs_out / lname)
+        except Exception:
+            pass
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
@@ -1036,6 +1425,7 @@ def main() -> int:
     parser.add_argument("--stream-port", type=int, default=8554)
     parser.add_argument("--laravel-port", type=int, default=8000)
     parser.add_argument("--out-dir", default=str(REPO_ROOT / "runs" / "benchmark_edge_load_f2"))
+    parser.add_argument("--lhm-url", default="http://127.0.0.1:8085/data.json")
     parser.add_argument("--in-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_IN_01_Spaced30s.mp4"))
     parser.add_argument("--out-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_OUT_01_Spaced30s.mp4"))
 
