@@ -1023,7 +1023,7 @@ def wait_for_http(url: str, timeout_sec: float = 30.0) -> bool:
 
 
 def run_benchmark(args: argparse.Namespace) -> int:
-    out_dir = Path(args.out_dir)
+    out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     adapters = enumerate_dxgi_adapters()
