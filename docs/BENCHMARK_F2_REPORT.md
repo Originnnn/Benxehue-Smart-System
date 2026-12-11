@@ -36,8 +36,39 @@
 
 ---
 
-## 3. Trạng thái `cpu_temp_c` & Lượt đo 10 phút (`gpu`, `igpu`, `cpu` @ 20 FPS)
-- **Kiểm tra cảm biến nhiệt độ CPU lúc `08:51` (`11/12/2026`):**
-  - `http://127.0.0.1:8085/data.json` → `unreachable: ConnectTimeout` (không có tiến trình hay cổng `8085` đang mở).
-  - `winget list` cho `LibreHardwareMonitor` / `HWiNFO` → chưa cài đặt trên máy; WMI `root\LibreHardwareMonitor`, `root\OpenHardwareMonitor`, `MSAcpi_ThermalZoneTemperature` và `\Thermal Zone Information(*)\Temperature` đều trống.
-- **Lượt 10 phút (`gpu`, `igpu`, `cpu` @ 20 FPS):** **Đang tạm dừng chờ xác nhận `cpu_temp_c` có số** (sau khi bạn cài/bật LibreHardwareMonitor Remote Web Server cổng `8085`, hoặc xác nhận cho chạy 3×10 phút không cần `cpu_temp_c`).
+## 3. Kết quả 3 lượt 10 phút (`gpu`, `igpu`, `cpu`) với nguồn 20 FPS & `cpu_temp_c` thực tế
+
+- **Cảm biến nhiệt độ CPU (`http://127.0.0.1:8085/data.json`):** Đã bật LibreHardwareMonitor, đọc `Core (Tctl/Tdie)` (`status=ok` trên cả 3 lượt).
+- **Kiểm tra trình duyệt trước mỗi lượt:** PDH GPU Engine xác nhận `brave.exe` / trình duyệt = `0.0%` GPU trước cả 3 lượt.
+- **Tốc độ nguồn thực (`stream_wrapper`):** Cả `CAM_IN_01` và `CAM_OUT_01` đạt **`20.00 FPS`** (`drift = -0.03s .. -0.07s` trên `>600s`) ở cả 3 chế độ, đi hết **Vòng 1 + nửa đầu Vòng 2** (`CAM_IN_01` đến `~frame 2394–2438/9712`; `CAM_OUT_01` đến `~frame 4368–4412/7736`).
+
+| Chỉ số (Post-warmup 9 phút) | `gpu` (RTX 3050 DML) | `igpu` (AMD Radeon DML) | `cpu` (`CPUExecutionProvider`) |
+| :--- | :---: | :---: | :---: |
+| **Worker sống (`IN` / `OUT`)** | `108/108` / `108/108` | `108/108` / `108/108` | `108/108` / `108/108` |
+| **CPU tổng (Avg / Peak)** | `54.54%` / `85.20%` | `60.60%` / `86.10%` | `96.22%` / `99.60%` |
+| **CPU Temp Peak (`LHM`)** | `102.8 °C` *(baseline `85.3 °C`)* | `102.9 °C` *(baseline `91.1 °C`)* | `102.0 °C` *(baseline `92.3 °C`)* |
+| **GPU Temp Peak (`nvidia-smi`)** | `53.0 °C` | `49.0 °C` | `47.0 °C` |
+| **RAM Peak / Stack RSS Peak** | `13829.12` / `2524.78 MB` | `13062.26` / `2460.31 MB` | `12811.87` / `2218.03 MB` |
+| **PDH GPU Engine (`IN` / `OUT`)** | RTX `11.86%` / `11.25%` | Radeon `25.85%` / `25.12%` | `0.0%` / `0.0%` |
+| **FPS IN (`p5 / p50 / p95`)** | `8.46 / 9.85 / 10.03` | `6.07 / 9.40 / 9.89` | `2.97 / 4.75 / 5.90` |
+| **FPS OUT (`p5 / p50 / p95`)** | `8.10 / 9.86 / 10.04` | `7.47 / 9.46 / 9.84` | `3.25 / 4.80 / 5.82` |
+| **Độ trễ khung IN (`p50 / p95`)** | `41.35 / 67.86 ms` | `58.71 / 100.83 ms` | `155.65 / 266.85 ms` |
+| **Độ trễ khung OUT (`p50 / p95`)** | `39.22 / 64.21 ms` | `57.04 / 90.71 ms` | `153.83 / 240.99 ms` |
+| **Độ trễ quyết định (`p50 / p95`)** | `392.43 / 472.06 ms` | `429.31 / 635.21 ms` | `626.22 / 768.94 ms` |
+| **Sự kiện (`IN` / `OUT`, 100% 201)** | `13` / `11` | `14` / `11` *(1 event warmup `http_status=""`)* | `13` / `10` |
+
+### Đối chiếu xe theo vị trí frame thật (`video_loop` & `frame_pos`)
+- **Ground truth trong cửa sổ `600s` @ `20 FPS`:**
+  - `CAM_IN_01`: **14 xe** (`12` xe Vòng 1 + `2` xe đầu Vòng 2: `75C06314@~145`, `75A26747@~1200`).
+  - `CAM_OUT_01`: **12 xe rõ biển** (`8` xe Vòng 1 + `4` xe Vòng 2: `43H29790@~1060`, `51H15268@~1880`, `75H05705@~2830`, `75H00832@~3830`; không tính 2 ca biên sát mép ở đầu clip `29E56471` & `173.4s`).
+
+| Chế độ | `CAM_IN_01` (so với 14 xe) | `CAM_OUT_01` (so với 12 xe rõ biển) | Ghi chú sót / nhầm / EasyOCR |
+| :--- | :---: | :---: | :--- |
+| **`gpu`** | **`13 / 14`** (0 lặp) | **`11 / 12`** (0 lặp) | - **`51H15268` (Vòng 1, `84.6–96.5s`):** **`[SÓT DO NẠP EASYOCR — F2-BUG-01]`** (`t=90s`, `out_pos=L1@97.2s`, `fps_out=0.0`, RAM `405→850 MB`). Sang Vòng 2 bắt chuẩn tại `frame 1876`.<br>- `CAM_IN_01`: sót `75H06644` (`L1@235.4–239.9s`).<br>- `CAM_OUT_01` Vòng 2: `75H05705` đọc nhầm 1 ký tự thành `15H05705` (`frame 2828`). |
+| **`igpu`** | **`14 / 14`** (0 lặp) | **`11 / 12`** (0 lặp) | - **`51H15268` (Vòng 1, `84.6–96.5s`):** **`[SÓT DO NẠP EASYOCR — F2-BUG-01]`** (`t=90s`, `out_pos=L1@96.15s`, `fps_out=0.0`, RAM `225→1033 MB`). Sang Vòng 2 bắt chuẩn tại `frame 1878`. |
+| **`cpu`** | **`13 / 14`** (0 lặp) | **`10 / 12`** (0 lặp) | - **`51H15268` (Vòng 1, `84.6–96.5s`):** **`[SÓT DO NẠP EASYOCR — F2-BUG-01]`** (`t=95s`, `out_pos=L1@100.3s`, `fps_out=0.0`, RAM `232→661 MB`). Sang Vòng 2 bắt chuẩn tại `frame 1888`.<br>- `CAM_IN_01`: sót `75H06644` (`L1@235.4–239.9s`).<br>- `CAM_OUT_01` Vòng 2: sót `75H05705` (`L2@133.7–143.3s`) do FPS CPU thấp (`~4.8 FPS`). |
+
+- **Đường dẫn dữ liệu 10 phút @ 20 FPS:**
+  - `gpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_gpu_20261211_090449.csv` | `_events.csv` | `.summary.json`
+  - `igpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_igpu_20261211_091647.csv` | `_events.csv` | `.summary.json`
+  - `cpu`: `runs/benchmark_edge_load_f2_10m_20fps/benchmark_cpu_20261211_092735.csv` | `_events.csv` | `.summary.json`
