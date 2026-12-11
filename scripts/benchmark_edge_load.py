@@ -116,8 +116,24 @@ def enumerate_dxgi_adapters() -> List[Dict[str, Any]]:
         return []
 
 
+def safe_replace_json(path: Path, payload: Dict[str, Any], label: str = "json") -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    for attempt in range(6):
+        try:
+            os.replace(tmp, path)
+            return
+        except (PermissionError, OSError) as exc:
+            if attempt == 5:
+                print(f"[{label}] write_json replace failed: {exc}", file=sys.stderr, flush=True)
+                return
+            time.sleep(0.015 * (attempt + 1))
+
+
 def resolve_adapter_for_mode(mode: str, adapters: List[Dict[str, Any]]) -> Tuple[str, Optional[int], str]:
-    """Ánh xạ mode (gpu/igpu/cpu) -> (alpr_device, dml_device_id, adapter_name)."""
+    """Ánh xạ mode (gpu/igpu/cpu/stream_probe) -> (alpr_device, dml_device_id, adapter_name)."""
+    if mode == "stream_probe":
+        return "none", None, "StreamProbeOnly"
     if mode == "cpu":
         return "cpu", None, "CPUExecutionProvider"
     if mode == "igpu":
@@ -233,17 +249,7 @@ def run_worker(args: argparse.Namespace) -> None:
             "api_status_counts": api_status_counts,
             "updated_at": time.time(),
         }
-        tmp = telemetry_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        for attempt in range(6):
-            try:
-                os.replace(tmp, telemetry_path)
-                return
-            except (PermissionError, OSError) as exc:
-                if attempt == 5:
-                    print(f"[WORKER {args.camera}] write_telemetry replace failed: {exc}", file=sys.stderr, flush=True)
-                    return
-                time.sleep(0.015 * (attempt + 1))
+        safe_replace_json(telemetry_path, payload, label=f"WORKER {args.camera}")
 
     t_worker_start = time.monotonic()
     warmup_sec = float(args.warmup_sec)
@@ -290,16 +296,26 @@ def run_worker(args: argparse.Namespace) -> None:
                             if not in_warmup:
                                 post_dec_lats.append(lat_ms)
                             stream_elapsed = max(0.0, time.time() - stream_start_epoch)
-                            v_loop = int(stream_elapsed // video_duration) + 1
-                            v_pos = round(stream_elapsed % video_duration, 2)
+                            wall_loop = int(stream_elapsed // video_duration) + 1
+                            wall_pos = round(stream_elapsed % video_duration, 2)
+                            st_all = read_json_safe(Path(args.stream_telemetry_file)) if args.stream_telemetry_file else {}
+                            st_cam = (st_all.get("cameras") or {}).get(args.camera, {})
+                            real_loop = st_cam.get("loop_real") or wall_loop
+                            real_pos = st_cam.get("video_pos_real_sec")
+                            if real_pos is None:
+                                real_pos = wall_pos
+                            frame_pos = st_cam.get("frame_pos")
                             with open(events_log_path, "a", encoding="utf-8") as ef:
                                 for ev in evs:
                                     ef.write(json.dumps({
                                         "run_id": args.run_id,
                                         "camera": args.camera,
                                         "timestamp_iso": datetime.now().isoformat(timespec="seconds"),
-                                        "video_loop": v_loop,
-                                        "video_pos_sec": v_pos,
+                                        "video_loop": real_loop,
+                                        "video_pos_sec": real_pos,
+                                        "frame_pos": frame_pos,
+                                        "wall_loop": wall_loop,
+                                        "wall_pos_sec": wall_pos,
                                         "plate": ev.get("detected_plate"),
                                         "track_id": ev.get("track_id"),
                                         "http_status": last_api_status,
@@ -349,6 +365,164 @@ def run_worker(args: argparse.Namespace) -> None:
             post_dec_lats,
             events_total,
         )
+
+
+def run_stream_wrapper(args: argparse.Namespace) -> None:
+    """Chế độ wrapper không sửa ai_service/: bọc cap.read() để đo FPS nguồn, vị trí frame và số vòng thật."""
+    if str(AI_DIR) not in sys.path:
+        sys.path.insert(0, str(AI_DIR))
+
+    import stream_reader  # noqa: E402
+    import stream_server  # noqa: E402
+
+    telemetry_path = Path(args.stream_telemetry_file)
+    telemetry_path.parent.mkdir(parents=True, exist_ok=True)
+
+    cam_stats: Dict[str, Dict[str, Any]] = {}
+    stats_lock = threading.Lock()
+
+    class _TrackedVideoCapture:
+        def __init__(self, cap: cv2.VideoCapture, cam_name: str) -> None:
+            self._cap = cap
+            self._cam_name = cam_name
+            native_fps = float(cap.get(cv2.CAP_PROP_FPS) or 20.0)
+            if not (1.0 <= native_fps <= 120.0):
+                native_fps = 20.0
+            frame_total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0))
+            now_m = time.monotonic()
+            with stats_lock:
+                cam_stats[cam_name] = {
+                    "camera": cam_name,
+                    "native_fps": round(native_fps, 2),
+                    "frame_total": frame_total,
+                    "duration_sec": round(frame_total / native_fps, 2),
+                    "t0": now_m,
+                    "last_read_t": None,
+                    "prev_pos": 0,
+                    "frame_pos": 0,
+                    "frames_read_total": 0,
+                    "loop_real": 1,
+                    "win_start": now_m,
+                    "win_frames": 0,
+                    "win_decode_ms": [],
+                    "win_wait_ms": [],
+                    "win_inter_ms": [],
+                    "fps_real_win": 0.0,
+                }
+
+        def set(self, prop_id: int, value: float) -> bool:
+            res = self._cap.set(prop_id, value)
+            if prop_id == cv2.CAP_PROP_POS_FRAMES and int(value) == 0:
+                with stats_lock:
+                    st = cam_stats.get(self._cam_name)
+                    if st is not None and st["frames_read_total"] > 0:
+                        st["loop_real"] += 1
+            return res
+
+        def read(self):
+            t0 = time.perf_counter()
+            ret, frame = self._cap.read()
+            decode_ms = (time.perf_counter() - t0) * 1000.0
+            if ret and frame is not None:
+                now_m = time.monotonic()
+                pos = int(self._cap.get(cv2.CAP_PROP_POS_FRAMES) or 0)
+                with stats_lock:
+                    st = cam_stats.get(self._cam_name)
+                    if st is not None:
+                        if st["frames_read_total"] > 0 and pos < st["prev_pos"] and st["prev_pos"] > int(st["frame_total"] * 0.5):
+                            # Dự phòng nếu vòng lặp tự reset mà không qua set(0)
+                            pass
+                        st["prev_pos"] = pos
+                        st["frame_pos"] = pos
+                        st["frames_read_total"] += 1
+                        st["win_frames"] += 1
+                        st["win_decode_ms"].append(decode_ms)
+                        if st["last_read_t"] is not None:
+                            inter_ms = (now_m - st["last_read_t"]) * 1000.0
+                            st["win_inter_ms"].append(inter_ms)
+                            st["win_wait_ms"].append(max(0.0, inter_ms - decode_ms))
+                        st["last_read_t"] = now_m
+                        dt = now_m - st["win_start"]
+                        if dt >= 5.0:
+                            st["fps_real_win"] = round(st["win_frames"] / dt, 2)
+                            st["win_start"] = now_m
+                            st["win_frames"] = 0
+                            st["win_decode_ms"] = st["win_decode_ms"][-100:]
+                            st["win_wait_ms"] = st["win_wait_ms"][-100:]
+                            st["win_inter_ms"] = st["win_inter_ms"][-100:]
+            return ret, frame
+
+        def __getattr__(self, item: str) -> Any:
+            return getattr(self._cap, item)
+
+    _orig_connect = stream_reader.RTSPStreamReader._connect
+
+    def _wrapped_connect(self_reader) -> bool:
+        ok = _orig_connect(self_reader)
+        if ok and self_reader.cap is not None and not isinstance(self_reader.cap, _TrackedVideoCapture):
+            self_reader.cap = _TrackedVideoCapture(self_reader.cap, self_reader.camera_name)
+        return ok
+
+    stream_reader.RTSPStreamReader._connect = _wrapped_connect
+
+    configs = stream_server.load_camera_configs(in_url=args.in_url, out_url=args.out_url)
+    registry = stream_server.CameraStreamRegistry(configs)
+    registry.start_all()
+
+    shutdown_event = threading.Event()
+
+    def _flush_loop() -> None:
+        while not shutdown_event.is_set():
+            now_m = time.monotonic()
+            snap_cams: Dict[str, Dict[str, Any]] = {}
+            with stats_lock:
+                for cname, st in cam_stats.items():
+                    wall_elapsed = max(0.001, now_m - st["t0"])
+                    nfps = st["native_fps"]
+                    dur = max(1.0, st["duration_sec"])
+                    vpos = round(st["frame_pos"] / nfps, 2)
+                    velapsed = round((st["loop_real"] - 1) * dur + vpos, 2)
+                    win_dt = max(0.001, now_m - st["win_start"])
+                    fps_win = round(st["win_frames"] / win_dt, 2) if win_dt >= 1.0 else (st["fps_real_win"] or round(st["win_frames"] / win_dt, 2))
+                    snap_cams[cname] = {
+                        "camera": cname,
+                        "native_fps": nfps,
+                        "frame_total": st["frame_total"],
+                        "duration_sec": st["duration_sec"],
+                        "frame_pos": st["frame_pos"],
+                        "frames_read_total": st["frames_read_total"],
+                        "loop_real": st["loop_real"],
+                        "video_pos_real_sec": vpos,
+                        "video_elapsed_real_sec": velapsed,
+                        "wall_elapsed_sec": round(wall_elapsed, 2),
+                        "wall_loop_expected": int(wall_elapsed // dur) + 1,
+                        "wall_pos_expected_sec": round(wall_elapsed % dur, 2),
+                        "drift_sec": round(wall_elapsed - velapsed, 2),
+                        "source_fps_real_win": fps_win,
+                        "source_fps_real_cum": round(st["frames_read_total"] / wall_elapsed, 2),
+                        "decode_p50_ms": percentile(st["win_decode_ms"], 50),
+                        "decode_p95_ms": percentile(st["win_decode_ms"], 95),
+                        "wait_est_p50_ms": percentile(st["win_wait_ms"], 50),
+                        "inter_frame_p50_ms": percentile(st["win_inter_ms"], 50),
+                    }
+            safe_replace_json(telemetry_path, {"updated_at": time.time(), "cameras": snap_cams}, label="STREAM_WRAPPER")
+            shutdown_event.wait(1.0)
+
+    flusher = threading.Thread(target=_flush_loop, name="stream-telemetry-flush", daemon=True)
+    flusher.start()
+
+    server = stream_server.ReusableThreadingHTTPServer(
+        ("127.0.0.1", int(args.stream_port)),
+        stream_server.make_handler(registry, target_fps=20.0, shutdown_event=shutdown_event),
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shutdown_event.set()
+        server.server_close()
+        registry.stop_all()
 
 
 def get_active_power_scheme() -> Optional[str]:
@@ -915,36 +1089,29 @@ def run_benchmark(args: argparse.Namespace) -> int:
         log_files.extend([stream_log, laravel_log, in_log, out_log])
 
         stream_start_epoch = time.time()
+        stream_tel_path = work_dir / "stream_telemetry.json"
         stream_proc = subprocess.Popen(
             [
                 sys.executable,
-                str(AI_DIR / "stream_server.py"),
-                "--host",
-                "127.0.0.1",
-                "--port",
+                "-u",
+                str(Path(__file__).resolve()),
+                "--stream-wrapper",
+                "--stream-port",
                 str(args.stream_port),
                 "--in-url",
                 str(in_video),
                 "--out-url",
                 str(out_video),
+                "--stream-telemetry-file",
+                str(stream_tel_path),
             ],
             cwd=str(AI_DIR),
             stdout=stream_log,
             stderr=subprocess.STDOUT,
         )
 
-        laravel_proc = subprocess.Popen(
-            ["php", "artisan", "serve", "--host=127.0.0.1", f"--port={args.laravel_port}"],
-            cwd=str(LARAVEL_DIR),
-            stdout=laravel_log,
-            stderr=subprocess.STDOUT,
-        )
-
         if not wait_for_http(f"http://127.0.0.1:{args.stream_port}/health", timeout_sec=25.0):
             print("[ERROR] stream_server không sẵn sàng trong 25s.")
-            return 1
-        if not wait_for_http(f"http://127.0.0.1:{args.laravel_port}/up", timeout_sec=25.0):
-            print("[ERROR] Laravel server không sẵn sàng trong 25s.")
             return 1
 
         tel_in = work_dir / "telemetry_in.json"
@@ -952,53 +1119,69 @@ def run_benchmark(args: argparse.Namespace) -> int:
         events_jsonl_in = work_dir / "events_in.jsonl"
         events_jsonl_out = work_dir / "events_out.jsonl"
 
-        common_worker_args = [
-            "--run-id",
-            run_id,
-            "--device",
-            alpr_device,
-            "--dml-device-id",
-            str(dml_device_id if dml_device_id is not None else -1),
-            "--stream-port",
-            str(args.stream_port),
-            "--laravel-port",
-            str(args.laravel_port),
-            "--alpr-interval",
-            str(args.alpr_interval),
-            "--warmup-sec",
-            str(args.warmup_sec),
-            "--stream-start-epoch",
-            str(stream_start_epoch),
-            "--snapshots-dir",
-            str(snapshots_dir),
-        ]
+        is_stream_probe = (args.mode == "stream_probe")
+        if not is_stream_probe:
+            laravel_proc = subprocess.Popen(
+                ["php", "artisan", "serve", "--host=127.0.0.1", f"--port={args.laravel_port}"],
+                cwd=str(LARAVEL_DIR),
+                stdout=laravel_log,
+                stderr=subprocess.STDOUT,
+            )
+            if not wait_for_http(f"http://127.0.0.1:{args.laravel_port}/up", timeout_sec=25.0):
+                print("[ERROR] Laravel server không sẵn sàng trong 25s.")
+                return 1
 
-        worker_in_proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_IN_01", "--gate", "in", "--video-duration", str(in_dur), "--telemetry-file", str(tel_in), "--events-log-file", str(events_jsonl_in), *common_worker_args],
-            cwd=str(REPO_ROOT),
-            stdout=in_log,
-            stderr=subprocess.STDOUT,
-        )
-        worker_out_proc = subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve()), "--worker", "--camera", "CAM_OUT_01", "--gate", "out", "--video-duration", str(out_dur), "--telemetry-file", str(tel_out), "--events-log-file", str(events_jsonl_out), *common_worker_args],
-            cwd=str(REPO_ROOT),
-            stdout=out_log,
-            stderr=subprocess.STDOUT,
-        )
+            common_worker_args = [
+                "--run-id",
+                run_id,
+                "--device",
+                alpr_device,
+                "--dml-device-id",
+                str(dml_device_id if dml_device_id is not None else -1),
+                "--stream-port",
+                str(args.stream_port),
+                "--laravel-port",
+                str(args.laravel_port),
+                "--alpr-interval",
+                str(args.alpr_interval),
+                "--warmup-sec",
+                str(args.warmup_sec),
+                "--stream-start-epoch",
+                str(stream_start_epoch),
+                "--snapshots-dir",
+                str(snapshots_dir),
+                "--stream-telemetry-file",
+                str(stream_tel_path),
+            ]
 
-        ready_deadline = time.monotonic() + 60.0
-        while time.monotonic() < ready_deadline:
-            if read_json_safe(tel_in).get("ready") and read_json_safe(tel_out).get("ready"):
-                break
-            time.sleep(0.5)
+            worker_in_proc = subprocess.Popen(
+                [sys.executable, "-u", str(Path(__file__).resolve()), "--worker", "--camera", "CAM_IN_01", "--gate", "in", "--video-duration", str(in_dur), "--telemetry-file", str(tel_in), "--events-log-file", str(events_jsonl_in), *common_worker_args],
+                cwd=str(REPO_ROOT),
+                stdout=in_log,
+                stderr=subprocess.STDOUT,
+            )
+            worker_out_proc = subprocess.Popen(
+                [sys.executable, "-u", str(Path(__file__).resolve()), "--worker", "--camera", "CAM_OUT_01", "--gate", "out", "--video-duration", str(out_dur), "--telemetry-file", str(tel_out), "--events-log-file", str(events_jsonl_out), *common_worker_args],
+                cwd=str(REPO_ROOT),
+                stdout=out_log,
+                stderr=subprocess.STDOUT,
+            )
 
-        d_in = read_json_safe(tel_in)
-        d_out = read_json_safe(tel_out)
-        if not (d_in.get("ready") and d_out.get("ready")):
-            print("[ERROR] ALPR worker không khởi tạo xong trong 60s.")
-            return 1
+            ready_deadline = time.monotonic() + 60.0
+            while time.monotonic() < ready_deadline:
+                if read_json_safe(tel_in).get("ready") and read_json_safe(tel_out).get("ready"):
+                    break
+                time.sleep(0.5)
 
-        print(f" [PROVIDERS]    IN: det={d_in.get('detector_provider')} ocr={d_in.get('ocr_provider')} | OUT: det={d_out.get('detector_provider')} ocr={d_out.get('ocr_provider')}")
+            d_in = read_json_safe(tel_in)
+            d_out = read_json_safe(tel_out)
+            if not (d_in.get("ready") and d_out.get("ready")):
+                print("[ERROR] ALPR worker không khởi tạo xong trong 60s.")
+                return 1
+
+            print(f" [PROVIDERS]    IN: det={d_in.get('detector_provider')} ocr={d_in.get('ocr_provider')} | OUT: det={d_out.get('detector_provider')} ocr={d_out.get('ocr_provider')}")
+        else:
+            print(" [STREAM PROBE] Chạy riêng stream_server để đo tốc độ phát nguồn thực tế (không chạy ALPR/Laravel).")
 
         # Chờ 1s để DirectML/GPU Engine instances ổn định rồi mới mở PDH query 1s
         time.sleep(1.0)
@@ -1008,7 +1191,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
         mysql_pid = find_mysql_pid()
         proc_cache: Dict[int, psutil.Process] = {}
         psutil.cpu_percent(interval=None)
-        for pid in (stream_proc.pid, worker_in_proc.pid, worker_out_proc.pid, laravel_proc.pid, mysql_pid):
+        for pid in (
+            stream_proc.pid,
+            worker_in_proc.pid if worker_in_proc else None,
+            worker_out_proc.pid if worker_out_proc else None,
+            laravel_proc.pid if laravel_proc else None,
+            mysql_pid,
+        ):
             get_proc_tree_metrics(pid, proc_cache)
 
         fieldnames = [
@@ -1046,6 +1235,24 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "gpu_radeon_total_pct",
             "gpu_radeon_alpr_in_pct",
             "gpu_radeon_alpr_out_pct",
+            "stream_in_fps_real",
+            "stream_in_fps_cum",
+            "stream_in_frame_pos",
+            "stream_in_video_pos_sec",
+            "stream_in_loop_real",
+            "stream_in_wall_loop",
+            "stream_in_drift_sec",
+            "stream_in_decode_p50_ms",
+            "stream_in_wait_est_p50_ms",
+            "stream_out_fps_real",
+            "stream_out_fps_cum",
+            "stream_out_frame_pos",
+            "stream_out_video_pos_sec",
+            "stream_out_loop_real",
+            "stream_out_wall_loop",
+            "stream_out_drift_sec",
+            "stream_out_decode_p50_ms",
+            "stream_out_wait_est_p50_ms",
             "fps_in",
             "fps_out",
             "frame_lat_in_p50_ms",
@@ -1086,13 +1293,13 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 freq_obj = psutil.cpu_freq()
                 cpu_mhz = round(float(freq_obj.current), 1) if (freq_obj and freq_obj.current) else None
 
-                in_alive = 1 if worker_in_proc.poll() is None else 0
-                out_alive = 1 if worker_out_proc.poll() is None else 0
+                in_alive = 1 if (worker_in_proc is not None and worker_in_proc.poll() is None) else 0
+                out_alive = 1 if (worker_out_proc is not None and worker_out_proc.poll() is None) else 0
 
                 m_stream = get_proc_tree_metrics(stream_proc.pid, proc_cache)
-                m_in = get_proc_tree_metrics(worker_in_proc.pid, proc_cache)
-                m_out = get_proc_tree_metrics(worker_out_proc.pid, proc_cache)
-                m_lar = get_proc_tree_metrics(laravel_proc.pid, proc_cache)
+                m_in = get_proc_tree_metrics(worker_in_proc.pid if worker_in_proc else None, proc_cache)
+                m_out = get_proc_tree_metrics(worker_out_proc.pid if worker_out_proc else None, proc_cache)
+                m_lar = get_proc_tree_metrics(laravel_proc.pid if laravel_proc else None, proc_cache)
                 m_sql = get_proc_tree_metrics(mysql_pid, proc_cache)
 
                 pid_groups = {
@@ -1181,6 +1388,10 @@ def run_benchmark(args: argparse.Namespace) -> int:
                 now_epoch = time.time()
                 t_in = read_json_safe(tel_in)
                 t_out = read_json_safe(tel_out)
+                st_all = read_json_safe(stream_tel_path)
+                st_cams = st_all.get("cameras") or {}
+                st_in = st_cams.get("CAM_IN_01") or {}
+                st_out = st_cams.get("CAM_OUT_01") or {}
                 in_fresh = bool(in_alive and t_in and (now_epoch - float(t_in.get("updated_at") or 0.0)) <= 10.0)
                 out_fresh = bool(out_alive and t_out and (now_epoch - float(t_out.get("updated_at") or 0.0)) <= 10.0)
 
@@ -1239,6 +1450,24 @@ def run_benchmark(args: argparse.Namespace) -> int:
                     "gpu_radeon_total_pct": rad_total_pct,
                     "gpu_radeon_alpr_in_pct": rad_by_group["alpr_in"],
                     "gpu_radeon_alpr_out_pct": rad_by_group["alpr_out"],
+                    "stream_in_fps_real": st_in.get("source_fps_real_win", ""),
+                    "stream_in_fps_cum": st_in.get("source_fps_real_cum", ""),
+                    "stream_in_frame_pos": st_in.get("frame_pos", ""),
+                    "stream_in_video_pos_sec": st_in.get("video_pos_real_sec", ""),
+                    "stream_in_loop_real": st_in.get("loop_real", ""),
+                    "stream_in_wall_loop": st_in.get("wall_loop_expected", ""),
+                    "stream_in_drift_sec": st_in.get("drift_sec", ""),
+                    "stream_in_decode_p50_ms": st_in.get("decode_p50_ms", ""),
+                    "stream_in_wait_est_p50_ms": st_in.get("wait_est_p50_ms", ""),
+                    "stream_out_fps_real": st_out.get("source_fps_real_win", ""),
+                    "stream_out_fps_cum": st_out.get("source_fps_real_cum", ""),
+                    "stream_out_frame_pos": st_out.get("frame_pos", ""),
+                    "stream_out_video_pos_sec": st_out.get("video_pos_real_sec", ""),
+                    "stream_out_loop_real": st_out.get("loop_real", ""),
+                    "stream_out_wall_loop": st_out.get("wall_loop_expected", ""),
+                    "stream_out_drift_sec": st_out.get("drift_sec", ""),
+                    "stream_out_decode_p50_ms": st_out.get("decode_p50_ms", ""),
+                    "stream_out_wait_est_p50_ms": st_out.get("wait_est_p50_ms", ""),
                     "fps_in": fps_in_val,
                     "fps_out": fps_out_val,
                     "frame_lat_in_p50_ms": lat_in_p50 if lat_in_p50 is not None else "",
@@ -1267,7 +1496,7 @@ def run_benchmark(args: argparse.Namespace) -> int:
                         event_rows.append(json.loads(line))
         event_rows.sort(key=lambda r: (r.get("timestamp_iso", ""), r.get("camera", "")))
         with open(events_csv_path, "w", newline="", encoding="utf-8") as ef:
-            ev_fields = ["run_id", "camera", "timestamp_iso", "video_loop", "video_pos_sec", "plate", "track_id", "http_status"]
+            ev_fields = ["run_id", "camera", "timestamp_iso", "video_loop", "video_pos_sec", "frame_pos", "wall_loop", "wall_pos_sec", "plate", "track_id", "http_status"]
             ev_writer = csv.DictWriter(ef, fieldnames=ev_fields)
             ev_writer.writeheader()
             for er in event_rows:
@@ -1276,6 +1505,8 @@ def run_benchmark(args: argparse.Namespace) -> int:
         post_samples = [s for s in samples if s["is_warmup"] == 0] or samples
         final_in = read_json_safe(tel_in)
         final_out = read_json_safe(tel_out)
+        final_stream = read_json_safe(stream_tel_path)
+        final_st_cams = final_stream.get("cameras") or {}
 
         cpu_vals = [float(s["cpu_total_pct"]) for s in post_samples]
         cpu_temps = [float(s["cpu_temp_c"]) for s in post_samples if s["cpu_temp_c"] != ""]
@@ -1328,11 +1559,15 @@ def run_benchmark(args: argparse.Namespace) -> int:
             "machine_specs": specs,
             "baseline": baseline,
             "worker_health": {
-                "in_exit_code": worker_in_proc.poll(),
-                "out_exit_code": worker_out_proc.poll(),
+                "in_exit_code": worker_in_proc.poll() if worker_in_proc is not None else None,
+                "out_exit_code": worker_out_proc.poll() if worker_out_proc is not None else None,
                 "in_alive_post_warmup_samples": sum(int(s["worker_in_alive"]) for s in post_samples),
                 "out_alive_post_warmup_samples": sum(int(s["worker_out_alive"]) for s in post_samples),
                 "post_warmup_samples_total": len(post_samples),
+            },
+            "stream_playback_summary": {
+                "CAM_IN_01": final_st_cams.get("CAM_IN_01", {}),
+                "CAM_OUT_01": final_st_cams.get("CAM_OUT_01", {}),
             },
             "gpu_engine_verification": {
                 "sample_interval_sec": 1.0,
@@ -1416,7 +1651,8 @@ def run_benchmark(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Edge Load Benchmark F2 (GPU / iGPU / CPU)")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--mode", default="gpu", choices=["gpu", "igpu", "cpu"])
+    parser.add_argument("--stream-wrapper", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--mode", default="gpu", choices=["gpu", "igpu", "cpu", "stream_probe"])
     parser.add_argument("--duration", type=int, default=1800)
     parser.add_argument("--warmup-sec", type=float, default=60.0)
     parser.add_argument("--baseline-sec", type=float, default=10.0)
@@ -1429,7 +1665,7 @@ def main() -> int:
     parser.add_argument("--in-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_IN_01_Spaced30s.mp4"))
     parser.add_argument("--out-video", default=str(REPO_ROOT / "docs" / "demo_videos" / "CAM_OUT_01_Spaced30s.mp4"))
 
-    # Worker-only args
+    # Worker / Stream-wrapper args
     parser.add_argument("--run-id", default="")
     parser.add_argument("--camera", default="CAM_IN_01")
     parser.add_argument("--gate", default="in")
@@ -1440,8 +1676,14 @@ def main() -> int:
     parser.add_argument("--snapshots-dir", default="")
     parser.add_argument("--telemetry-file", default="")
     parser.add_argument("--events-log-file", default="")
+    parser.add_argument("--stream-telemetry-file", default="")
+    parser.add_argument("--in-url", default="")
+    parser.add_argument("--out-url", default="")
 
     args = parser.parse_args()
+    if args.stream_wrapper:
+        run_stream_wrapper(args)
+        return 0
     if args.worker:
         run_worker(args)
         return 0
