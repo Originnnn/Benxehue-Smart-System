@@ -380,6 +380,13 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
 
     cam_stats: Dict[str, Dict[str, Any]] = {}
     stats_lock = threading.Lock()
+    winmm_active = False
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.winmm.timeBeginPeriod(1)
+            winmm_active = True
+        except Exception:
+            pass
 
     class _TrackedVideoCapture:
         def __init__(self, cap: cv2.VideoCapture, cam_name: str) -> None:
@@ -388,6 +395,9 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
             native_fps = float(cap.get(cv2.CAP_PROP_FPS) or 20.0)
             if not (1.0 <= native_fps <= 120.0):
                 native_fps = 20.0
+            self.frame_period = 1.0 / native_fps
+            self.t0_perf: Optional[float] = None
+            self.next_deadline: Optional[float] = None
             frame_total = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0))
             now_m = time.monotonic()
             with stats_lock:
@@ -420,6 +430,14 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
             return res
 
         def read(self):
+            if self.t0_perf is None:
+                self.t0_perf = time.perf_counter()
+                now_init = time.monotonic()
+                with stats_lock:
+                    st = cam_stats.get(self._cam_name)
+                    if st is not None:
+                        st["t0"] = now_init
+                        st["win_start"] = now_init
             t0 = time.perf_counter()
             ret, frame = self._cap.read()
             decode_ms = (time.perf_counter() - t0) * 1000.0
@@ -429,12 +447,10 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
                 with stats_lock:
                     st = cam_stats.get(self._cam_name)
                     if st is not None:
-                        if st["frames_read_total"] > 0 and pos < st["prev_pos"] and st["prev_pos"] > int(st["frame_total"] * 0.5):
-                            # Dự phòng nếu vòng lặp tự reset mà không qua set(0)
-                            pass
                         st["prev_pos"] = pos
                         st["frame_pos"] = pos
                         st["frames_read_total"] += 1
+                        self.next_deadline = self.t0_perf + st["frames_read_total"] * self.frame_period
                         st["win_frames"] += 1
                         st["win_decode_ms"].append(decode_ms)
                         if st["last_read_t"] is not None:
@@ -455,12 +471,51 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
         def __getattr__(self, item: str) -> Any:
             return getattr(self._cap, item)
 
+    class _PacedStopEvent:
+        """Điều tiết nhịp đọc đúng deadline 1/fps mà không sửa stream_reader.py."""
+
+        def __init__(self, real_event: threading.Event, cap_tracker: _TrackedVideoCapture) -> None:
+            self._real = real_event
+            self.cap_tracker = cap_tracker
+
+        def set(self) -> None:
+            self._real.set()
+
+        def clear(self) -> None:
+            self._real.clear()
+
+        def is_set(self) -> bool:
+            return self._real.is_set()
+
+        def wait(self, timeout: Optional[float] = None) -> bool:
+            deadline = self.cap_tracker.next_deadline
+            if timeout is None or timeout >= 0.5 or deadline is None:
+                return self._real.wait(timeout)
+            rem = deadline - time.perf_counter()
+            if rem <= 0.0:
+                return self._real.is_set()
+            if rem > 0.002:
+                if self._real.wait(rem - 0.0015):
+                    return True
+            while time.perf_counter() < deadline:
+                if self._real.is_set():
+                    return True
+            return self._real.is_set()
+
+        def __getattr__(self, item: str) -> Any:
+            return getattr(self._real, item)
+
     _orig_connect = stream_reader.RTSPStreamReader._connect
 
     def _wrapped_connect(self_reader) -> bool:
         ok = _orig_connect(self_reader)
-        if ok and self_reader.cap is not None and not isinstance(self_reader.cap, _TrackedVideoCapture):
-            self_reader.cap = _TrackedVideoCapture(self_reader.cap, self_reader.camera_name)
+        if ok and self_reader.cap is not None:
+            if not isinstance(self_reader.cap, _TrackedVideoCapture):
+                self_reader.cap = _TrackedVideoCapture(self_reader.cap, self_reader.camera_name)
+            if isinstance(self_reader._stop_event, _PacedStopEvent):
+                self_reader._stop_event.cap_tracker = self_reader.cap
+            else:
+                self_reader._stop_event = _PacedStopEvent(self_reader._stop_event, self_reader.cap)
         return ok
 
     stream_reader.RTSPStreamReader._connect = _wrapped_connect
@@ -523,6 +578,11 @@ def run_stream_wrapper(args: argparse.Namespace) -> None:
         shutdown_event.set()
         server.server_close()
         registry.stop_all()
+        if winmm_active and sys.platform == "win32":
+            try:
+                ctypes.windll.winmm.timeEndPeriod(1)
+            except Exception:
+                pass
 
 
 def get_active_power_scheme() -> Optional[str]:
