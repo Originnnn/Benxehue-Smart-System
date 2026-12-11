@@ -52,6 +52,8 @@ class PlateOcrEngine:
         self.lprnet_engine = None
         self.fast_ocr_engine = None
         self._easyocr_fallback = None
+        self.pass3_invoked = 0
+        self.pass3_rescued = 0
         self.parser = PlateParser()
         # Bảng ký tự chuẩn CSGT Việt Nam (Loại bỏ chữ thường, dấu ngoặc, ký tự lạ)
         self.allowlist = "0123456789ABCDEFGHKLMNPQRSTUVWXYZ.- "
@@ -536,6 +538,8 @@ class PlateOcrEngine:
 
             # Pass 3: Lazy EasyOCR fail-safe chỉ khi Pass 1 hoặc Pass 2 nhìn thấy ký tự (>= 3 ký tự) nhưng format chưa chuẩn
             if not best_valid and self.enable_fallback and (len(txt1) >= 3 or len(txt2) >= 3):
+                self.pass3_invoked += 1
+                rescued = False
                 try:
                     easy_texts, easy_confs = self._run_easyocr_on(plate_crop)
                     easy_parsed = self.parser.parse(easy_texts, plate_crop=plate_crop) if easy_texts else {"is_valid": False}
@@ -550,8 +554,16 @@ class PlateOcrEngine:
                     if easy_parsed.get("is_valid", False) or (not best_texts and easy_texts):
                         best_texts = easy_texts
                         best_confs = easy_confs
+                        if easy_parsed.get("is_valid", False):
+                            rescued = True
+                            self.pass3_rescued += 1
                 except Exception:
                     pass
+                print(
+                    f"[OCR PASS3] invoked={self.pass3_invoked} rescued={self.pass3_rescued} "
+                    f"rescued_this={rescued} txt1={txt1!r} txt2={txt2!r}",
+                    flush=True,
+                )
 
             raw_texts = best_texts
             confidences = best_confs

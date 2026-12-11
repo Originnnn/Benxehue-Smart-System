@@ -175,10 +175,40 @@ class TestHeadlightGlareReduction(unittest.TestCase):
         ocr = PlateOcrEngine(backend="auto")
         self.assertEqual(ocr.backend_name, "fast_plate_ocr")
         self.assertIsNone(ocr._easyocr_fallback)
+        self.assertEqual(ocr.pass3_invoked, 0)
+        self.assertEqual(ocr.pass3_rescued, 0)
         dummy_crop = np.full((48, 160, 3), 210, dtype=np.uint8)
         res = ocr.recognize(dummy_crop)
         self.assertEqual(res["backend"], "fast_plate_ocr")
         self.assertIn("plate_number", res)
+
+    def test_pass3_counters_invoked_and_rescued(self):
+        from unittest.mock import patch
+
+        ocr = PlateOcrEngine(backend="auto")
+        self.assertEqual(ocr.backend_name, "fast_plate_ocr")
+        dummy_crop = np.full((48, 160, 3), 210, dtype=np.uint8)
+
+        # Case 1: Pass 3 duoc goi nhung khong cuu duoc
+        with patch.object(ocr, "_run_fast_plate_ocr", return_value=("75XX", 0.60)), \
+             patch.object(ocr, "_run_easyocr_on", return_value=(["75YY"], [0.55])), \
+             patch("builtins.print") as mock_print:
+            res_fail = ocr.recognize(dummy_crop)
+        self.assertFalse(res_fail["is_valid"])
+        self.assertEqual(ocr.pass3_invoked, 1)
+        self.assertEqual(ocr.pass3_rescued, 0)
+        self.assertTrue(any("[OCR PASS3] invoked=1 rescued=0" in str(c.args[0]) for c in mock_print.call_args_list if c.args))
+
+        # Case 2: Pass 3 duoc goi va cuu thanh bien hop le
+        with patch.object(ocr, "_run_fast_plate_ocr", return_value=("75XX", 0.60)), \
+             patch.object(ocr, "_run_easyocr_on", return_value=(["75B-012.34"], [0.91])), \
+             patch("builtins.print") as mock_print:
+            res_ok = ocr.recognize(dummy_crop)
+        self.assertTrue(res_ok["is_valid"])
+        self.assertEqual(res_ok["plate_number"], "75B01234")
+        self.assertEqual(ocr.pass3_invoked, 2)
+        self.assertEqual(ocr.pass3_rescued, 1)
+        self.assertTrue(any("[OCR PASS3] invoked=2 rescued=1" in str(c.args[0]) for c in mock_print.call_args_list if c.args))
 
 
 class TestVehicleTracker(unittest.TestCase):
