@@ -1,0 +1,202 @@
+split,filename,sharpness,n_vehicles,n_plates,plates_pass_filter,max_plate_conf,suggested_action,note
+train,night_night_gate_highlight_f000000.jpg,1529.1,1,1,1,0.903,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000006.jpg,1631.8,1,1,1,0.886,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000009.jpg,1630.0,1,1,1,0.807,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000012.jpg,1655.9,1,1,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000015.jpg,1657.2,1,1,1,0.748,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000018.jpg,1650.4,1,1,1,0.792,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000024.jpg,1620.9,2,1,1,0.873,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000030.jpg,1607.2,2,1,1,0.834,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000033.jpg,1600.3,1,1,1,0.878,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_f000126.jpg,1014.3,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000129.jpg,989.6,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000135.jpg,954.7,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000141.jpg,902.7,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000144.jpg,866.9,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000147.jpg,843.7,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000150.jpg,834.3,0,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000153.jpg,809.2,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000156.jpg,844.5,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000159.jpg,861.6,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000162.jpg,893.1,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000165.jpg,911.3,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000171.jpg,931.6,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000177.jpg,934.1,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000180.jpg,935.1,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_f000183.jpg,937.7,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000000.jpg,1674.6,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000008.jpg,1731.2,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000012.jpg,1723.8,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000016.jpg,1719.2,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000020.jpg,1718.3,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000024.jpg,1708.2,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000032.jpg,1709.1,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000040.jpg,1701.9,3,1,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000044.jpg,1706.2,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000056.jpg,1766.9,3,1,1,0.459,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000060.jpg,1976.6,4,1,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000064.jpg,1977.5,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000068.jpg,1974.3,3,1,1,0.657,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000072.jpg,1956.8,2,1,1,0.389,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000080.jpg,1959.2,3,1,1,0.766,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000084.jpg,1923.7,1,1,1,0.816,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000088.jpg,1965.6,2,1,1,0.797,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000096.jpg,2026.8,1,1,1,0.874,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000100.jpg,2034.9,1,1,1,0.882,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000112.jpg,2008.8,2,1,1,0.913,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000116.jpg,2018.5,2,1,1,0.861,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000120.jpg,2008.1,2,1,1,0.891,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000124.jpg,2006.2,1,1,1,0.886,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000128.jpg,2012.5,1,1,1,0.884,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000132.jpg,1997.1,1,1,1,0.904,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000136.jpg,2000.3,1,1,1,0.925,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000140.jpg,2166.4,1,1,1,0.929,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000144.jpg,2231.6,1,1,1,0.91,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000148.jpg,2231.1,1,1,1,0.906,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000152.jpg,2233.7,1,1,1,0.902,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000156.jpg,2150.2,1,1,1,0.903,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000160.jpg,2156.5,1,1,1,0.89,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000168.jpg,2160.8,1,1,1,0.903,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000172.jpg,2162.9,1,1,1,0.93,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000180.jpg,2145.0,1,1,1,0.919,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000188.jpg,2147.9,1,1,1,0.928,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000192.jpg,2140.1,1,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000196.jpg,2140.9,1,1,1,0.933,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000200.jpg,2143.3,1,1,1,0.936,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000204.jpg,2140.9,1,1,1,0.93,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000208.jpg,2142.9,1,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000212.jpg,2144.3,1,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000216.jpg,2144.1,1,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000220.jpg,2323.4,1,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000228.jpg,2355.5,1,1,1,0.923,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000236.jpg,2347.6,1,1,1,0.909,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000240.jpg,2330.8,1,1,1,0.907,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000244.jpg,2331.4,1,1,1,0.921,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000248.jpg,2332.3,1,1,1,0.922,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000252.jpg,2327.1,1,1,1,0.93,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000256.jpg,2328.8,1,1,1,0.929,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000260.jpg,2330.3,1,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000264.jpg,2322.1,1,1,1,0.938,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000272.jpg,2325.5,1,1,1,0.933,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000276.jpg,2330.9,1,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000280.jpg,2333.3,1,1,1,0.935,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000284.jpg,2328.1,1,1,1,0.933,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000288.jpg,2326.1,1,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000292.jpg,2326.3,1,1,1,0.939,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000296.jpg,2328.1,1,1,1,0.939,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000300.jpg,2370.9,2,1,1,0.899,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000304.jpg,2369.1,2,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000308.jpg,2367.1,2,1,1,0.934,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000312.jpg,2341.7,2,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000316.jpg,2327.6,2,1,1,0.918,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000320.jpg,2320.6,2,1,1,0.932,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000324.jpg,2316.7,2,1,1,0.925,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000328.jpg,2308.6,1,1,1,0.903,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000332.jpg,2293.7,1,1,1,0.898,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000336.jpg,2163.6,1,1,1,0.915,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000340.jpg,2148.8,1,1,1,0.887,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000344.jpg,2119.7,1,1,1,0.904,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000348.jpg,2058.7,1,1,1,0.883,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000364.jpg,1930.4,1,1,1,0.854,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000368.jpg,1878.8,1,1,1,0.883,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000380.jpg,1422.8,2,1,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000384.jpg,1307.3,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000388.jpg,1222.2,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000392.jpg,1134.5,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000396.jpg,1066.3,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000404.jpg,948.9,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000408.jpg,920.6,5,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000412.jpg,926.8,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000416.jpg,944.1,5,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000420.jpg,935.0,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000428.jpg,1001.9,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000432.jpg,1064.4,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000436.jpg,1072.1,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000440.jpg,1079.0,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000444.jpg,1094.9,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000448.jpg,1103.3,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000456.jpg,1122.2,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000460.jpg,1140.6,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000464.jpg,1157.2,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000468.jpg,1198.1,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000472.jpg,1197.7,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000480.jpg,1196.3,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000484.jpg,1194.7,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000488.jpg,1197.2,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000492.jpg,1168.5,3,2,2,0.83,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000500.jpg,1574.0,2,2,2,0.88,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000508.jpg,1651.5,3,2,2,0.829,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000512.jpg,1650.2,3,2,2,0.848,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000516.jpg,1633.7,2,2,2,0.887,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000520.jpg,1633.1,2,2,2,0.867,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000528.jpg,1652.9,2,2,2,0.876,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000532.jpg,1662.0,2,2,2,0.852,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000540.jpg,1741.1,2,2,2,0.868,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000552.jpg,2044.4,2,2,2,0.928,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000560.jpg,2116.5,2,2,2,0.868,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000668.jpg,1330.3,2,1,1,0.765,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000672.jpg,1189.4,2,1,1,0.656,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000680.jpg,1031.8,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000684.jpg,992.7,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000688.jpg,968.0,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000692.jpg,942.9,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000696.jpg,922.9,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000708.jpg,931.0,1,1,1,0.623,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000712.jpg,959.2,1,1,1,0.709,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000716.jpg,994.6,2,1,1,0.712,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000720.jpg,1019.0,2,1,1,0.718,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000724.jpg,1026.6,2,1,1,0.675,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000728.jpg,1027.7,2,1,1,0.663,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000736.jpg,1031.1,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000740.jpg,1246.5,2,1,1,0.738,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000744.jpg,1298.7,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+train,night_night_gate_highlight_v2_f000748.jpg,1297.6,2,1,1,0.731,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000756.jpg,1300.4,2,1,1,0.719,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000760.jpg,1300.9,2,1,1,0.729,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000764.jpg,1301.5,2,1,1,0.726,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000768.jpg,1304.7,2,1,1,0.727,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000772.jpg,1307.2,2,1,1,0.709,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000776.jpg,1311.2,2,1,1,0.707,label,detector thấy biển rõ; ưu tiên gán nhãn
+train,night_night_gate_highlight_v2_f000780.jpg,1314.2,2,1,1,0.727,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_f000003.jpg,1631.4,1,1,1,0.873,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_f000021.jpg,1638.2,0,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_f000027.jpg,1612.6,2,1,1,0.812,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_f000039.jpg,1588.8,2,1,1,0.89,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_f000123.jpg,1101.2,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_f000132.jpg,977.4,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_f000138.jpg,932.1,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_f000168.jpg,928.6,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_f000174.jpg,932.7,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000004.jpg,1756.3,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000028.jpg,1705.1,5,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000036.jpg,1704.6,5,1,1,0.374,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000048.jpg,1747.7,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000052.jpg,1749.0,4,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000076.jpg,1958.0,2,1,1,0.789,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000092.jpg,1991.5,1,1,1,0.809,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000104.jpg,2036.8,1,1,1,0.869,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000108.jpg,2013.3,1,1,1,0.916,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000164.jpg,2164.0,1,1,1,0.901,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000176.jpg,2165.5,1,1,1,0.932,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000184.jpg,2147.3,1,1,1,0.931,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000224.jpg,2323.8,1,1,1,0.918,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000232.jpg,2353.6,1,1,1,0.919,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000268.jpg,2325.9,1,1,1,0.933,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000352.jpg,2049.7,1,1,1,0.877,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000356.jpg,2036.7,1,1,1,0.896,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000360.jpg,1955.4,1,1,1,0.897,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000400.jpg,999.6,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000424.jpg,950.7,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000452.jpg,1105.1,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000476.jpg,1197.8,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000496.jpg,1181.7,2,2,2,0.846,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000504.jpg,1654.9,2,2,2,0.835,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000524.jpg,1633.4,2,2,2,0.88,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000536.jpg,1682.7,2,2,2,0.894,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000544.jpg,1823.1,2,2,2,0.896,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000556.jpg,2085.0,3,2,2,0.863,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000676.jpg,1078.2,1,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000700.jpg,911.1,2,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000704.jpg,909.8,3,0,0,0.0,review,"cần người xem: có thể xe/biển khó, hoặc ảnh nền"
+val,night_night_gate_highlight_v2_f000732.jpg,1031.3,2,1,1,0.635,label,detector thấy biển rõ; ưu tiên gán nhãn
+val,night_night_gate_highlight_v2_f000752.jpg,1298.6,2,1,1,0.737,label,detector thấy biển rõ; ưu tiên gán nhãn

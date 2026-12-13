@@ -1,7 +1,8 @@
 # PROJECT STATUS — HIỆN TRẠNG THẬT DỰ ÁN `Kiosk_Rental_System`
 
-> **Ngày cập nhật:** 2026-12-09 | **Repo gốc:** `main` @ `ff513e5` | **Submodule `kiosk_rental/`:** `main` @ `65eb62b`  
-> **Working tree (chưa commit):** `M README.md`, `?? PROJECT_CHARTER.md`, `PROJECT_STATUS.md`, `ARCHITECTURE.md`, `GLOSSARY.md` *(nguồn: `git status --short`)*.
+> **Ngày cập nhật:** 2026-12-13 | **Repo gốc:** `main` @ `7e333f4` (weights MANIFEST) | **Submodule `kiosk_rental/`:** `m` (dirty pre-existing)  
+> **Working tree (chưa commit):** nhiều thay đổi P0 AI Service + tài liệu *(nguồn: `git status --short`)*.  
+> **AI Service hiện tại:** 127/127 unittest PASS, weights production **v3_nightboost/seed_42**; số liệu & giới hạn: [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md).
 
 ## 1. Trọng tâm Hiện tại
 Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PROJECT_CHARTER.md](./PROJECT_CHARTER.md).
@@ -11,22 +12,25 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 2. **Lấp khoảng trống thực địa trước hạn 31/12/2026 với Bến xe Huế (`P0`):** Kiểm thử ban đêm/mưa (`P0.1`), đấu nối Relay CH340 + RFID UHF (`P0.3`), và deploy Nginx + PHP-FPM (`P0.4`) *(nguồn: `docs/TODO_...:23-44`; `known-pitfalls.md:30`)*.
 3. **Đo kiểm 200 lượt xe & hoàn thiện số đo luận văn VKU:** Bản VKU đã nộp hạn `20/12/2026`, cần đo thực tế để thay các số giữ chỗ trước ngày bảo vệ *(nguồn: `PLAN_TOAN_DIEN:120-136`)*.
 
-## 2. Kết quả Kiểm thử Thật vừa chạy (`2026-12-09`)
+## 2. Kết quả Kiểm thử Thật vừa chạy (`2026-12-11`)
 
 | Service | Lệnh thực thi | Kết quả thật | Thời điểm |
 | :--- | :--- | :--- | :--- |
-| **Unified Harness** | `powershell -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1` | **PASS** (Backend, `dart analyze`, `flutter test`, AI Service đều `[PASS]`; không chạy Archify khi `-Service All`) | 17:07:34 → 17:10:52 |
-| **Backend Tests** | `php artisan test` (trong `kiosk_rental/`) | **PASS** — `353/353 passed`, `1,750 assertions`, `77.46s`, 0 skipped (55 Feature + 3 Unit) | 17:12:19 → 17:13:39 |
-| **Backend Style** | `./vendor/bin/pint --test` (trong `kiosk_rental/`) | **FAIL** (exit 1) — `249` file PHP có lỗi format style | 17:08:55 → 17:09:19 |
-| **Mobile Static** | `flutter analyze` / `dart analyze` (trong `mobile_app/`) | `flutter analyze` **CRASH** (exit 255: `LspByteStreamServerChannel` `FormatException` do path có dấu `Máy tính`). `dart analyze` **PASS** (0 lỗi) | 17:09:47 / 17:12:34 |
-| **Mobile Tests** | `flutter test` (trong `mobile_app/`) | **PASS** — `57/57 passed`, ~12s | 17:13:39 → 17:13:58 |
-| **AI Service** | `python -m unittest test_alpr.py` (trong `ai_service/`) | **PASS** — `64/64 OK`, `26.044s` (GPU DirectML; 6 `ResourceWarning` SQLite chưa đóng; 0 skipped) | 17:09:19 → 17:09:47 |
+| **Unified Harness** | `powershell -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1` | **PASS** — 5/5 service `[PASS]` (Backend, `dart analyze`, `flutter test`, AI Service, **Edge RFID**); `-Service Archify` cũng `[PASS]` | 12:41 → 12:46 |
+| **Backend Tests** | `php artisan test` (trong `kiosk_rental/`) | **PASS** — `382/382 passed`, `1,960 assertions`, `22.9s`, 0 skipped | 13:05 |
+| **Backend Style** | `./vendor/bin/pint --test` (trong `kiosk_rental/`) | **FAIL** (exit 1) — `249` file PHP có lỗi format style | 12:52 |
+| **Mobile Static** | `flutter analyze` / `dart analyze` (trong `mobile_app/`) | `flutter analyze` **CRASH** (exit 255: `LspByteStreamServerChannel` `FormatException` do path có dấu `Máy tính`). `dart analyze` **PASS** (0 lỗi) | 12:41 |
+| **Mobile Tests** | `flutter test` (trong `mobile_app/`) | **PASS** — `57/57 passed`, ~12s | 12:41 |
+| **AI Service** | `python -m unittest test_alpr` (trong `ai_service/`) | **PASS** — `127/127 OK`, `99.4s` (GPU DirectML; 0 failed/errors) | 2026-12-13 |
+| **Edge RFID** | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance` | **PASS** — `38/38 OK` (25 driver/transport + 7 characterization + 9 acceptance), `0.5s` | 12:41 |
 
 ## 3. Bảng Số liệu Nền (Baseline)
 
 | Kịch bản / Tập dữ liệu | Số mẫu / Lượt | Độ chính xác | Độ trễ / FPS | Model / Trọng số | Ngày đo | Nguồn & Kiểm chứng |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Train `best_hue_gate` (v2)** | 216 train / 67 val | `mAP@0.5=0.9602`, `P=0.915`, `R=0.9168` | — (`imgsz=416`) | `best_hue_gate.onnx` | — | **Raw JSON:** `ai_service/weights/hue_gate_training_metrics.json:5-12` |
+| **Production v3 `best_hue_gate` (seed_42, 2026-12-13)** | 47 ảnh holdout đêm độc lập (17 xe) | `mAP@0.5=0.9350`, `P=1.000`, `R=0.9362` (ONNX) | 22.7 ms/ảnh (DirectML) | `best_hue_gate.onnx` | 2026-12-13 | **Raw JSON:** `runs/eval_multiseed/seed42_onnx_night_holdout.json`; protocol/giới hạn: `docs/AI_SERVICE_EVAL.md` |
+| **Val trong train-run v3 seed_42 (tham khảo, không phải generalization)** | 12 epochs, imgsz=416 | `mAP@0.5=0.9920`, `P=0.9703`, `R=0.9773` | 23.7 ms/ảnh (CPU) | `best_hue_gate.onnx` | 2026-12-13 | **Raw JSON:** `ai_service/weights/hue_gate_training_metrics.json` |
+| **Train `best_hue_gate` (v2 backup)** | 216 train / 67 val | `mAP@0.5=0.9602`, `P=0.915`, `R=0.9168` | — (`imgsz=416`) | `best_hue_gate_v2_backup.onnx` | 2026-12-08 | **Raw JSON:** `ai_service/weights/backup/hue_gate_training_metrics_v2_backup.json` |
 | **Train `yolov8n` (`best_base`)** | 514 ảnh trên đĩa (`358/103/53`) | `mAP@0.5=0.9943`, `P=0.9863`, `R=0.9969` | `56.44 ms` (CPU) | `yolov8n.pt` (`imgsz=640`) | 2026-10-28 | **Raw JSON:** `ai_service/weights/training_metrics.json:2-13`; `datasets/vietnam_plates/images/` |
 | **Đêm clip 1 (`night_gate_highlight`)** | 932 frames | 1 emit (`75H06365`, `conf=0.825`) | `18.57 FPS` (50.19s) | `best_hue_gate.onnx` | — | **Raw JSON:** `datasets/hue_gate_night_eval/night_eval_report.json:10-28` |
 | **Đêm clip 2 (`night_gate_highlight_v2`)** | 391 frames | 1 emit (`75C06747`, `conf=1.0`), 2 Imou FP | `9.15 FPS` (42.71s) | `best_hue_gate.onnx` | — | **Raw JSON:** `datasets/hue_gate_night_eval/night_eval_v2_report.json:54-71` |
@@ -40,16 +44,16 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 
 | ID | Mức độ | Mô tả | Triệu chứng / Số liệu | Đã thử | Giả thuyết | Trạng thái |
 | :--- | :---: | :--- | :--- | :--- | :--- | :--- |
-| **ISS-05** | **CAO** | Sai lệch công thức phí & `reference_code` ở Offline Sync | **Ảnh hưởng tiền thu; cùng một xe có thể bị tính phí khác nhau tùy online/offline.** `OfflineGateSyncService.php:243-259` bỏ qua 4 `block_type` (lấy rate đầu + 10k/h) và dùng `SYNC_OUT_{id}_{rand4}` (`:276`) | Đối chiếu code với `CameraEventProcessor:646-663` | Hàm sync viết đơn giản hóa, dựa vào `event_uuid` dedup | Mở |
+| **ISS-05** | **CAO** | Sai lệch công thức phí & `reference_code` ở Offline Sync | **Ảnh hưởng tiền thu; cùng một xe có thể bị tính phí khác nhau tùy online/offline.** `OfflineGateSyncService.php:243-259` bỏ qua 4 `block_type` (lấy rate đầu + 10k/h) và dùng `SYNC_OUT_{id}_{rand4}` (`:276`) | Đối chiếu code với `CameraEventProcessor:646-663` | Hàm sync viết đơn giản hóa, dựa vào `event_uuid` dedup | **ĐÃ SỬA** (`2026-12-11`): `OfflineGateSyncService:258-262` delegate sang `ParkingFeeCalculator::calculate()` (đủ 4 `block_type`) |
 | **ISS-08** | **CAO** | Thiếu dữ liệu & độ phủ ban đêm/trời mưa (P0.1) | `raw_videos/{night,rain}` rỗng (`0` file); `night_eval_v2` còn 2 Imou FP; `night_eval_after` 0 emit/93 frames | Kiểm tra thư mục & 3 file `night_eval*.json` | Chưa thu thập đủ video thực địa khung 18h–22h & mưa | Mở (Blocker) |
-| **ISS-03** | **CAO** | Lệch đường dẫn dọn snapshot & thiếu xoay log (P1.2) | `CleanupSnapshotsCommand.php:20-24` quét `public/uploads/snapshots` & `../ai_service/snapshots`, bỏ sót `kiosk_rental/public/snapshots` nơi `alpr_pipeline.py:50-55` lưu ảnh; thiếu xoay `laravel.log` | Kiểm tra code command & `routes/console.php:22` | Command viết trước khi `alpr_pipeline.py` đổi sang `public/snapshots` | Mở |
-| **ISS-04** | **Trung bình** | `plate_crop_path` chưa lên UI (P1.4) | Cột đã lưu DB (`2026_12_07_000001:16`), nhưng `GateMonitorService::getLaneData():271-310` chưa trả ra và `monitor.blade.php` chưa hiển thị | Grep `plate_crop` toàn `views/` (0 kết quả) | Mới xong tầng ingest + DB | Mở |
-| **ISS-06** | **Trung bình** | Cấu hình Reverb thừa xung đột kiến trúc SSE | `docker-compose.yml:44`, `nginx/default.conf:10`, `supervisor:21`, `install_edge_services_nssm.ps1:24` gọi `reverb:start`, nhưng `composer.json` không cài `laravel/reverb` | Kiểm tra `composer.json` & `GateMonitorController.php:58-121` | Chuyển sang SSE nhưng chưa dọn config Reverb | Mở |
+| **ISS-03** | **CAO** | Lệch đường dẫn dọn snapshot & thiếu xoay log (P1.2) | `CleanupSnapshotsCommand.php:20-24` quét `public/uploads/snapshots` & `../ai_service/snapshots`, bỏ sót `kiosk_rental/public/snapshots` nơi `alpr_pipeline.py:50-55` lưu ảnh; thiếu xoay `laravel.log` | Kiểm tra code command & `routes/console.php:22` | Command viết trước khi `alpr_pipeline.py` đổi sang `public/snapshots` | **ĐÃ SỬA** (`2026-12-11`): `CleanupSnapshotsCommand:20-25` quét đủ 4 thư mục gồm `public_path('snapshots')` |
+| **ISS-04** | **Trung bình** | `plate_crop_path` chưa lên UI (P1.4) | Cột đã lưu DB (`2026_12_07_000001:16`), nhưng `GateMonitorService::getLaneData():271-310` chưa trả ra và `monitor.blade.php` chưa hiển thị | Grep `plate_crop` toàn `views/` (0 kết quả) | Mới xong tầng ingest + DB | **ĐÃ SỬA** (`2026-12-11`): `GateMonitorService:271,294` trả `plate_crop_path`; `monitor.blade.php:213-215,390-392` render kèm `x-on:error` fallback |
+| **ISS-06** | **Trung bình** | Cấu hình Reverb thừa xung đột kiến trúc SSE | `docker-compose.yml:44`, `nginx/default.conf:10`, `supervisor:21`, `install_edge_services_nssm.ps1:24` gọi `reverb:start`, nhưng `composer.json` không cài `laravel/reverb` | Kiểm tra `composer.json` & `GateMonitorController.php:58-121` | Chuyển sang SSE nhưng chưa dọn config Reverb | **ĐÃ SỬA** (`2026-12-11`): không còn `reverb` trong `docker-compose.yml`/`nginx`/`supervisor`; `install_edge_services_nssm.ps1:74` chỉ giữ tên legacy để **gỡ** service cũ |
 | **ISS-09** | **Trung bình** | Ca biên biển trắng 1 dòng cũ trầy sơn | Xe `75C-102.89` dễ nhầm 1–2 nét (`75C90289`/`25C10289`) *(nguồn: `TODO:80`)* | Ghi nhận trong `TODO_CAI_THIEN_...:80` | Trầy sơn vật lý + thiếu mẫu biển trắng 1 dòng khi train | Mở |
-| **ISS-01** | **Thấp** | Style PHP không đạt Pint | `./vendor/bin/pint --test` FAIL trên **249** file (353/353 PHPUnit vẫn PASS) | Chạy Pint `2026-12-09` | Code phát triển nhanh chưa chạy `./vendor/bin/pint` | Mở |
+| **ISS-01** | **Thấp** | Style PHP không đạt Pint | `./vendor/bin/pint --test` FAIL trên **249** file (353/353 PHPUnit vẫn PASS) | Chạy Pint `2026-12-09` | Code phát triển nhanh chưa chạy `./vendor/bin/pint` | Mở (chưa xử lý — sửa sẽ tạo diff 249 file, cần commit riêng) |
 | **ISS-02** | **Thấp** | `flutter analyze` crash LSP | Thoát code `255` (`FormatException` JSON-RPC) | Đổi sang `dart analyze` → PASS 0 lỗi | Đường dẫn Windows có dấu tiếng Việt (`Máy tính`) | Mở (Workaround) |
-| **ISS-07** | **Thấp** | Cảnh báo `sqlite3.Connection` chưa đóng trong AI test | `test_alpr.py` phát 6 `ResourceWarning` (64/64 tests vẫn PASS) | Chạy `unittest` `2026-12-09` | Connection SQLite trong offline queue thiếu `.close()` | Mở |
-| **ISS-10** | **Thấp** | Role `manager` thừa trên route Web | `routes/web.php:73` khai báo `role:admin,manager,staff` nhưng `users.role` enum không có `manager` (`2026_11_12_000001:16`) | Đối chiếu `web.php` và migration | Tàn dư từ bộ role cũ trong README | Mở |
+| **ISS-07** | **Thấp** | Cảnh báo `sqlite3.Connection` chưa đóng trong AI test | `test_alpr.py` phát 12 `ResourceWarning` (65/65 tests vẫn PASS) | Chạy `unittest -W always::ResourceWarning` `2026-12-11` | Connection SQLite trong offline queue thiếu `.close()` | Mở |
+| **ISS-10** | **Thấp** | Role `manager` thừa trên route Web | `routes/web.php:73` khai báo `role:admin,manager,staff` nhưng `users.role` enum không có `manager` (`2026_11_12_000001:16`) | Đối chiếu `web.php` và migration | Tàn dư từ bộ role cũ trong README | Mở — **đã xác minh CSDL thật**: `users.role` = `enum('admin','staff','customer','fleet')`, **không có** `manager` ⇒ 3 route `role:admin,manager,staff` (`web.php:70,116,246`) sẽ chặn nhầm nếu cấp role `manager` |
 | **ISS-11** | **Trung bình** | `GET /api/v1/payment/wallet-status` vẫn trả `balance`, `available_balance`, `used_credit` ở chế độ Public | Đã bỏ `LIKE`, ẩn `operator_name`/`credit_limit`/chi tiết giao dịch, siết khớp chính xác & `throttle:40,1` (`11/12/2026`) | Sửa `PublicPaymentLookupController:479-545` & `api.php:88` | **Rủi ro chấp nhận có điều kiện** để giữ polling QR không đăng nhập (`2.5s` Mobile / `3s` Web); **hướng xử lý tiếp:** chỉ trả trạng thái đủ/không đủ hoặc delta biến động | Chấp nhận có điều kiện |
 
 ## 5. Blocker Bên ngoài
@@ -62,12 +66,12 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 | :--- | :---: | :--- | :--- |
 | **P0.1** (Đêm, lóa đèn, mưa) | `[ ]` | **Đang làm:** Có `reduce_headlight_glare()` + 2 clip đêm, nhưng `raw_videos/{night,rain}` rỗng | `ocr_engine.py:209`; `datasets/hue_gate_night_eval/` |
 | **P0.2** (Polygon ROI & Padding) | `[x]` | **Xong:** `roi_config.json`, `roi_zone.py`, `padded_crop +6%` | `ai_service/roi_config.json`; `detector.py:521-531` |
-| **P0.3** (Relay + RFID thật) | `[ ]` | **Xong code — chờ lắp đặt thực địa:** Có server Relay CH340 & Bridge PK-101U | `http_relay_server.py`, `rfid_hardware_bridge.py`, `known-pitfalls.md:30` |
+| **P0.3** (Relay + RFID thật) | `[ ]` | **Xong code — chờ lắp đặt thực địa:** Có server Relay CH340 & Bridge Hopeland S130L **bản TCP/IP (RJ45, cổng 9090)** (khung 0xAA + RSSI). ⚠️ **Rủi ro nhà cung cấp:** không cung cấp tài liệu giao thức thô, không đổi trả → bắt buộc nghiệm thu tại chỗ bằng `scripts/rfid_acceptance_check.py` (6 bước, xuất biên bản JSON/Markdown); dải hợp quy **918,4–923 MHz**, công suất vận hành **≤ 20 dBm conducted** (ERP ≤ 500 mW), cấu hình RF qua `apply_rf_profile()` (mặc định tắt). **Đã vá 5 lỗi chuỗi ingest → barie** (`PITFALL-EDGE-03`): `reader_code` lệch seeder, bridge không nạp `.env`, `GATE_BARRIER_DRIVER=cache`, barie làn VÀO chưa bao giờ được kích, gộp khoá cache auto/manual che `open_auto`/`alert_mismatch`. Cổng go-live: `scripts/edge_preflight_check.py` (12 mắt xích) | `http_relay_server.py`, `rfid_hardware_bridge.py`, `rfid_acceptance_check.py`, `edge_env.py`, `edge_preflight_check.py`, `GateBarrierService.php`, `known-pitfalls.md` (`PITFALL-EDGE-02`, `PITFALL-EDGE-03`) |
 | **P0.4** (Nginx + Auth API) | `[ ]` | **Xong code & config — chờ deploy:** Có `VerifyGateDevice` HMAC, `Dockerfile`, `nginx` | `VerifyGateDevice.php`, `kiosk_rental@6faacc0`, `aeb4932` |
 | **P1.1** (Watchdog / NSSM) | `[ ]` | **Xong script — chờ cài máy cổng:** Script cài 9 NSSM services tự restart 5s | `scripts/install_edge_services_nssm.ps1:21-66` |
-| **P1.2** (Dọn snapshot & log) | `[ ]` | **Làm một phần:** Có `kiosk:cleanup-snapshots`, nhưng lệch `public/snapshots` & thiếu xoay log | `CleanupSnapshotsCommand.php:20-46`, `console.php:22` |
+| **P1.2** (Dọn snapshot & log) | `[ ]` | **Xong code:** `kiosk:cleanup-snapshots` quét đủ 4 thư mục (gồm `public/snapshots`), có `--dry-run` & chống symlink | `CleanupSnapshotsCommand.php:20-46`, `console.php:22` |
 | **P1.3** (Skip OCR & SQLite) | `[ ]` phần | **Xong code — chờ test thực địa:** Skip OCR sau `emitted_plate` + SQLite `edge_offline_alpr_*.db` | `alpr_pipeline.py:133,512-520,968-1022` |
-| **P1.4** (`plate_crop` & trực ban) | `[ ]` | **Làm một phần:** Đã lưu `plate_crop_path` & modal sửa biển, nhưng UI chưa hiển thị ảnh cắt | `2026_12_07_000001:16`; `GateMonitorController.php:134,289` |
+| **P1.4** (`plate_crop` & trực ban) | `[ ]` | **Xong code:** `plate_crop_path` đã lưu DB, trả qua `GateMonitorService` và render ở `monitor.blade.php` (kèm fallback `x-on:error`) | `2026_12_07_000001:16`; `GateMonitorService.php:271,294`; `monitor.blade.php:213-215,390-392` |
 | **P2.1** (`CAM_IN_01`/`CAM_OUT_01`) | `[x]` | **Xong cấu hình ROI/tracker:** Đã cấu hình 2 đa giác 7 đỉnh riêng cho 2 camera | `ai_service/roi_config.json:2-57` |
 
 ## 7. Mâu thuẫn Kỹ thuật giữa Tài liệu và Thực tế
@@ -99,14 +103,14 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 1. **Vá 3 lỗi code ảnh hưởng vận hành/tiền thu:** Đồng bộ công thức phí `OfflineGateSyncService` theo `block_type` như `CameraEventProcessor` (`ISS-05`), sửa `CleanupSnapshotsCommand` quét thêm `kiosk_rental/public/snapshots` (`ISS-03`), trả `plate_crop_path` lên UI Gate Monitor (`ISS-04`).
 2. **Đo lại benchmark có lưu raw log & thu video đêm/mưa (`P0.1`):** Chạy benchmark 3 video ngày + highlight `CAM_IN_01`/`CAM_OUT_01` xuất JSON vào `runs/` hoặc `logs/`; thu video `18h–22h` và trời mưa vào `raw_videos/{night,rain}/`.
 3. **Dọn cấu hình Reverb thừa & chuẩn hóa Pint:** Xóa/tắt `reverb` khỏi `docker-compose.yml`, `nginx`, `supervisor`, `install_edge_services_nssm.ps1`, và chạy `./vendor/bin/pint` nếu bật CI style.
-4. **Đấu nối phần cứng & đo kiểm 200 lượt xe (`P0.3` + P0.4 + P1.1):** Lắp đầu đọc `PK-101U` + Relay `COM13`/`COM14` tại Cổng 1, cài NSSM, deploy Nginx/PHP-FPM, đo 200 lượt xe thực tế.
+4. **Đấu nối phần cứng & đo kiểm 200 lượt xe (`P0.3` + P0.4 + P1.1):** Lắp đầu đọc `S130L` + Relay `COM13`/`COM14` tại Cổng 1, cài NSSM, deploy Nginx/PHP-FPM, đo 200 lượt xe thực tế.
 5. **Thay số giữ chỗ bằng số đo thật:** Sau khi hoàn thành đo kiểm 200 lượt xe thực tế tại cổng, cập nhật toàn bộ bảng số liệu Chương 3 luận văn (xem Mục 8).
 
 ## 10. Câu hỏi Cần Chủ Dự án Trả lời (`⚠️ CHƯA XÁC MINH`)
 1. **Mốc Go-Live nghiệm thu vận hành 24/7 chính thức tại Bến xe Huế là ngày nào** (trước hay đúng `31/12/2026`)? *(Để sắp xếp thứ tự xử lý `P0` và `P1`.)*
 2. **Cấu hình PC Edge chính thức đặt tại bốt cổng số 1 là gì** (Ryzen 5 không GPU rời, hay máy có RTX 3050 như Bảng 3.1)? *(Để chọn provider ONNX DirectML/CUDA/CPU và tối ưu FPS.)*
 3. **Sơ đồ IP tĩnh/VLAN tại Bến xe Huế và trạng thái deploy thật của `https://benxehue.cloud` hiện ra sao** (đang chạy commit nào, dùng Nginx/PHP-FPM chưa)? *(Để cấu hình `P0.4` và đồng bộ `.env`/Mobile App.)*
-4. **Tiến độ mua sắm và lắp đặt đầu đọc RFID UHF (`PK-101U` hay `ZKTeco UHF1-5E`) + đấu nối Relay CH340 vào cần barie cổng 1 đang ở đâu?** *(Để biết khi nào gỡ blocker `P0.3`.)*
+4. **Tiến độ mua sắm và lắp đặt đầu đọc RFID UHF `Hopeland S130L` + đấu nối Relay CH340 vào cần barie cổng 1 đang ở đâu?** *(Để biết khi nào gỡ blocker `P0.3`.)* — ✅ **Đã xác nhận biến thể: S130L bản TCP/IP (RJ45), phiên bản duy nhất**, bridge mặc định `RFID_TRANSPORT=tcp` → `RFID_TCP_HOST:9090`. ✅ **Báo giá đã chốt:** băng tần **918,4–923 MHz theo TCVN** (không có bản CN/US), IP65, adapter DC 12V + giá đỡ gắn cột **đã bao gồm**, 20 tem **EPC C1 Gen2 / ISO18000-6C**, demo SDK gửi ngay. ⚠️ **Rủi ro còn lại:** nhà cung cấp **không cung cấp tài liệu giao thức thô và không hỗ trợ lập trình** (chỉ SDK/demo) và **không đổi trả** — xem `PITFALL-EDGE-02`. Còn chờ: IP tĩnh của đầu đọc, chế độ Active/Answer, mã RF region cho dải 918,4–923 MHz, thời hạn bảo hành cụ thể, và ngày lắp đặt thực địa.
 5. **File log/báo cáo gốc của các số liệu baseline ban ngày (`96.4%`, `86.0%`, `97.6%`, `CAM_OUT_01 9/9`, chạy bền 3.5h `03/12/2026`) có còn lưu ngoài repo không?** *(Để đính kèm bằng chứng hoặc chạy đo lại.)*
 6. **Lý do kiến trúc phía sau việc chọn `FastPlateOCR` thay `PaddleOCR`/`LPRNet`, dùng `SSE` thay `Laravel Reverb`, và chọn `Riverpod` thay `BLoC` là gì?** *(Để ghi vào ADR chính thức.)*
 7. **Nghiệp vụ thực tế tại bến có áp dụng miễn phí <15 phút hay <30 phút khi xe quay đầu không, và tài khoản VietQR chính thức là VietinBank `115000020521` hay Vietcombank `9911167799`** *(thông tin nhạy cảm, cân nhắc khi chia sẻ file)*? *(Để thống nhất code tính phí và `config/bank.php`.)*
