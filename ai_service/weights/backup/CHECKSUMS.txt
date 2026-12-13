@@ -1,0 +1,8 @@
+﻿# SHA-256 Checksums - Promotion v2 -> v3_nightboost (seed_42) - 2026-12-13 13:32:28
+
+21f6f974b441c4b36b630a660e6ef183f299df88810a1863a5fff2dc2978aa67  ai_service/weights/backup/best_hue_gate_v2_backup.pt
+7aa853fb05303ae30bc5139a959438f652a178fef1538ca725ec31923731aa2c  ai_service/weights/backup/best_hue_gate_v2_backup.onnx
+b9d6485c27184cb580257156ad3b26a1e78b5c562e8bfad584b88fd19900ae5b  ai_service/weights/backup/hue_gate_training_metrics_v2_backup.json
+ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7  ai_service/weights/best_hue_gate.pt
+9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5  ai_service/weights/best_hue_gate.onnx
+371f38ee1739dad3d9b18d2a92983f750bffde82991eedde515e186d7dbc8c67  ai_service/weights/hue_gate_training_metrics.json
