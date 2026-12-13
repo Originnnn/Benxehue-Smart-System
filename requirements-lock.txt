@@ -1,0 +1,38 @@
+# requirements-lock.txt — RUNTIME Edge ALPR (khuyến nghị Python 3.12.16; dev hiện 3.14.2)
+# Đã kiểm: Python 3.12.16 venv sạch — 127/127 unittest + benchmark clip PASS; Python 3.14.2 tương đương chức năng
+# nhưng pip cài chậm (phải build source một số gói).
+# Cài: python -m pip install -r requirements-lock.txt
+#
+# QUAN TRỌNG — onnxruntime:
+#   - GPU DirectML dùng gói onnxruntime-directml (cung cấp module onnxruntime + DmlExecutionProvider).
+#   - KHÔNG cài thêm onnxruntime thường cùng lúc (xung đột/ghi đè provider, có thể mất DML).
+#   - Nếu máy chỉ CPU: thay onnxruntime-directml bằng onnxruntime cùng version.
+#   - fast-plate-ocr yêu cầu opencv-python-headless; service Edge chạy headless (không GUI).
+
+annotated-types==0.7.0
+certifi==2026.2.25
+charset-normalizer==3.4.6
+colorama==0.4.6
+fast-plate-ocr==1.1.0
+flatbuffers==25.12.19
+idna==3.11
+markdown-it-py==4.0.0
+mdurl==0.1.2
+mpmath==1.3.0
+numpy==2.5.5
+onnxruntime-directml==1.24.4
+opencv-python-headless==5.1.0.95
+packaging==26.4
+protobuf==7.36.2
+pydantic==2.13.4
+pydantic-core==2.46.4
+pygments==2.19.2
+pyserial==3.5
+pyyaml==6.0.3
+requests==2.33.0
+rich==14.3.1
+sympy==1.14.0
+tqdm==4.67.3
+typing-extensions==4.16.0
+typing-inspection==0.4.2
+urllib3==2.6.3
