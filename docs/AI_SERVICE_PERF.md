@@ -19,14 +19,22 @@ trước `CPUExecutionProvider`; `onnxruntime-directml==1.24.4` là gói cung c�
 | Giai đoạn (ms / frame xử lý) | Dev 3.14 | venv 3.14 |
 | --- | ---: | ---: |
 | Đọc/giải mã video (gồm cả frame bị skip) | 29.8 | 33.7 |
-| `detector.detect()` (vehicle + plate YOLO) | 66.8 | 68.8 |
-| `tracker.update()` | 0.3 | 0.3 |
-| `ocr_engine.recognize()` (40 lần gọi) | 22.7 | 20.3 |
-| Phần còn lại trong `process_frame()` | 90.2 | 89.7 |
-| Tổng / frame xử lý | ~120 | ~123 |
+| **Tổng `process_frame()`** | **90.2** | **89.7** |
+| ├─ `detector.detect()` (vehicle + plate YOLO) | 66.8 | 68.8 |
+| ├─ `tracker.update()` | 0.3 | 0.3 |
+| ├─ `ocr_engine.recognize()` (40 lần gọi) | 22.7 | 20.3 |
+| └─ Phần overhead còn lại trong `process_frame()` (tổng − 3 mục con) | 0.4 | 0.3 |
+| Tổng / frame xử lý (decode + `process_frame()`) | ~120 | ~123 |
 | FPS đo được | 8.33 | 8.10 |
 
-- Tỷ lệ gần đúng trong `process_frame()`: detector ~56%, OCR ~19%, tracker <1%; decode video ~25% tổng thời gian.
+- Cách đọc bảng: `process_frame()` **tổng** là 90.2 (Dev) / 89.7 ms (venv); phần overhead còn lại
+  (logic pipeline, overlay, color classifier, voting…) chỉ ~0.4 / 0.3 ms — tức **~99,6% thời gian
+  `process_frame()` là 3 phép suy luận/tracking** (detector 74%, OCR 25%, tracker <1%).
+- Tỷ lệ trên **tổng thời gian mỗi frame xử lý**: detector ~56%, OCR ~19%, tracker <1%,
+  decode video ~25%, overhead pipeline ~0,3%.
+- FPS end-to-end 8.33 / 8.10 đo trong phiên profiling bằng chính `profile_pipeline_actual.py`;
+  các lần chạy `--benchmark-json` độc lập (khác điều kiện tải) nằm ở `runs/eval_audit/bench_*.json`
+  (5,0–6,7 FPS khi có tải nền; 17,6 FPS khi máy rảnh).
 - Không có giai đoạn nào lệch >10% giữa 2 môi trường → **không có lỗi môi trường venv**.
 
 ## 3. Vì sao trước đó dev 14–18 FPS còn venv ~5,1 FPS?
@@ -81,3 +89,6 @@ cần 10–15 FPS hoặc tăng interval/stride có kiểm soát.
 Hiện pipeline đã in `Device=... [provider]`; chưa có cảnh báo fail-loud nếu người dùng yêu cầu GPU nhưng
 provider thực tế là CPU. Đề xuất diff (không áp dụng trong vòng này) nằm tại
 `runs/eval_audit/human_review_packet/proposed_provider_warning.diff`.
+Diff đã được kiểm tra `git apply --check` → **exit 0** (2026-12-13), **chưa áp dụng** vào code:
+cảnh báo khi `device=auto/gpu` nhưng detector hoặc OCR thực tế chạy `CPUExecutionProvider`
+(fail-loud để không âm thầm mất FPS trên edge).

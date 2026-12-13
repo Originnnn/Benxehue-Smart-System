@@ -62,33 +62,21 @@ snapshot toàn xe + crop biển + contact sheet trong cùng thư mục.
 5. candidate = _best_candidate_for_track() có thể None → phát UNVERIFIED để trực ban đọc biển.
 
 **Đề xuất ngưỡng (CHƯA ÁP DỤNG)** — vì ca này là xe thật, **không nên siết để chặn** (sẽ mất event thật).
-Nếu vẫn muốn giảm tải trực ban, chỉ nên **phân loại lý do** thay vì chặn:
+Nếu vẫn muốn giảm tải trực ban, chỉ nên **phân loại lý do** thay vì chặn. Patch đề xuất hoàn chỉnh
+(đã kiểm tra `git apply --check` = exit 0, **chưa áp dụng** vào code):
+`runs/eval_audit/human_review_packet/proposed_unverified_reason.diff` gồm 2 phần:
 
-~~~diff
---- a/ai_service/tracker.py
-+++ b/ai_service/tracker.py
-@@ TrackedVehicle.__init__
-         self.stationary_wait_hits: int = 0
-+        self.plate_detect_hits: int = 0
-@@ record_raw_ocr_candidate
-         self.plate_votes.append((plate_number, conf, plate_color))
-+        self.plate_detect_hits += 1
---- a/ai_service/alpr_pipeline.py
-+++ b/ai_service/alpr_pipeline.py
-@@ _emit_unverified_for_finished_track
-         if not (track.has_plate or len(track.plate_votes) >= 1 or track.trigger_zone_hits >= self.unverified_trigger_hits):
-             return None
-+        # Phân loại để trực ban ưu tiên: có biển nhưng OCR fail vs không thấy biển.
-+        unverified_reason = "plate_unreadable" if track.plate_detect_hits >= 1 else "vehicle_no_plate"
-@@ _emit_vehicle_event
-             "tailgating_target_id": ...,
-+            "unverified_reason": unverified_reason,
-         }
-~~~
+1. `ai_service/tracker.py`: thêm `plate_detect_hits` + `last_plate_detect_frame_seq` cho mỗi track.
+2. `ai_service/alpr_pipeline.py`:
+   - trong `_process_frame_impl`, mỗi frame detector thấy bbox biển gắn với track thì tăng
+     `plate_detect_hits` (đếm cả frame OCR chưa đọc được — đúng bằng chứng "detector thấy biển");
+   - trong `_emit_vehicle_event`, khi `plate_number == "UNVERIFIED"` thì gán
+     `payload["unverified_reason"] = "plate_unreadable" | "vehicle_no_plate"`.
 
-Ghi chú: ca t=80.4s có plate_detect_hits ≈ 14 nên nếu áp dụng guard "tối thiểu 1 lần thấy biển"
-thì event **vẫn được phát** — đúng ý đồ không bỏ sót xe thật. Ngưỡng như votes>=1 hoặc candidate!=None
-sẽ **chặn nhầm** ca này; **không đề xuất**.
+Ghi chú: ca t=80.4s có `plate_frames = 14` (bảng mục 2) nên `plate_detect_hits` ≈ 14 → nếu áp dụng
+guard "tối thiểu 1 lần thấy biển" thì event **vẫn được phát**, đúng ý đồ không bỏ sót xe thật.
+Ngưỡng như `votes >= 1` hoặc `candidate != None` sẽ **chặn nhầm** ca này; **không đề xuất**.
+Guard đó cũng không nằm trong patch: patch chỉ gắn nhãn lý do, không đổi điều kiện phát event.
 
 ## 4. Sửa báo cáo cũ
 
@@ -104,3 +92,12 @@ sẽ **chặn nhầm** ca này; **không đề xuất**.
 2. Biển ứng viên: **75C10289** (CAM_IN 35.6s) và **79H16385** (night_v2 34.0s) — chưa xác nhận;
    ca 79H cần đối chiếu ký tự cuối (không được ghi là biển thật).
 3. Xác nhận 2 ca không đọc được biển (#2, #3) có đúng là xe qua cổng và lý do (biển bẩn/lóa/khuất).
+
+## 6. Trạng thái hồ sơ review packet (kiểm tra lại 2026-12-13)
+
+- `unverified_review.csv`: 4 dòng; mọi đường dẫn ảnh là **tương đối từ gốc repo** (không còn
+  `C:\Users\...`); tất cả file ảnh được tham chiếu đều tồn tại; các cột nhãn do người
+  (`bien_do_nguoi_xac_nhan`, `manual_result`, `failure_reason`, `reviewer`, `reviewed_at`) để trống.
+- Ảnh review `unverified_*.jpg` đều **≤ 1600 px** chiều rộng (mở nhanh); contact sheet weather 1280 px.
+- 2 patch đề xuất `proposed_unverified_reason.diff` và `proposed_provider_warning.diff`:
+  `git apply --check` → **exit 0**; **chưa áp dụng** vào code.
