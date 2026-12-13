@@ -119,6 +119,9 @@ UNVERIFIED (khong tang):
 - Khong co event moi nao khong tuong ung xe o baseline -> **khong tang false trigger**.
 - UNVERIFIED giu nguyen 4 event, dung 4 track/4 ung vien nhu audit (chi dich thoi diem som hon).
 - Thoi gian mo som trung binh: **-0.67 s/xe**.
+- Unit test `ai_service/test_alpr.py::test_roi_zone_loading_and_polygon_membership` da cap nhat
+  ky vong bien moi: diem neo (0.25, 0.50) cua CAM_OUT_01 gio thuoc `trigger_zone` (truoc la Pre-Read),
+  con (0.25, 0.40) van la Pre-Read -> khoa hanh vi mo rong trong test suite.
 
 ## 5. Anh overlay TRUOC/SAU
 

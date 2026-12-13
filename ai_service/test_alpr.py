@@ -852,9 +852,13 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertFalse(in_zone.is_vehicle_in_trigger_zone([250, 140, 470, 320], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 160, 380, 360], 1000, 1000))
         self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 160, 380, 360], 1000, 1000))
-        # Tilted 2-point perspective divider on CAM_OUT_01 at y=0.50: left side (0.25, 0.50) is still pre-read; right side (0.60, 0.50) is inside trigger
+        # CAM_OUT_01 sau khi mo rong trigger_zone (2026-12-13): vung Pre-Read phia tren thu hep
+        # con ~30% chieu cao detection_roi. Diem neo (0.25, 0.40) van la Pre-Read, con
+        # (0.25, 0.50) da vao trigger_zone (mo barie som hon); (0.60, 0.50) van trong trigger.
+        self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 300, 320, 400], 1000, 1000))
+        self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 400], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 300, 320, 500], 1000, 1000))
-        self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 500], 1000, 1000))
+        self.assertTrue(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 500], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_trigger_zone([500, 300, 700, 500], 1000, 1000))
 
         # Closer lane vehicles inside trigger_zone (y >= 0.46), including wide 5-vertex right side near barrier and bottom edge (y2=985)
@@ -3635,5 +3639,4 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
 
