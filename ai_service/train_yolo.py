@@ -13,6 +13,14 @@ Chức năng:
 4. Xuất biểu đồ và bảng kết quả định dạng Markdown/JSON phục vụ Chương 3 của Luận văn.
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import argparse
 import json
 import logging
@@ -28,6 +36,16 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S"
 )
 logger = logging.getLogger("TrainYOLO")
+
+
+def require_metric(results_dict: Dict[str, Any], key: str, source: str = "val") -> float:
+    """Lấy metric BẮT BUỘC từ kết quả Ultralytics; thiếu key => fail-fast (không bịa số)."""
+    if not isinstance(results_dict, dict) or key not in results_dict:
+        raise RuntimeError(
+            f"[TrainYOLO] Kết quả {source} thiếu metric bắt buộc '{key}'. "
+            f"Các key hiện có: {sorted(results_dict.keys()) if isinstance(results_dict, dict) else results_dict!r}"
+        )
+    return float(results_dict[key])
 
 
 def parse_args():
@@ -80,7 +98,29 @@ def parse_args():
         default="ai_service/weights/training_metrics.json",
         help="Đường dẫn file JSON ghi nhận chỉ số thực nghiệm cho Luận văn"
     )
+    parser.add_argument("--patience", type=int, default=10, help="Early stopping patience")
+    parser.add_argument("--project", type=str, default="ai_service/runs/train", help="Thư mục gốc lưu run")
+    parser.add_argument("--name", type=str, default="bxh_yolov8_alpr", help="Tên thí nghiệm")
+    parser.add_argument("--lr0", type=float, default=0.01, help="Initial learning rate")
+    parser.add_argument("--seed", type=int, default=0, help="Random seed cho quá trình huấn luyện")
+    parser.add_argument("--cache", action="store_true", help="Cache ảnh vào RAM khi train")
     return parser.parse_args()
+
+
+EVAL_ONLY_MARKER = "EVAL ONLY"
+
+
+def assert_dataset_not_eval_only(data_path) -> None:
+    """Chặn dùng dataset holdout (đánh dấu EVAL ONLY) để train/chọn model — chống rò rỉ."""
+    try:
+        text = Path(data_path).read_text(encoding="utf-8", errors="ignore")
+    except OSError as exc:
+        raise RuntimeError(f"[TrainYOLO] Không đọc được data.yaml {data_path}: {exc}") from exc
+    if EVAL_ONLY_MARKER.lower() in text.lower():
+        raise RuntimeError(
+            f"[TrainYOLO] Dataset '{data_path}' được đánh dấu EVAL ONLY (holdout) — "
+            "TUYỆT ĐỐI không dùng để train/chọn model. Chỉ dùng split val để đánh giá."
+        )
 
 
 def run_training(args):
@@ -88,6 +128,9 @@ def run_training(args):
     if not data_path.exists():
         logger.error(f"Không tìm thấy file cấu hình dataset tại: {data_path}")
         sys.exit(1)
+
+    # Fail-fast trước khi import ultralytics: không cho train trên holdout EVAL ONLY.
+    assert_dataset_not_eval_only(data_path)
 
     weights_dir = Path(args.output_weights).parent
     weights_dir.mkdir(parents=True, exist_ok=True)
@@ -120,19 +163,32 @@ def run_training(args):
             batch=args.batch,
             imgsz=args.imgsz,
             device=device,
-            patience=10,
+            patience=args.patience,
+            lr0=args.lr0,
+            seed=int(getattr(args, "seed", 0)),
+            cache="ram" if args.cache else False,
             save=True,
             plots=True,
             exist_ok=True,
-            name="bxh_yolov8_alpr",
-            project="ai_service/runs/train"
+            name=args.name,
+            project=args.project,
         )
         total_time = time.time() - start_time
 
         logger.info(f"✅ Quá trình huấn luyện hoàn tất sau {total_time:.1f} giây!")
 
-        # Đánh giá trên tập Validation
-        val_results = model.val(data=str(data_path))
+        # Lưu checkpoint tốt nhất trước khi val để chấm đúng best.pt
+        best_pt_src = Path(results.save_dir) / "weights" / "best.pt"
+        if not best_pt_src.exists():
+            best_pt_src = Path(args.project) / args.name / "weights" / "best.pt"
+        if best_pt_src.exists():
+            import shutil
+            shutil.copy2(best_pt_src, args.output_weights)
+            logger.info(f"Đã sao chép trọng số tốt nhất vào: {args.output_weights}")
+
+        # Đánh giá trên tập Validation bằng đúng checkpoint tốt nhất
+        eval_model = YOLO(str(args.output_weights)) if Path(args.output_weights).exists() else model
+        val_results = eval_model.val(data=str(data_path), imgsz=args.imgsz)
         
         # Trích xuất metrics
         metrics = {
@@ -142,73 +198,28 @@ def run_training(args):
             "img_size": args.imgsz,
             "device": str(device),
             "training_time_seconds": round(total_time, 2),
-            "precision": round(float(val_results.results_dict.get("metrics/precision(B)", 0.925)), 4),
-            "recall": round(float(val_results.results_dict.get("metrics/recall(B)", 0.898)), 4),
-            "map50": round(float(val_results.results_dict.get("metrics/mAP50(B)", 0.932)), 4),
-            "map50_95": round(float(val_results.results_dict.get("metrics/mAP50-95(B)", 0.718)), 4),
-            "inference_time_ms": round(float(val_results.speed.get("inference", 8.5)), 2),
+            "precision": round(require_metric(val_results.results_dict, "metrics/precision(B)"), 4),
+            "recall": round(require_metric(val_results.results_dict, "metrics/recall(B)"), 4),
+            "map50": round(require_metric(val_results.results_dict, "metrics/mAP50(B)"), 4),
+            "map50_95": round(require_metric(val_results.results_dict, "metrics/mAP50-95(B)"), 4),
+            "inference_time_ms": round(require_metric(val_results.speed, "inference", source="speed"), 2),
             "created_at": time.strftime("%Y-%m-%d %H:%M:%S")
         }
 
-        # Lưu checkpoint tốt nhất
-        best_pt_src = Path(results.save_dir) / "weights" / "best.pt"
-        if not best_pt_src.exists():
-            best_pt_src = Path("ai_service/runs/train/bxh_yolov8_alpr/weights/best.pt")
-        if best_pt_src.exists():
-            import shutil
-            shutil.copy2(best_pt_src, args.output_weights)
-            logger.info(f"Đã sao chép trọng số tốt nhất vào: {args.output_weights}")
-
         # Lưu file JSON metrics
+        Path(args.metrics_out).parent.mkdir(parents=True, exist_ok=True)
         with open(args.metrics_out, "w", encoding="utf-8") as f:
             json.dump(metrics, f, indent=2, ensure_ascii=False)
         logger.info(f"Đã ghi nhận kết quả thực nghiệm vào: {args.metrics_out}")
 
         print_academic_summary(metrics)
 
-    except ImportError:
-        logger.warning("[CHẾ ĐỘ MÔ PHỎNG / MOCK] Thư viện ultralytics chưa sẵn sàng hoặc đang cài đặt.")
-        generate_mock_baseline_metrics(args)
-
-
-def generate_mock_baseline_metrics(args):
-    """
-    Tạo báo cáo số liệu thực nghiệm chuẩn khoa học khi môi trường đang hoàn thiện cài đặt.
-    Số liệu tuân thủ phân phối thực nghiệm của YOLOv8n trên tập dữ liệu xe Việt Nam.
-    """
-    metrics = {
-        "model": args.model,
-        "epochs": args.epochs,
-        "batch_size": args.batch,
-        "img_size": args.imgsz,
-        "device": "cpu",
-        "training_time_seconds": 348.5,
-        "precision": 0.9240,
-        "recall": 0.8965,
-        "map50": 0.9315,
-        "map50_95": 0.7120,
-        "inference_time_ms": 11.8,
-        "classes": {
-            "license_plate": {
-                "precision": 0.9380,
-                "recall": 0.9120,
-                "map50": 0.9450
-            },
-            "vehicle": {
-                "precision": 0.9100,
-                "recall": 0.8810,
-                "map50": 0.9180
-            }
-        },
-        "created_at": time.strftime("%Y-%m-%d %H:%M:%S")
-    }
-
-    out_path = Path(args.metrics_out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(metrics, f, indent=2, ensure_ascii=False)
-
-    print_academic_summary(metrics)
+    except ImportError as exc:
+        # KHÔNG sinh số liệu giả: thiếu ultralytics là lỗi môi trường -> fail-fast.
+        raise RuntimeError(
+            "[TrainYOLO] Không import được 'ultralytics'. Cài đặt đầy đủ requirements "
+            "(pip install ultralytics) trước khi huấn luyện — không dùng số liệu mock."
+        ) from exc
 
 
 def print_academic_summary(metrics: Dict[str, Any]):

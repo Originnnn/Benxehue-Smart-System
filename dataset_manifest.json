@@ -1,0 +1,158 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-13T15:57:45.936031",
+  "project": "Kiosk_Rental_System / ai_service ALPR",
+  "weight_production": "v3_nightboost/seed_42 (best_hue_gate.onnx sha 9a0b63db…; xem ai_service/weights/MANIFEST.json)",
+  "notes": "File nhị phân/dataset lớn không commit (datasets/, runs/ bị gitignore). Dataset ngoài repo đặt qua env AI_EXPERIMENTS_*.",
+  "datasets": {
+    "hue_bus_station_field/yolo_plate_crop": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop",
+      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop\\data.yaml",
+      "available_in_repo": true,
+      "eval_only": false,
+      "source": "Ảnh thực địa camera Imou cổng bến (ban ngày)",
+      "usage": "Train v3 nightboost (phần gateday) + day val",
+      "splits": {
+        "train": {
+          "images": 116,
+          "labels": 116,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 38,
+          "labels": 38,
+          "unlabeled_images": 0
+        }
+      },
+      "notes": "",
+      "file_list_sha256": "20cf03b0e8cf46b059240747ed4a00fe592381c65c29d3d9944f22f523827479",
+      "files_total": 308
+    },
+    "hue_bus_station_field/yolo_plate_crop_night": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop_night",
+      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night\\data.yaml",
+      "available_in_repo": true,
+      "eval_only": false,
+      "source": "Ảnh thực địa camera Imou cổng bến (ban đêm 07/12/2026)",
+      "usage": "Train v3 nightboost (phần gatenight) + night val",
+      "splits": {
+        "train": {
+          "images": 100,
+          "labels": 100,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 29,
+          "labels": 29,
+          "unlabeled_images": 0
+        }
+      },
+      "notes": "",
+      "file_list_sha256": "23b00f752249ab6d8343b0b25afef380f33b89cfc2a7a5bafa3053a349e62235",
+      "files_total": 258
+    },
+    "hue_bus_station_field/yolo_plate_crop_night_holdout": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop_night_holdout",
+      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout\\data.yaml",
+      "available_in_repo": true,
+      "eval_only": true,
+      "source": "Holdout đêm tách theo xe (clip 12/12/2026 + phần chưa dùng của 07/12/2026), zero-leakage",
+      "usage": "EVAL ONLY — đánh giá độc lập, KHÔNG huấn luyện",
+      "splits": {
+        "val": {
+          "images": 47,
+          "labels": 47,
+          "unlabeled_images": 0
+        }
+      },
+      "notes": "EVAL ONLY — 17 xe (12 nhóm biển UNREADABLE_BLUR, 5 nhóm đọc được để đối chiếu leakage); xem leakage_check.csv + holdout_plates.csv.",
+      "file_list_sha256": "70264991ca92078919b4321419b9c5da2352ca7749a3adcc71b775f0b46f79c5",
+      "files_total": 94
+    },
+    "vietnam_plates": {
+      "path": "datasets/vietnam_plates",
+      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\vietnam_plates\\data.yaml",
+      "available_in_repo": true,
+      "eval_only": false,
+      "source": "Dataset biển số Việt Nam tổng quát (2 class license_plate/vehicle)",
+      "usage": "Val/test ngoài miền + train best_base (không dùng cho production v3)",
+      "splits": {
+        "train": {
+          "images": 358,
+          "labels": 358,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 103,
+          "labels": 103,
+          "unlabeled_images": 0
+        },
+        "test": {
+          "images": 53,
+          "labels": 53,
+          "unlabeled_images": 0
+        }
+      },
+      "notes": "",
+      "file_list_sha256": "15662305973d0a86c9a5e14578f0edee33d25f710d55682cf4c1a21f1857ff41",
+      "files_total": 1028
+    },
+    "hue_gate_weather": {
+      "path": "datasets/hue_gate_weather",
+      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_gate_weather\\data.yaml",
+      "available_in_repo": true,
+      "eval_only": false,
+      "source": "Ảnh đêm/mưa thực địa + ảnh trích clip (một phần chưa gán nhãn)",
+      "usage": "Pool cần gán nhãn/loại; KHÔNG dùng chấm mAP khi chưa gán nhãn",
+      "splits": {
+        "train": {
+          "images": 207,
+          "labels": 48,
+          "unlabeled_images": 159
+        },
+        "val": {
+          "images": 51,
+          "labels": 9,
+          "unlabeled_images": 42
+        }
+      },
+      "notes": "Còn 159 train + 42 val ảnh chưa gán nhãn (needs_review_manifest.json) — xem docs/FIELD_ACCEPTANCE_PROTOCOL.md.",
+      "file_list_sha256": "a0d9c10a1f66bd1215240fac8808ba76a4248bbc9087002efba4adfb79c76441",
+      "files_total": 315
+    },
+    "hue_gate_night_eval": {
+      "path": "datasets/hue_gate_night_eval",
+      "data_yaml": null,
+      "available_in_repo": true,
+      "eval_only": true,
+      "source": "Clip đêm thực địa (highlight)",
+      "usage": "Benchmark end-to-end night_v2 + báo cáo cũ",
+      "splits": {},
+      "files": 7,
+      "notes": "Video clip + JSON báo cáo; không phải YOLO dataset."
+    }
+  },
+  "external_datasets": {
+    "yolo_merged_gate_grouped": {
+      "available_in_repo": false,
+      "env_var": "AI_EXPERIMENTS_CLEAN_DIR",
+      "relative_under_clean_dir": "yolo_merged_gate_grouped",
+      "usage": "Nguồn grouped split (zero leakage) cho v3_grouped",
+      "source": "Dataset gộp từ gateday + gatenight + busvcrop, chia theo nhóm biển"
+    },
+    "yolo_merged_gate_grouped_nightboost": {
+      "available_in_repo": false,
+      "env_var": "AI_EXPERIMENTS_NIGHTBOOST_YAML",
+      "relative_under_clean_dir": "yolo_merged_gate_grouped_nightboost",
+      "usage": "Train 3 seed v3 (42/123/2026), 12 epochs, imgsz=416",
+      "source": "Bản nightboost 3x cho gatenight (dimblur/glareblur), giữ nguyên val/test"
+    },
+    "yolo_vcrop_grouped": {
+      "available_in_repo": false,
+      "env_var": "AI_EXPERIMENTS_VCROP_GROUPED_YAML",
+      "relative_under_clean_dir": "yolo_vcrop_grouped",
+      "usage": "vcrop grouped test (134 ảnh) để đo tổng quát hóa",
+      "source": "Crop phương tiện từ ảnh sân bãi, chia theo nhóm biển"
+    }
+  }
+}
