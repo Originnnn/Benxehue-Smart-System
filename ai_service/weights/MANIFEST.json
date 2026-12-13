@@ -1,0 +1,118 @@
+{
+  "manifest_version": 1,
+  "generated_at": "2026-12-13T15:45:35.254961",
+  "project": "Kiosk_Rental_System / ai_service ALPR",
+  "weight_policy": "File nhị phân .pt/.onnx KHÔNG commit vào git (xem .gitignore); phân phối qua release artifact/archive và xác minh bằng scripts/verify_weights.py.",
+  "production": {
+    "plate_detector": {
+      "onnx": "best_hue_gate.onnx",
+      "pt": "best_hue_gate.pt",
+      "source": "v3_nightboost/seed_42",
+      "promoted_at": "2026-12-13",
+      "sha256_onnx": "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5",
+      "sha256_pt": "ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7"
+    }
+  },
+  "weights": [
+    {
+      "filename": "best_hue_gate.onnx",
+      "role": "production_plate_detector_onnx",
+      "source": "v3_nightboost/seed_42",
+      "date": "2026-12-13",
+      "sha256": "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5",
+      "bytes": 12676149,
+      "present_on_disk": true,
+      "notes": "Model biển số production (v3 nightboost, seed_42, 12 epochs, imgsz=416). SHA khớp CHECKSUMS.txt."
+    },
+    {
+      "filename": "best_hue_gate.pt",
+      "role": "production_plate_detector_torch",
+      "source": "v3_nightboost/seed_42",
+      "date": "2026-12-13",
+      "sha256": "ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7",
+      "bytes": 6481265,
+      "present_on_disk": true,
+      "notes": "Checkpoint PyTorch tương ứng production v3 seed_42."
+    },
+    {
+      "filename": "yolov8n.onnx",
+      "role": "vehicle_detector_onnx",
+      "source": "yolov8n COCO (Ultralytics)",
+      "date": "2026-11-27",
+      "sha256": "6bfea73fdbbae10a8805196366dd1b0c940612635ba9bfd1e2437b39e4ce289a",
+      "bytes": 12851106,
+      "present_on_disk": true,
+      "notes": "Detector phương tiện COCO dùng ở tầng 1."
+    },
+    {
+      "filename": "yolov8n.pt",
+      "role": "vehicle_detector_torch",
+      "source": "yolov8n COCO (Ultralytics)",
+      "date": "2026-10-28",
+      "sha256": "f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36",
+      "bytes": 6549796,
+      "present_on_disk": true,
+      "notes": "Fallback PyTorch của yolov8n."
+    },
+    {
+      "filename": "best_base.onnx",
+      "role": "fallback_plate_detector_onnx",
+      "source": "vietnam_plates train 2026-10-28",
+      "date": "2026-10-28",
+      "sha256": "c6badeebd002cabb625269934e34bb4edb9dbfeabc6a6d070cd1054b17b60220",
+      "bytes": 12774231,
+      "present_on_disk": true,
+      "notes": "Model dự phòng đa lớp (license_plate/vehicle) imgsz=640."
+    },
+    {
+      "filename": "best_base.pt",
+      "role": "fallback_plate_detector_torch",
+      "source": "vietnam_plates train 2026-10-28",
+      "date": "2026-10-28",
+      "sha256": "b0c03b6fbe3a764c468079ec0ff21ba7170f8a10728fc6ef664515c0d4ba8fc9",
+      "bytes": 6520753,
+      "present_on_disk": true,
+      "notes": "Checkpoint PyTorch dự phòng."
+    },
+    {
+      "filename": "lprnet_vn.onnx",
+      "role": "ocr_lprnet_onnx",
+      "source": "LPRNet VN train 2026-11-30",
+      "date": "2026-11-30",
+      "sha256": "b83dc72000f99ca69450264f820e7743acb5b980048403e5aad2cccb53324e5a",
+      "bytes": 1755685,
+      "present_on_disk": true,
+      "notes": "OCR LPRNet biển VN (backend lprnet, không phải default)."
+    },
+    {
+      "filename": "lprnet_vn.pth",
+      "role": "ocr_lprnet_torch",
+      "source": "LPRNet VN train 2026-11-30",
+      "date": "2026-11-30",
+      "sha256": "226903cdb37dad9a581f900470124385e9e54df1bb4073b721d98efc6fdde553",
+      "bytes": 1769394,
+      "present_on_disk": true,
+      "notes": "Checkpoint PyTorch LPRNet VN."
+    },
+    {
+      "filename": "backup/best_hue_gate_v2_backup.onnx",
+      "role": "rollback_plate_detector_onnx",
+      "source": "v2_baseline_backup",
+      "date": "2026-12-08",
+      "sha256": "7aa853fb05303ae30bc5139a959438f652a178fef1538ca725ec31923731aa2c",
+      "bytes": 12676180,
+      "present_on_disk": true,
+      "notes": "Bản v2 để rollback theo backup/ROLLBACK.md."
+    },
+    {
+      "filename": "backup/best_hue_gate_v2_backup.pt",
+      "role": "rollback_plate_detector_torch",
+      "source": "v2_baseline_backup",
+      "date": "2026-12-08",
+      "sha256": "21f6f974b441c4b36b630a660e6ef183f299df88810a1863a5fff2dc2978aa67",
+      "bytes": 6471850,
+      "present_on_disk": true,
+      "notes": "Bản v2 để rollback theo backup/ROLLBACK.md."
+    }
+  ]
+}
