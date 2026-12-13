@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Optional
 
+from edge_env import load_dotenv
+
 try:
     import serial
     import serial.tools.list_ports
@@ -238,6 +240,7 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
 
 
 def main():
+    load_dotenv()
     host = os.getenv("RELAY_HTTP_HOST", "127.0.0.1")
     port = int(os.getenv("RELAY_HTTP_PORT", "8787"))
     controller = RelayController(

@@ -117,6 +117,21 @@ Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng p
   - Các câu hỏi thuần túy chỉ đọc/giải thích (không sửa file, không can thiệp hệ thống).
   - Người dùng đã trả lời xác nhận rõ ràng ở pop-up ngay trước đó cho cùng một gói công việc.
 
+### ⑥ Nguyên tắc "CodeGraph First" (Ưu tiên Đồ thị Tri thức trước khi Đọc/Grep)
+* **Bắt buộc**: Trước khi `Read`/`Grep` để tìm hiểu code, Agent **PHẢI** gọi `codegraph_explore` (MCP) hoặc `codegraph explore` (CLI) **một lần** với câu hỏi tự nhiên hoặc tên symbol/file cần tìm. Một call trả về source kèm số dòng + call path + blast radius, thay cho hàng chục lượt đọc file.
+* **Luôn truyền đường dẫn dự án** (nếu không server sẽ tìm `.codegraph/` từ thư mục cài đặt IDE và báo không có index):
+  - MCP: `projectPath: "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System"`
+  - CLI: `codegraph explore "<query>" --path "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System"`
+* **Vẫn đọc file trực tiếp** cho những gì CodeGraph không index: `AGENTS.md`, `docs/`, `PROJECT_*.md`, `ARCHITECTURE.md`, file cấu hình (`.env`, `docker-compose.yml`, `*.json`), và các file có banner cảnh báo stale.
+* **Không dùng CodeGraph thay cho kiểm thử**: đồ thị chỉ là cấu trúc tĩnh, không xác nhận logic đúng/sai — vẫn phải chạy `php artisan test` / `flutter analyze` / `python -m unittest`.
+* **Nếu tool báo chưa có `.codegraph/`**: dừng gọi CodeGraph trong phiên đó, quay về `Read`/`Grep`; chỉ gợi ý người dùng chạy `codegraph init`, **không tự chạy**.
+
+### ⑦ Nguyên tắc "Số liệu Báo cáo phải Đo được" (Measured-Facts-Only)
+* **Cấm viết tay số liệu** vào báo cáo/luận văn: số LOC, số test, số bảng CSDL, metrics mô hình, số ảnh dataset, phiên bản toolchain — tất cả phải lấy từ `docs/reports/PROJECT_FACTS.md` do `scripts/generate_report.ps1` sinh ra.
+* **Quy trình**: chạy `powershell ./scripts/generate_report.ps1 -RunTests` → trích số từ tệp sinh ra → ghi kèm mốc thời gian và commit HEAD.
+* **Không sửa tay** tệp trong `docs/reports/` — mọi chỉnh sửa sẽ bị ghi đè ở lần sinh kế tiếp. Nếu cần thêm chỉ số, sửa script.
+* **Phân biệt rõ hai loại tài liệu**: `docs/reports/` là **số đo máy sinh** (tự cập nhật); `PROJECT_STATUS.md` / `ARCHITECTURE.md` là **phân tích do người/agent viết** (có chủ kiến, cần cập nhật thủ công). Không trộn lẫn.
+
 ---
 
 ## 4. CHU TRÌNH THỰC THI 4 BƯỚC CHUẨN MỰC (Standard Execution Lifecycle)
@@ -159,6 +174,10 @@ Mỗi khi nhận một yêu cầu kỹ thuật từ người dùng, Agent phải
 | **Kiểm tra riêng Mobile (Flutter)** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Mobile` |
 | **Kiểm tra riêng AI Vision Service** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service AI` |
 | **Kiểm tra tính sẵn sàng Archify** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Archify` |
+| **Tra cứu code bằng CodeGraph (ưu tiên trước Read/Grep)** | `.` (Gốc) | `codegraph explore "<query>" --path "C:\Users\vohun\OneDrive\Máy tính\BenxeHue\Kiosk_Rental_System"` |
+| **Xem trạng thái index CodeGraph** | `.` (Gốc) | `codegraph status` |
+| **Sinh báo cáo số liệu đo được (cho luận văn/báo cáo)** | `.` (Gốc) | `powershell ./scripts/generate_report.ps1` |
+| **Sinh báo cáo kèm chạy test thật (~3 phút)** | `.` (Gốc) | `powershell ./scripts/generate_report.ps1 -RunTests` |
 | **Chạy toàn bộ test Backend** | `kiosk_rental/` | `php artisan test` |
 | **Chạy test 1 file cụ thể** | `kiosk_rental/` | `php artisan test tests/Feature/ContractTest.php` |
 | **Kiểm tra cú pháp code PHP** | `kiosk_rental/` | `./vendor/bin/pint --test` |

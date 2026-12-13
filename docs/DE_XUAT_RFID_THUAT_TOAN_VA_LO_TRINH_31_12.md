@@ -12,18 +12,18 @@
 
 ## 1. Đề xuất Cấu hình Thiết bị RFID Tối ưu (Giai đoạn Test & Luận án)
 
-Để vừa đảm bảo kiểm thử thực nghiệm chuẩn xác, vừa tối ưu ngân sách trong giai đoạn thử nghiệm và hoàn thiện luận án, em kính đề xuất phương án **mua trước 01 đầu đọc tầm xa PK-101U** và **không cần mua bộ điều khiển trung tâm ZKTeco C3-100** (do đã có sẵn Module Relay điều khiển barie). Phương án này giúp **tiết kiệm ~8.000.000 VNĐ** so với cấu hình 2 đầu đọc kèm ZKTeco C3, đồng thời bảo toàn nguyên vẹn dữ liệu sóng vô tuyến cần thiết cho thuật toán.
+Để vừa đảm bảo kiểm thử thực nghiệm chuẩn xác, vừa tối ưu ngân sách trong giai đoạn thử nghiệm và hoàn thiện luận án, em kính đề xuất phương án **mua trước 01 đầu đọc tầm xa S130L** và **không cần mua bộ điều khiển trung tâm ZKTeco C3-100** (do đã có sẵn Module Relay điều khiển barie). Phương án này giúp **tiết kiệm ~8.000.000 VNĐ** so với cấu hình 2 đầu đọc kèm ZKTeco C3, đồng thời bảo toàn nguyên vẹn dữ liệu sóng vô tuyến cần thiết cho thuật toán.
 
 ### 1.1. Bảng dự trù thiết bị đặt hàng đợt 1
 
 | STT | Hạng mục thiết bị | SL | Đơn giá dự kiến | Thành tiền | Ghi chú kỹ thuật bắt buộc |
 | :-: | :--- | :-: | --: | --: | :--- |
-| 1 | **Đầu đọc thẻ tầm xa RFID UHF PK-101U** (Pegasus, 918–923 MHz, EPC Gen2, 8 dBi) | 01 | ~6.500.000 đ | ~6.500.000 đ | Giai đoạn test & luận án dùng 1 đầu đọc, chuyển mode `in/out` trên phần mềm. Chỉ mua đầu thứ 2 khi lắp cố định 2 làn độc lập tại bến. |
-| 2 | **Tem RFID UHF dán kính chắn gió** (Windshield / Anti-Glass Tag, EPC Gen2) | 15–20 | ~10.000 đ | ~150.000 – 200.000 đ | **Bắt buộc** chọn loại dán kính ô tô chuyên dụng (tránh tem giấy thùng carton vì phim cách nhiệt kính xe gây suy hao mạnh). |
-| 3 | **Cáp chuyển USB-to-RS485 hoặc USB-to-RS232** | 01 | ~120.000 đ | ~120.000 đ | Chỉ cần mua nếu phiên bản PK-101U chưa tích hợp sẵn cổng mạng TCP/IP (RJ45). |
+| 1 | **Đầu đọc thẻ tầm xa RFID UHF Hopeland S130L — bản TCP/IP (RJ45)** (chip Impinj E310, ISO/IEC 18000-6C, **918,4–923 MHz theo TCVN**, 7–30 dBm, tầm đọc 6–12 m, IP65, có RSSI) | 01 | ~6.500.000 đ | ~6.500.000 đ | Giai đoạn test & luận án dùng 1 đầu đọc, chuyển mode `in/out` trên phần mềm. Chỉ mua đầu thứ 2 khi lắp cố định 2 làn độc lập tại bến. **Nhà cung cấp xác nhận: chỉ có duy nhất một băng tần 918,4–923 MHz (không có bản CN 920–925 / US 902–928); adapter DC 12V và giá đỡ gắn cột đã bao gồm trong giá.** ⚠️ **Giới hạn công suất:** máy cho 7–30 dBm nhưng pháp lý VN chỉ cho **ERP ≤ 500 mW** (mục 39 Phụ lục 2 Thông tư 46/2016/TT-BTTTT, sửa đổi bởi Thông tư 18/2018) → với ăng-ten 9 dBi phải **cấu hình ≤ 20 dBm conducted** (≈ 29,2 dBm EIRP). **Không được chạy 30 dBm.** |
+| 2 | **Tem RFID UHF dán kính chắn gió** (Windshield / Anti-Glass Tag, **EPC C1 Gen2 / ISO18000-6C**, 918,4–923 MHz) | 20 | ~10.000 đ | ~200.000 đ | **Bắt buộc** chọn loại dán kính ô tô chuyên dụng (tránh tem giấy thùng carton vì phim cách nhiệt kính xe gây suy hao mạnh). Nhà cung cấp xác nhận chuẩn **EPC C1 Gen2 / ISO18000-6C**, tương thích Impinj E310. |
+| 3 | **Cáp mạng RJ45 (Cat5e/Cat6)** | 01 | ~80.000 đ | ~80.000 đ | S130L bản **TCP/IP** đã tích hợp sẵn cổng RJ45 — chỉ cần cáp mạng về switch/PC, **không cần** cáp chuyển USB-to-RS485/RS232. **Adapter DC 12V + giá đỡ gắn cột: đã bao gồm** trong giá đầu đọc (không cộng thêm). |
 | 4 | **Module Relay điều khiển barie & Camera IP** | Có sẵn | 0 đ | 0 đ | Sinh viên đã trang bị sẵn để kết nối chạy thử nghiệm End-to-End. |
 | — | ~~Bộ điều khiển trung tâm ZKTeco C3-100~~ | **Bỏ** | ~~1.500.000 đ~~ | **Tiết kiệm 1.500.000 đ** | Không cần ở giai đoạn thí điểm kết hợp AI (xem giải thích mục 1.2). |
-| | **TỔNG DỰ TRÙ ĐỢT 1** | | | **~6.770.000 – 6.820.000 đ** | |
+| | **TỔNG DỰ TRÙ ĐỢT 1** | | | **~6.780.000 đ** | |
 
 *(Lưu ý giới hạn phạm vi thí điểm 1 đầu đọc: Việc chuyển đổi mode `in/out` trên 01 đầu đọc đáp ứng đầy đủ kiểm thử chức năng từng chiều vào/ra, suy hao kính xe và đối soát với AI Camera, nhưng **chưa thể kiểm chứng thực địa tình huống hai làn hoạt động đồng thời hay nhiễu chéo vật lý giữa hai đầu đọc cùng lúc** — nội dung này sẽ được nêu minh bạch trong phần Giới hạn của Luận văn).*
 
@@ -33,16 +33,98 @@
 | :--- | :--- | :--- |
 | **Bản chất thiết bị** | Công tắc điện tử thụ động (nhận lệnh từ PC để đóng/ngắt tiếp điểm kích barie). | Bộ điều khiển trung tâm (Access Control Panel) tích hợp sẵn Relay + bộ nhớ Flash lưu log offline (30.000 thẻ / 100.000 sự kiện). |
 | **Khả năng chạy AI / Ví điện tử** | Không (PC/Server làm bộ não quyết định). | Không (chỉ đối chiếu mã thẻ nội bộ, không chạy được AI Camera hay trừ ví/VietQR). |
-| **Giao tiếp với PK-101U** | PC đọc thẳng PK-101U qua **TCP/IP hoặc RS-485/RS-232**. | Nhận PK-101U qua cổng **Wiegand 26/34-bit**. |
+| **Giao tiếp với S130L** | PC đọc thẳng S130L qua **TCP/IP (RJ45, cổng 9090)** — bản đang dùng. | Nhận S130L qua cổng **Wiegand 26/34-bit**. |
 | **Tác động tới Thuật toán & Bài báo** | **Lấy đủ mã EPC 96-bit (24 ký tự hex) + cường độ sóng RSSI** để chạy thuật toán lọc nhiễu xuyên làn & theo dõi Peak RSSI. | **Chuẩn Wiegand KHÔNG truyền được RSSI và cắt ngắn mã EPC** → làm mất dữ liệu đầu vào cốt lõi của thuật toán khử nhiễu và bài báo khoa học. |
 
-*Kết luận:* Với hệ thống kết hợp **AI Thị giác máy tính + RFID**, bộ não quyết định mở barie nằm trên **PC/Edge Server**. Việc nối thẳng `PK-101U → PC → Module Relay` vừa tiết kiệm 1.5 triệu, vừa tránh trùng chức năng Relay, vừa bảo toàn 100% thông số **EPC + RSSI** để nghiên cứu thuật toán. *(ZKTeco C3 chỉ cần cân nhắc ở giai đoạn triển khai thương mại nếu bến xe muốn thêm lớp dự phòng mở barie offline thuần túy bằng thẻ cứng khi mất điện/tắt máy tính).*
+*Kết luận:* Với hệ thống kết hợp **AI Thị giác máy tính + RFID**, bộ não quyết định mở barie nằm trên **PC/Edge Server**. Việc nối thẳng `S130L → PC → Module Relay` vừa tiết kiệm 1.5 triệu, vừa tránh trùng chức năng Relay, vừa bảo toàn 100% thông số **EPC + RSSI** để nghiên cứu thuật toán. *(ZKTeco C3 chỉ cần cân nhắc ở giai đoạn triển khai thương mại nếu bến xe muốn thêm lớp dự phòng mở barie offline thuần túy bằng thẻ cứng khi mất điện/tắt máy tính).*
 
-### 1.3. Checklist cần xác nhận với SmartID trước khi đặt hàng
+### 1.3. Checklist cần xác nhận với nhà cung cấp trước khi nhận hàng
 
-1. **Giao tiếp phần cứng & SDK:** Bản PK-101U giá 6.5tr dùng cổng **TCP/IP (RJ45)** hay **RS-485 / RS-232**? Có đi kèm **nguồn 9V–12V** và **SDK / tài liệu giao thức chạy được trên Python (Windows/Linux)** cho module `rfid_bridge.py` không?
-2. **Dữ liệu sóng & Điều khiển công suất:** Gói tin SDK trả về có chứa **RSSI đã hiệu chuẩn theo dBm hay giá trị thô**, có trường **`antenna_id` và `timestamp`** không, và có hỗ trợ **điều chỉnh công suất phát RF (0–30 dBm)** để phục vụ thí nghiệm đo khoảng cách / chống cross-read không?
-3. **Chủng loại tem & Thời gian giao:** Xác nhận 15–20 tem giá 10k là đúng dòng **tem UHF dán mặt trong kính chắn gió (anti-glass / windshield tag, 918–923 MHz)** và thời gian giao hàng tới Huế.
+> **Trạng thái (cập nhật theo phản hồi báo giá của nhà cung cấp):** nhà cung cấp đã trả lời **6/6 mục**, nhưng **4 mục là từ chối/không cung cấp** (tài liệu giao thức thô, RSSI, chế độ hoạt động, đổi trả) → **2 rủi ro P0** cần xử lý trước khi ký nhận hàng.
+
+1. **Giao tiếp phần cứng & SDK:** ✅ **Đã xác nhận: S130L bản TCP/IP (RJ45), phiên bản duy nhất** — bridge mặc định `RFID_TRANSPORT=tcp`, `RFID_TCP_PORT=9090`. ✅ **Adapter DC 12V + giá đỡ gắn cột đã bao gồm** trong giá. ⚠️ **Còn thiếu:** **IP mặc định của đầu đọc** và **tài liệu giao thức thô (raw protocol) chạy được trên Python** — nhà cung cấp trả lời *"Có SDK và tài liệu hướng dẫn, không hỗ trợ Lập trình"*, tức chỉ giao SDK/demo, **không có tài liệu giao thức thô và không hỗ trợ kỹ thuật lập trình**. Đây là **rủi ro P0**: `S130LDriver` hiện được dựng ngược từ thư viện `hrp` (Clou/Hopeland CL7206), **chưa được vendor xác nhận** → phải test thực địa ngay khi hàng về.
+2. **Dữ liệu sóng & Điều khiển công suất:** ⚠️ **Chưa được trả lời.** Cần hỏi lại: gói tin trả về chứa **RSSI đã hiệu chuẩn theo dBm hay giá trị thô**, có trường **`antenna_id` và `timestamp`** không, và có hỗ trợ **điều chỉnh công suất phát RF (0–30 dBm)** để phục vụ thí nghiệm đo khoảng cách / chống cross-read không? *(Bridge đã đọc RSSI từ TLV `pid=1` của khung `0xAA`; cần xác nhận giá trị là dBm signed 1 byte.)*
+3. **Chế độ hoạt động:** ⚠️ **Chưa được trả lời.** Đầu đọc xuất xưởng ở **Active Mode** (tự đẩy khung `mtype=0x12`) hay **Answer Mode** (phải gửi lệnh `AA 02 10`)? *(Bridge hỗ trợ cả hai qua `RFID_S130L_ACTIVE_MODE=1|0`.)*
+4. **Chủng loại tem & Thời gian giao:** ✅ **Đã xác nhận 20 tem EPC C1 Gen2 / ISO18000-6C** (tương thích Impinj E310, cùng dải 918,4–923 MHz). ⚠️ **Chưa có thời gian giao hàng tới Huế**, giá chốt, VAT và điều khoản thanh toán.
+5. **Mã vùng tần số (RF Region) trong lệnh cấu hình:** ⚠️ **Chưa được trả lời.** Hopeland cấu hình vùng tần số bằng mã region (region 0 = GB1 920–925 MHz, region 3 = FCC 902–928 MHz). Với dải **918,4–923 MHz theo TCVN**, cần hỏi **mã region nào** tương ứng và **có khóa kênh trong dải 918–923 MHz được không**. ✅ **Đã bổ sung code:** `rfid_hardware_bridge.py` có `apply_rf_profile()` + `build_rf_profile_commands()` (lệnh `AA 02 03` set region, `AA 02 01` set công suất) và `RfProfile.validate()` chặn công suất vượt trần ERP. **Mặc định TẮT** (`RFID_S130L_CONFIGURE_RF=0`) vì bảng vùng Hopeland công khai **không có mã nào phủ đúng 918–923 MHz** — chỉ bật sau khi đọc được mã vùng thực tế từ máy.
+6. **Chính sách đổi trả & bảo hành:** ❌ **Nhà cung cấp trả lời: "Bảo hành theo tiêu chuẩn của hãng, không đổi trả".** Rủi ro mua sắm — cần (a) hỏi rõ **thời hạn bảo hành cụ thể (bao nhiêu tháng, mốc từ ngày nào)**; (b) **nghiệm thu tại chỗ trước khi ký nhận** bằng công cụ đã đóng gói sẵn: `python scripts/rfid_acceptance_check.py --host <IP thật> --port 9090 --out docs/nghiem_thu_rfid` → tự chạy 6 bước (ping → TCP → reader info → vùng tần số → công suất → đọc tem) và xuất **biên bản JSON + Markdown kèm khung hex thô**; (c) giữ lại biên bản làm bằng chứng nếu thiết bị lỗi ngay từ đầu. **Không ký nhận nếu biên bản ghi `KHÔNG ĐẠT`.**
+
+### 1.4. Câu hỏi bổ sung cần gửi nhà cung cấp (soạn sẵn để gửi ngay)
+
+> Kính gửi anh/chị, em đã nhận được báo giá và xác nhận các nội dung sau là **đúng yêu cầu**: S130L bản TCP/IP (RJ45) phiên bản duy nhất, IP65, băng tần 918,4–923 MHz theo TCVN, adapter DC 12V + giá đỡ gắn cột đã bao gồm, 20 tem EPC C1 Gen2 / ISO18000-6C, có demo software/SDK gửi ngay. Em còn 6 nội dung cần anh/chị xác nhận bằng văn bản trước khi đặt hàng:
+
+1. **Tài liệu giao thức thô:** Ngoài SDK .NET/Java, bên em cần **file mô tả giao thức truyền thông (Communication Protocol) dạng PDF** — cấu trúc khung, mã lệnh, định dạng bản tin trả về. Anh/chị có thể gửi file này không? *(Bên em lập trình Python, không dùng được SDK .NET/Java.)*
+2. **Chế độ xuất xưởng:** Máy giao ở **Active Mode** (tự đẩy dữ liệu thẻ về TCP client) hay **Answer Mode** (phải gửi lệnh inventory)? Máy chạy ở **chế độ TCP Server hay TCP Client**? Cổng TCP mặc định là bao nhiêu?
+3. **IP mặc định & cách đổi IP:** IP mặc định của đầu đọc là gì, đổi IP bằng công cụ nào (web/utility)?
+4. **RSSI:** Trường RSSI trả về theo **dBm (giá trị âm)** hay **giá trị thô 0–255**? Có kèm `antenna_id` và `timestamp` không?
+5. **Vùng tần số & công suất:** Máy giao cho Việt Nam đã **khóa cứng dải 918,4–923 MHz** chưa, hay còn chọn được vùng khác? Có **điều chỉnh được công suất phát** không (để giới hạn ≤ 20 dBm conducted, tuân thủ ERP ≤ 500 mW với ăng-ten 9 dBi)?
+6. **Thương mại:** Thời hạn bảo hành **cụ thể bao nhiêu tháng** (từ ngày giao hay ngày xuất hoá đơn)? Thời gian giao hàng tới Huế? Giá trên đã gồm **VAT** chưa? Điều kiện thanh toán?
+
+> Riêng khoản "không hỗ trợ lập trình", em xin phép ghi nhận. Bên em sẽ tự tích hợp, nhưng **cần tài liệu giao thức thô ở mục 1** để làm được việc đó. Nếu không có tài liệu này, em đề nghị hai bên thống nhất **điều khoản nghiệm thu tại chỗ**: khi nhận hàng, bên em kiểm tra kết nối TCP và đọc được EPC + RSSI của tem mẫu; nếu không đọc được thì **được quyền trả lại hoặc đổi thiết bị**, vì "không đổi trả" áp dụng cho trường hợp đổi ý, không áp dụng cho trường hợp **hàng không hoạt động đúng chức năng cam kết**.
+
+### 1.5. Quy trình nghiệm thu tại chỗ (đã đóng gói thành công cụ, chạy được ngay khi hàng về)
+
+Vì nhà cung cấp **không hỗ trợ lập trình** và **không đổi trả**, khâu nghiệm thu tại chỗ là **lớp bảo vệ duy nhất**. Toàn bộ quy trình đã được đóng gói thành script, không phải làm tay:
+
+```powershell
+# 1) Kết nối đầu đọc vào switch/PC cùng dải mạng, xác định IP thực tế (xem tem trên máy hoặc demo software)
+ping 192.168.1.190
+
+# 2) Chạy biên bản nghiệm thu (6 bước tự động)
+python scripts/rfid_acceptance_check.py --host 192.168.1.190 --port 9090 --out docs/nghiem_thu_rfid
+```
+
+| Bước | Nội dung kiểm tra | Đạt khi |
+| :-: | :--- | :--- |
+| 1 | `ping` tới IP đầu đọc | Có phản hồi ICMP |
+| 2 | Mở TCP tới cổng `9090` | Bắt tay TCP thành công |
+| 3 | `query_reader_info` (`AA 01 00`) | Nhận khung `mtype=0x01` hợp lệ CRC |
+| 4 | `query_rf_band` (`AA 02 04`) | Trả về mã vùng; **ghi lại mã này** để đối chiếu 918–923 MHz |
+| 5 | `query_power` (`AA 02 02`) | Công suất ≤ **20 dBm** (trần ERP 500 mW với ăng-ten 9 dBi) |
+| 6 | Đọc tem mẫu (`AA 02 10`) | Nhận ≥ 1 khung `mtype=0x12` có **EPC + RSSI âm hợp lý** |
+
+**Đầu ra:** `docs/nghiem_thu_rfid/<timestamp>.json` (dữ liệu thô, gồm tối đa 20 khung hex) + `<timestamp>.md` (biên bản ký nhận). Exit code `0` = **ĐẠT**, `1` = **KHÔNG ĐẠT**.
+
+**Kiểm thử trước khi hàng về:** chạy giả lập để làm quen quy trình —
+`python simulators/rfid_tcp_simulator.py --protocol s130l --port 19090 --region 3 --power 20` rồi trỏ script nghiệm thu vào `--port 19090` (kỳ vọng **ĐẠT**); đổi sang `--region 0 --power 30` để thấy biên bản **KHÔNG ĐẠT** (bắt đúng 2 lỗi cấu hình RF).
+
+### 1.6. Cổng go-live: kiểm tra 12 mắt xích trước khi cắm điện
+
+Nghiệm thu đầu đọc chỉ chứng minh **thiết bị chạy**. Nó **không** chứng minh dữ liệu về tới Laravel và barie có nhảy. Chuỗi đó có 12 mắt xích, và trong lần rà soát ngày 08/12/2026 đã phát hiện **5 lỗi độc lập** khiến "cắm điện là chạy" thất bại dù toàn bộ test đều xanh (xem `PITFALL-EDGE-03`).
+
+```powershell
+# Chạy cho từng làn, lặp tới khi in "KẾT LUẬN: ĐẠT"
+python scripts/edge_preflight_check.py --gate in
+python scripts/edge_preflight_check.py --gate out
+```
+
+| # | Mắt xích | Đạt khi |
+| :-: | :--- | :--- |
+| 1 | `GATE_DEVICE_API_KEY` | Có giá trị (rỗng → `VerifyGateDevice` fail-closed trả 401) |
+| 2 | Backend reachable | `GET /api/v1/gate/offline-whitelist` phản hồi |
+| 3 | HMAC auth | Chữ ký `sha256=<hmac>` được chấp nhận (không 401) |
+| 4 | `GATE_BARRIER_DRIVER` | `http_relay` (**`cache` = không bao giờ gọi HTTP**) |
+| 5 | Endpoint barie | `GATE_BARRIER_IN_URL` / `OUT_URL` = `http://127.0.0.1:8787/barrier` |
+| 6 | Relay server | `GET http://127.0.0.1:8787/health` phản hồi |
+| 7 | Relay token | `GATE_BARRIER_RELAY_TOKEN` trùng giữa Laravel và relay |
+| 8 | Đầu đọc TCP | Mở được `RFID_TCP_HOST:9090` |
+| 9 | `reader_code` | Khớp bảng `gate_readers` (`RFID_IN_01` / `RFID_OUT_01`) |
+| 10 | Hồ sơ RF | Vùng tần số phủ 918–923 MHz, công suất ≤ 20 dBm |
+| 11 | Tem đã đăng ký | Có tem `active` gán cho xe `is_active = true` |
+| 12 | Barie làn VÀO | `openEntryBarrierIfAllowed()` được gọi cho cả RFID **và** camera |
+
+**Ba biến quyết định barie có mở hay không** (thiếu 1 biến là barie đứng im):
+
+```dotenv
+GATE_BARRIER_DRIVER=http_relay
+GATE_BARRIER_IN_URL=http://127.0.0.1:8787/barrier
+GATE_BARRIER_OUT_URL=http://127.0.0.1:8787/barrier
+GATE_BARRIER_RELAY_TOKEN=<chuỗi bí mật, trùng với env của http_relay_server.py>
+```
+
+Đổi xong phải chạy `php artisan config:clear`.
+
+**Về barie làn VÀO:** trước đây cả 13 call-site `triggerAutoOpen()` đều truyền `'out'`, còn `getLaneData()` chỉ **hiển thị** `open_auto` cho làn `in` mà không phát lệnh phần cứng nào. Nay logic được gom vào `GateBarrierService::openEntryBarrierIfAllowed()`, dùng chung cho `RfidEventProcessor` và `CameraEventProcessor`, với 2 lớp chặn: xe vãng lai / xe bị khoá (`is_active = false`) **không** tự mở, và khoá `barrier_opened:{session_uuid}` bảo đảm **mỗi phiên chỉ mở 1 lần** (chống bám đuôi).
 
 ---
 
@@ -53,7 +135,7 @@
 ```text
   [Camera IP RTSP] ──────────────────────────┐
                                              ▼
-  [Đầu đọc PK-101U] ──(TCP/IP hoặc ───▶ [PC / Edge Service] ───▶ [Laravel Backend]
+  [Đầu đọc S130L] ──(TCP/IP RJ45 ───▶ [PC / Edge Service] ───▶ [Laravel Backend]
                       RS-485/232→USB)   • ai_service (ALPR)      • Sensor Fusion 2 chiều
                                         • rfid_bridge.py         • Anti-Passback & Ví/VietQR
                                              │
@@ -366,12 +448,12 @@ END
 
 ## 4. Đính chính Minh bạch Chương 3 & Lộ trình Chốt trước 31/12/2026 (kèm Phương án B)
 
-> **Lưu ý về bản Word đã nộp tạm trên hệ thống:** Phần số liệu tại Chương 3 trong bản thảo nộp lên hệ thống hiện mới là **số liệu sơ bộ / khung giữ chỗ** (bao gồm kết quả thử nghiệm ban đầu trên tập mẫu nhỏ và dữ liệu mô phỏng) để tránh khóa cổng nộp. Sau khi thu đủ dữ liệu ban đêm và thực nghiệm trên đầu đọc PK-101U, em sẽ **thay thế Chương 3 bằng số liệu đo kiểm thực tế** — và **gắn nhãn minh bạch từng bảng là `Đo thực nghiệm` hay `Mô phỏng`**. Việc thu thập và sử dụng hình ảnh/biển số xe phục vụ nghiên cứu trong luận văn cũng sẽ xin xác nhận phép sử dụng từ phía Công ty CP Bến xe Huế.
+> **Lưu ý về bản Word đã nộp tạm trên hệ thống:** Phần số liệu tại Chương 3 trong bản thảo nộp lên hệ thống hiện mới là **số liệu sơ bộ / khung giữ chỗ** (bao gồm kết quả thử nghiệm ban đầu trên tập mẫu nhỏ và dữ liệu mô phỏng) để tránh khóa cổng nộp. Sau khi thu đủ dữ liệu ban đêm và thực nghiệm trên đầu đọc S130L, em sẽ **thay thế Chương 3 bằng số liệu đo kiểm thực tế** — và **gắn nhãn minh bạch từng bảng là `Đo thực nghiệm` hay `Mô phỏng`**. Việc thu thập và sử dụng hình ảnh/biển số xe phục vụ nghiên cứu trong luận văn cũng sẽ xin xác nhận phép sử dụng từ phía Công ty CP Bến xe Huế.
 
 ### 4.1. Kế hoạch 04 Thí nghiệm Thực địa (kèm Cỡ mẫu & Khoảng tin cậy)
 
 1. **Thí nghiệm 1 — Đánh giá ALPR theo điều kiện môi trường & Ablation Study:** Tách rõ độ chính xác Ban ngày / Ban đêm lóa đèn / Góc nghiêng; phân loại chi tiết các ca lỗi (False Negative, nhầm 1 ký tự, nhánh `UNVERIFIED`).
-2. **Thí nghiệm 2 — Đo suy hao kính phim cách nhiệt & Hiệu chuẩn `RSSI_MIN`:** Đo phân bố RSSI và tỷ lệ đọc thành công của PK-101U + tem anti-glass ở cự ly `1m – 6m`.
+2. **Thí nghiệm 2 — Đo suy hao kính phim cách nhiệt & Hiệu chuẩn `RSSI_MIN`:** Đo phân bố RSSI và tỷ lệ đọc thành công của S130L + tem anti-glass ở cự ly `1m – 6m`.
 3. **Thí nghiệm 3 — Đánh giá Khử nhiễu, Sensor Fusion & Tailgating (FAR / FRR kèm khoảng tin cậy Wilson 95%):** Đặt mục tiêu $n \ge 75$ lượt thử cho mỗi kịch bản *(cận trên Wilson 95% dưới 5% khi không quan sát thấy trường hợp lọt; báo cáo kèm số xe/số thẻ khác nhau)* trên các tình huống *(xe chuẩn, xe mờ biển ban đêm nhầm cặp chữ↔số, xe liền số/khác sê-ri tráo thẻ, xe quay vòng Anti-Passback, và xe nối đuôi Tailgating giờ cao điểm)*, đồng thời so sánh trực tiếp `Camera-only` vs. `RFID-only` vs. `Sensor Fusion`.
 4. **Thí nghiệm 4 — Đo độ trễ toàn trình End-to-End:** Đo thời gian từ lúc xe tiến vào Trigger Zone / vùng sóng UHF đến khi **Module Relay đóng tiếp điểm mở barie**.
 
@@ -379,6 +461,6 @@ END
 
 | Giai đoạn | Thời gian | Đầu việc trọng tâm | Phương án dự phòng (Plan B) |
 | :--- | :---: | :--- | :--- |
-| **Chặng 1: Chuẩn bị & Hoàn thiện Chương 1–2** | `08/12 – 15/12` | • Chốt đặt 01 PK-101U + 15–20 tem dán kính (bỏ ZKTeco C3).<br>• Đấu nối Module Relay thật + dựng khung `rfid_bridge.py`.<br>• Thu thêm video ban đêm; cập nhật 3 khối Mã giả & bảng so sánh "THÔNG MINH" vào Chương 1–2. | Nếu đặt hàng trễ 1–2 ngày, ưu tiên hoàn tất trước toàn bộ benchmark Camera ban đêm (Thí nghiệm 1) trên dữ liệu video thực tế. |
-| **Chặng 2: Thực nghiệm Tổng lực trên Phần cứng thật** | `16/12 – 24/12` | • Đấu nối PK-101U vào PC theo SDK SmartID.<br>• Chạy đủ 04 thí nghiệm thực địa (PK-101U + Camera đêm + Fusion + Relay) & quay video demo E2E. | **Nếu PK-101U chưa về trước `20/12`:** Chạy Thí nghiệm 1 & 4 trên Camera/Relay thật; phần RFID ở Thí nghiệm 2–3 báo cáo theo kịch bản mô phỏng **có gắn nhãn rõ ràng**, tránh lấp số liệu vội. |
+| **Chặng 1: Chuẩn bị & Hoàn thiện Chương 1–2** | `08/12 – 15/12` | • Chốt đặt 01 S130L + 15–20 tem dán kính (bỏ ZKTeco C3).<br>• Đấu nối Module Relay thật + dựng khung `rfid_bridge.py`.<br>• Thu thêm video ban đêm; cập nhật 3 khối Mã giả & bảng so sánh "THÔNG MINH" vào Chương 1–2. | Nếu đặt hàng trễ 1–2 ngày, ưu tiên hoàn tất trước toàn bộ benchmark Camera ban đêm (Thí nghiệm 1) trên dữ liệu video thực tế. |
+| **Chặng 2: Thực nghiệm Tổng lực trên Phần cứng thật** | `16/12 – 24/12` | • Đấu nối S130L vào PC theo SDK SmartID.<br>• Chạy đủ 04 thí nghiệm thực địa (S130L + Camera đêm + Fusion + Relay) & quay video demo E2E. | **Nếu S130L chưa về trước `20/12`:** Chạy Thí nghiệm 1 & 4 trên Camera/Relay thật; phần RFID ở Thí nghiệm 2–3 báo cáo theo kịch bản mô phỏng **có gắn nhãn rõ ràng**, tránh lấp số liệu vội. |
 | **Chặng 3: Viết Chương 3 & Chốt Bản chính** | `25/12 – 30/12` | • Hoàn thiện Chương 3 theo dữ liệu đã đo kiểm (đánh dấu rõ thực nghiệm vs. mô phỏng).<br>• Chuẩn bị slide bảo vệ & khung đề cương Bài báo khoa học. | Đảm bảo chốt nộp bản Word/PDF hoàn chỉnh trước hạn **31/12/2026**. |

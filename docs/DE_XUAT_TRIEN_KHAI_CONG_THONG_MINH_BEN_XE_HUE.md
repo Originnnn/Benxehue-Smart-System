@@ -1,4 +1,9 @@
 # PHƯƠNG ÁN THỰC THI: NÂNG CẤP TỰ ĐỘNG HÓA CỔNG CHÍNH BẾN XE HUẾ
+
+> ⚠️ **TÀI LIỆU ĐÃ LỖI THỜI (SUPERSEDED) — CHỈ GIỮ ĐỂ THAM KHẢO LỊCH SỬ.**
+> Phương án này chọn **ZKTeco UHF1-5E** (865–868 / 902–928 MHz) — **không còn dùng**. Thiết bị đã chốt và mua là **Hopeland S130L bản TCP/IP (RJ45)**, dải **918,4–923 MHz theo Thông tư 08/2021/TT-BTTTT**.
+> Tài liệu hiện hành: [`DE_XUAT_RFID_THUAT_TOAN_VA_LO_TRINH_31_12.md`](./DE_XUAT_RFID_THUAT_TOAN_VA_LO_TRINH_31_12.md) và [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
+
 **Dự án:** Hệ thống Bến xe Thông minh Nhận diện Phương tiện Không Dừng (PoC)  
 **Địa điểm:** Cổng chính Bến xe khách phía Nam – 57 An Dương Vương, TP. Huế  
 **Đơn vị phối hợp:** Công ty Cổ phần Bến xe Huế & Nhóm phát triển hệ thống  

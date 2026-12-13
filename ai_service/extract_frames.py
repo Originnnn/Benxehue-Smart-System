@@ -8,6 +8,14 @@ Công cụ tự động trích xuất khung hình từ luồng RTSP hoặc file 
 - Tổ chức thư mục chuẩn hóa theo điều kiện ánh sáng (ngày, đêm, mưa) phục vụ gán nhãn YOLO & OCR.
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import argparse
 import json
 import logging

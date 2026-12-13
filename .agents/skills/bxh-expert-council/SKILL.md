@@ -1,16 +1,20 @@
 ---
 name: bxh-expert-council
-description: Use when the user asks to convene project experts, run a multi-domain design review or codebase audit, get proactive improvement suggestions across Kiosk Rental System, record a new field pitfall into an expert handbook, or handle a cross-cutting issue spanning backend, ALPR, and edge hardware.
+description: Use when the user asks to convene project experts, run a multi-domain design review or codebase audit, get proactive improvement suggestions across Kiosk Rental System, record a new field pitfall into an expert handbook, or handle a cross-cutting issue spanning backend, ALPR, edge hardware, mobile, architecture, QA or interface.
 ---
 
 # Điều phối Hội đồng Chuyên gia — Bến xe Huế (`bxh-expert-council`)
 
 ## Danh sách Chuyên gia của Dự án
-- **Đang hoạt động (3)**:
+- **Đang hoạt động (7)**:
   - `bxh-backend-fintech`: Laravel 13.8, DB schema, RBAC/Sanctum/HMAC, VietQR/VETC, hợp đồng & công nợ (`kiosk_rental/`).
   - `bxh-alpr-vision`: YOLOv8, LPRNet, `fast-plate-ocr`, `PlateParser`, `VehicleTracker`, ROI hai vùng, ONNX (`ai_service/`, `datasets/`).
   - `bxh-edge-iot`: USB Relay CH340, `http_relay_server.py`, RFID bridge, SQLite offline resolver, NSSM & Docker (`scripts/`, `simulators/`, `deploy/`).
-- **Kế hoạch mở rộng (Chưa tạo)**: `bxh-mobile-flutter`, `bxh-architect-domain`, `bxh-qa-auditor`.
+  - `bxh-mobile-flutter`: Flutter 3.44/Riverpod 3, điều hướng động theo RBAC, Sanctum token, VietQR/VETC trên mobile, nháp offline & auto-sync của nhân viên, FCM/deep link, QR scanner (`mobile_app/`).
+  - `bxh-architect-domain`: Topology 4 service, ma trận auth liên service, ERD, ADR và trực quan hóa Archify (`.archify/`, `docs/architecture/`, `ARCHITECTURE.md`).
+  - `bxh-qa-auditor`: Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (382 PHP + 57 Flutter), CodeGraph index, load test & benchmark (`scripts/`).
+  - `bxh-ui-ux`: Token `app.css` (Emerald `#006C53`), `design-system/`, 64 view Blade + 4 component dùng chung, parity với `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y (`kiosk_rental/resources`, `mobile_app/lib/core/theme`).
+- **Kế hoạch mở rộng**: đã hoàn tất — không còn chuyên gia nào trong danh sách chờ. Chuyên gia mới (nếu cần) phải theo cùng khuôn 3 tệp: `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md`.
 
 ## 3 Chế độ Vận hành
 
@@ -35,3 +39,9 @@ description: Use when the user asks to convene project experts, run a multi-doma
 
 ## Nguyên tắc Chống Ảo giác
 - Cấm nhận xét chung chung không dẫn chứng. Mọi phát hiện phải kèm đường dẫn file, tên symbol/bảng/endpoint thật, hoặc output log lệnh kiểm chứng.
+
+## Ưu tiên CodeGraph khi rà soát (Bắt buộc)
+- Trước khi mở file để audit, gọi `codegraph_explore` (MCP) hoặc `codegraph explore "<query>" --path "<workspace>"` để lấy source + call path + blast radius trong 1 lượt.
+- Luôn truyền `projectPath` tuyệt đối của workspace; nếu tool báo chưa có `.codegraph/` thì quay về `Read`/`Grep` cho phiên đó.
+- Vẫn đọc trực tiếp `AGENTS.md`, `docs/`, `PROJECT_*.md`, `ARCHITECTURE.md` và file cấu hình — CodeGraph không index các loại này.
+- CodeGraph không thay thế kiểm thử: mọi kết luận vẫn phải kèm output `php artisan test` / `flutter analyze` / `python -m unittest`.

@@ -3,6 +3,23 @@ Script tự động sinh bộ ảnh biển số xe mẫu đạt chuẩn Thông t
 Phục vụ kiểm thử nhận diện biển số (ALPR) và đóng/mở cổng Barie Bến xe Huế.
 """
 
+
+import sys
+
+
+def _configure_console_encoding() -> None:
+    """Force UTF-8 console output so Vietnamese log lines never crash on cp1258."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
+_configure_console_encoding()
+
 import os
 from PIL import Image, ImageDraw, ImageFont
 

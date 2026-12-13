@@ -6,6 +6,23 @@ Mô phỏng luồng phát sự kiện đọc thẻ RFID EPC Gen2 từ đầu đ�
 hỗ trợ kiểm thử tải, lọc trùng và các kịch bản thực tế tại cổng bến.
 """
 
+
+import sys
+
+
+def _configure_console_encoding() -> None:
+    """Force UTF-8 console output so Vietnamese log lines never crash on cp1258."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
+_configure_console_encoding()
+
 import argparse
 import json
 import random

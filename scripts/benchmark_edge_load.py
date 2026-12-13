@@ -12,6 +12,23 @@ Edge Load Benchmark Runner — F2
   - Mặc định dùng video Imou 3K (2880x1620 @ 20fps) có cả cảnh xe và cảnh vắng (Spaced30s)
 """
 
+
+import sys
+
+
+def _configure_console_encoding() -> None:
+    """Force UTF-8 console output so Vietnamese log lines never crash on cp1258."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
+_configure_console_encoding()
+
 import argparse
 import csv
 import ctypes

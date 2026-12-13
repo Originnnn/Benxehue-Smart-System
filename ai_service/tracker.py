@@ -38,12 +38,39 @@ class TrackedVehicle:
         # Temporal Majority Voting cho biển số qua nhiều frame
         self.plate_votes: List[Tuple[str, float, str]] = []
         self.plate_vote_weights: List[float] = []
+        self.plate_vote_sharpnesses: List[float] = []
+        self.raw_ocr_candidates: List[Tuple[str, float]] = []
         self.emitted_plate: Optional[str] = None
         self.first_anchor_y: float = float(bbox[3])
         self.last_anchor_y: float = float(bbox[3])
+        # Tiến độ tiến vào barie ổn định: giữ mốc sâu nhất đã đạt (y tăng về phía barie),
+        # để xe tiến đủ ngưỡng rồi phanh dừng/dao động nhẹ KHÔNG bị coi là "stationary".
+        self.max_anchor_y: float = float(bbox[3])
         self.pre_read_plate: Optional[str] = None
         self.pre_read_plate_area: float = 0.0
+        self.has_entered_trigger: bool = False
         self.trigger_zone_hits: int = 0
+        self.last_trigger_frame_seq: int = -1
+        # Đếm số lần đứng chờ trong trigger_zone (fallback UNVERIFIED cho trực ban).
+        self.stationary_wait_hits: int = 0
+        self.last_stationary_frame_seq: int = -1
+        self.bbox_history: List[List[int]] = [list(bbox)]
+        self.step_ious: List[float] = []
+        self.last_trigger_snapshot: Optional[Dict] = None
+        # Track có từng được ghép với biển số hay không (xe bị che biển => False).
+        self.has_plate: bool = False
+        # Xe phía trước bị xe sau (không biển) bám sát/chồng mép => cảnh báo an ninh.
+        self.has_occluded_tailgater: bool = False
+        self.trailing_tailgater_id: Optional[int] = None
+
+    def record_raw_ocr_candidate(self, text: str, confidence: float) -> None:
+        """Lưu ứng viên OCR thô khi chưa đạt ngưỡng min_ocr_conf để đính kèm UNVERIFIED."""
+        cleaned = (text or "").strip().upper()
+        if not cleaned or cleaned in ("UNKNOWN", "UNVERIFIED"):
+            return
+        self.raw_ocr_candidates.append((cleaned, float(confidence)))
+        if len(self.raw_ocr_candidates) > 10:
+            self.raw_ocr_candidates = self.raw_ocr_candidates[-10:]
 
     def record_plate_vote(
         self,
@@ -56,29 +83,129 @@ class TrackedVehicle:
         if not plate_number or plate_number == "UNKNOWN":
             return
         conf = float(confidence)
-        sharp_bonus = 1.0 + min(max(float(sharpness), 0.0), 500.0) / 500.0
+        sharp_val = max(0.0, float(sharpness))
+        sharp_bonus = 1.0 + min(sharp_val, 500.0) / 500.0
         self.plate_votes.append((plate_number, conf, plate_color))
         self.plate_vote_weights.append(conf * sharp_bonus)
+        self.plate_vote_sharpnesses.append(sharp_val)
         if len(self.plate_votes) > 15:
             self.plate_votes = self.plate_votes[-15:]
             self.plate_vote_weights = self.plate_vote_weights[-15:]
+            self.plate_vote_sharpnesses = self.plate_vote_sharpnesses[-15:]
+
+    def _select_active_votes(
+        self,
+        use_sharpness_filter: bool = False,
+        sharp_filter_ratio: float = 0.55,
+        sharp_filter_min_frames: int = 3,
+    ) -> List[Tuple[str, float, str, float]]:
+        """Chuẩn hóa danh sách phiếu, tùy chọn lọc adaptive các frame nhòe trước khi bầu."""
+        entries: List[Tuple[str, float, str, float, float]] = []
+        for idx, (plate_number, confidence, plate_color) in enumerate(self.plate_votes):
+            conf = float(confidence)
+            sharp = (
+                float(self.plate_vote_sharpnesses[idx])
+                if idx < len(self.plate_vote_sharpnesses)
+                else 0.0
+            )
+            weight = (
+                float(self.plate_vote_weights[idx])
+                if idx < len(self.plate_vote_weights)
+                else conf
+            )
+            entries.append((plate_number, conf, plate_color, weight, sharp))
+
+        if not use_sharpness_filter or not entries:
+            return [(p, c, col, w) for p, c, col, w, _ in entries]
+
+        max_sharp = max(s for _, _, _, _, s in entries)
+        if max_sharp <= 0.0:
+            return [(p, c, col, w) for p, c, col, w, _ in entries]
+
+        threshold = max_sharp * max(0.05, min(float(sharp_filter_ratio), 0.95))
+        sharp_subset = [item for item in entries if item[4] >= threshold]
+        if len(sharp_subset) < max(1, int(sharp_filter_min_frames)):
+            # Khi track chưa có đủ frame nét hơn ngưỡng, giữ toàn bộ phiếu nhưng tăng trọng số frame nét hơn.
+            return [
+                (p, c, col, w * (1.0 + s / max(1.0, max_sharp)))
+                for p, c, col, w, s in entries
+            ]
+
+        return [
+            (p, c, col, w * (1.0 + s / max(1.0, max_sharp)))
+            for p, c, col, w, s in sharp_subset
+        ]
+
+    def get_best_candidate_plate(
+        self,
+        use_sharpness_filter: bool = False,
+        sharp_filter_ratio: float = 0.55,
+        sharp_filter_min_frames: int = 3,
+    ) -> Optional[Dict]:
+        """Trả về ứng viên biển số tốt nhất ngay cả khi không đủ đồng thuận phiếu."""
+        active_votes = self._select_active_votes(
+            use_sharpness_filter=use_sharpness_filter,
+            sharp_filter_ratio=sharp_filter_ratio,
+            sharp_filter_min_frames=sharp_filter_min_frames,
+        )
+        if active_votes:
+            grouped: Dict[str, Dict] = {}
+            for plate_number, confidence, plate_color, weight in active_votes:
+                entry = grouped.setdefault(
+                    plate_number,
+                    {"confs": [], "weights": [], "colors": {}},
+                )
+                entry["confs"].append(confidence)
+                entry["weights"].append(weight)
+                entry["colors"][plate_color] = entry["colors"].get(plate_color, 0) + 1
+
+            best_entry = max(
+                grouped.items(),
+                key=lambda kv: (
+                    sum(kv[1]["weights"]),
+                    len(kv[1]["confs"]),
+                    max(kv[1]["confs"]),
+                ),
+            )
+            plate_num, data = best_entry
+            best_color = max(data["colors"].items(), key=lambda item: item[1])[0]
+            return {
+                "plate_number": plate_num,
+                "confidence": round(float(max(data["confs"])), 3),
+                "plate_color": best_color,
+                "votes": len(data["confs"]),
+            }
+
+        if self.raw_ocr_candidates:
+            best_raw, best_raw_conf = max(self.raw_ocr_candidates, key=lambda item: item[1])
+            return {
+                "plate_number": best_raw,
+                "confidence": round(float(best_raw_conf), 3),
+                "plate_color": "white",
+                "votes": 1,
+            }
+        return None
 
     def get_consensus_plate(
         self,
         min_votes: int = 2,
         allow_char_consensus: bool = False,
+        use_sharpness_filter: bool = False,
+        sharp_filter_ratio: float = 0.55,
+        sharp_filter_min_frames: int = 3,
     ) -> Optional[Dict]:
         """Trả về biển số đồng thuận nếu đạt đủ số phiếu tối thiểu (ưu tiên trọng số độ nét)."""
         if not self.plate_votes:
             return None
 
+        active_votes = self._select_active_votes(
+            use_sharpness_filter=use_sharpness_filter,
+            sharp_filter_ratio=sharp_filter_ratio,
+            sharp_filter_min_frames=sharp_filter_min_frames,
+        )
+
         grouped: Dict[str, Dict] = {}
-        for idx, (plate_number, confidence, plate_color) in enumerate(self.plate_votes):
-            weight = (
-                self.plate_vote_weights[idx]
-                if idx < len(self.plate_vote_weights)
-                else float(confidence)
-            )
+        for plate_number, confidence, plate_color, weight in active_votes:
             entry = grouped.setdefault(
                 plate_number,
                 {"confs": [], "weights": [], "colors": {}},
@@ -111,15 +238,11 @@ class TrackedVehicle:
             return None
 
         min_char_votes = max(3, min_votes + 1)
-        high_votes = []
-        for idx, (p, c, col) in enumerate(self.plate_votes):
-            if float(c) >= 0.65 and p:
-                w = (
-                    float(self.plate_vote_weights[idx])
-                    if idx < len(self.plate_vote_weights)
-                    else float(c)
-                )
-                high_votes.append((p, float(c), col, w))
+        high_votes = [
+            (p, float(c), col, float(w))
+            for p, c, col, w in active_votes
+            if float(c) >= 0.65 and p
+        ]
         if len(high_votes) < min_char_votes:
             return None
 
@@ -175,6 +298,14 @@ class TrackedVehicle:
         }
 
     def update(self, bbox: List[int], class_name: str, confidence: float):
+        step_iou = VehicleTracker.compute_iou(self.bbox, bbox)
+        self.step_ious.append(step_iou)
+        if len(self.step_ious) > 20:
+            self.step_ious = self.step_ious[-20:]
+        self.bbox_history.append(list(bbox))
+        if len(self.bbox_history) > 20:
+            self.bbox_history = self.bbox_history[-20:]
+
         self.bbox = bbox
         self.class_name = class_name
         self.confidence = confidence
@@ -182,6 +313,22 @@ class TrackedVehicle:
         self.age += 1
         self.time_since_update = 0
         self.last_anchor_y = float(bbox[3])
+        self.max_anchor_y = max(float(self.max_anchor_y), float(bbox[3]))
+
+    def is_bbox_stable(self, min_hits: int = 3, min_mean_iou: float = 0.35) -> bool:
+        """Kiểm tra track có đủ số frame và quỹ đạo bbox liên tục ổn định hay không."""
+        if self.hits < min_hits or len(self.step_ious) < max(1, min_hits - 1):
+            return False
+        mean_iou = sum(self.step_ious) / float(len(self.step_ious))
+        if mean_iou < min_mean_iou:
+            return False
+        if len(self.bbox_history) >= 2:
+            b1, b2 = self.bbox_history[-2], self.bbox_history[-1]
+            a1 = max(1.0, float((b1[2] - b1[0]) * (b1[3] - b1[1])))
+            a2 = max(1.0, float((b2[2] - b2[0]) * (b2[3] - b2[1])))
+            if max(a1, a2) / min(a1, a2) > 3.5:
+                return False
+        return True
 
     def is_retreating(self, frame_height: int, margin_ratio: float = 0.06) -> bool:
         """Tra ve True neu xe di lui ro ret len tren (ra xa cong) qua nguong margin_ratio."""
@@ -190,10 +337,14 @@ class TrackedVehicle:
         return (self.last_anchor_y - self.first_anchor_y) < -(float(frame_height) * float(margin_ratio))
 
     def is_advancing(self, frame_height: int, min_forward_ratio: float = 0.025) -> bool:
-        """Tra ve True neu xe di chuyen tien xuong huong barie it nhat min_forward_ratio chieu cao khung hinh."""
+        """True nếu xe đã tiến về phía barie đủ ngưỡng (dùng mốc sâu nhất max_anchor_y).
+
+        Dùng max_anchor_y thay vì last_anchor_y để xe đã tiến đủ rồi phanh dừng/dao động
+        bbox nhẹ tại barie vẫn được coi là đã tiến (không rơi oan vào "stationary").
+        """
         if self.hits < 2 or frame_height <= 0:
             return False
-        return (self.last_anchor_y - self.first_anchor_y) >= (float(frame_height) * float(min_forward_ratio))
+        return (self.max_anchor_y - self.first_anchor_y) >= (float(frame_height) * float(min_forward_ratio))
 
     def evaluate_and_update_plate(self, plate_crop: np.ndarray, plate_bbox: List[int], plate_conf: float):
         """
@@ -251,6 +402,7 @@ class VehicleTracker:
         self.min_hits = min_hits
         self.next_track_id = 1
         self.tracks: List[TrackedVehicle] = []
+        self.last_expired_tracks: List[TrackedVehicle] = []
 
     def update(
         self,
@@ -297,6 +449,7 @@ class VehicleTracker:
                         class_name=match["vehicle"]["class_name"],
                         confidence=match["vehicle"]["confidence"]
                     )
+                    track.has_plate = True
                     track.evaluate_and_update_plate(
                         plate_crop=match["plate"]["crop"],
                         plate_bbox=match["plate"]["bbox"],
@@ -316,6 +469,7 @@ class VehicleTracker:
                 confidence=match["vehicle"]["confidence"]
             )
             self.next_track_id += 1
+            new_track.has_plate = True
             new_track.evaluate_and_update_plate(
                 plate_crop=match["plate"]["crop"],
                 plate_bbox=match["plate"]["bbox"],
@@ -362,7 +516,8 @@ class VehicleTracker:
                     )
                     self.next_track_id += 1
 
-        # Xóa các track quá hạn (mất dấu quá max_age frames)
+        # Tách riêng các track vừa hết hạn để pipeline có thể phát UNVERIFIED nếu track đủ ổn định trong trigger_zone
+        self.last_expired_tracks = [t for t in self.tracks if t.time_since_update > self.max_age]
         self.tracks = [t for t in self.tracks if t.time_since_update <= self.max_age]
 
         # Kiểm tra hành vi bám đuôi (Tailgating) giữa các track đang active
@@ -372,39 +527,63 @@ class VehicleTracker:
 
     def _detect_tailgating(self):
         """
-        Phát hiện xe bám đuôi: Hai xe cùng làn (độ lệch tâm X nhỏ)
-        và khoảng cách theo trục Y (hướng di chuyển vào cổng) quá ngắn.
+        Phát hiện xe bám đuôi THEO ĐÚNG CHIỀU DI CHUYỂN CỦA CAMERA CỔNG.
+
+        Hệ tọa độ camera cổng: trục y tăng dần về phía barie, nên xe PHÍA TRƯỚC (lead)
+        có bbox[3] LỚN HƠN; xe phía sau (trailing) có bbox[3] nhỏ hơn. Mặc định chỉ gắn
+        cờ cho xe sau để 2 xe xếp hàng bình thường không làm xe đầu bị Laravel khóa
+        HOLD_SECURITY_ALERT. Ngoại lệ: nếu xe sau KHÔNG đọc được biển (bị che) và dính
+        sát/chồng mép xe trước thì đánh dấu cả xe trước (has_occluded_tailgater) để
+        không lọt trạm.
         """
         active_tracks = [t for t in self.tracks if t.time_since_update == 0]
-        for i in range(len(active_tracks)):
-            active_tracks[i].is_tailgating = False
-            active_tracks[i].tailgating_target_id = None
+        for track in active_tracks:
+            track.is_tailgating = False
+            track.tailgating_target_id = None
+            track.has_occluded_tailgater = False
+            track.trailing_tailgater_id = None
 
         for i in range(len(active_tracks)):
             for j in range(i + 1, len(active_tracks)):
                 t1, t2 = active_tracks[i], active_tracks[j]
-                # t1_center_x, t2_center_x
                 t1_cx = (t1.bbox[0] + t1.bbox[2]) / 2.0
                 t2_cx = (t2.bbox[0] + t2.bbox[2]) / 2.0
-
                 w1 = t1.bbox[2] - t1.bbox[0]
                 w2 = t2.bbox[2] - t2.bbox[0]
                 avg_w = (w1 + w2) / 2.0
 
                 # Xe cùng làn nếu tâm X lệch dưới 40% bề rộng xe
-                if abs(t1_cx - t2_cx) < (avg_w * 0.40):
-                    # Khoảng cách theo trục dọc Y
-                    h1 = t1.bbox[3] - t1.bbox[1]
-                    h2 = t2.bbox[3] - t2.bbox[1]
-                    avg_h = (h1 + h2) / 2.0
+                if abs(t1_cx - t2_cx) >= (avg_w * 0.40):
+                    continue
 
-                    gap_y = abs((t1.bbox[1] + t1.bbox[3]) / 2.0 - (t2.bbox[1] + t2.bbox[3]) / 2.0)
-                    if gap_y < (avg_h * 1.35):
-                        # Bám đuôi sát nguy hiểm!
-                        t1.is_tailgating = True
-                        t1.tailgating_target_id = t2.track_id
-                        t2.is_tailgating = True
-                        t2.tailgating_target_id = t1.track_id
+                h1 = t1.bbox[3] - t1.bbox[1]
+                h2 = t2.bbox[3] - t2.bbox[1]
+                avg_h = max(1.0, (h1 + h2) / 2.0)
+                gap_y = abs((t1.bbox[1] + t1.bbox[3]) / 2.0 - (t2.bbox[1] + t2.bbox[3]) / 2.0)
+                if gap_y >= (avg_h * 1.35):
+                    continue
+
+                # y lớn hơn = gần barie hơn = xe phía trước.
+                if float(t1.bbox[3]) >= float(t2.bbox[3]):
+                    lead, trailing = t1, t2
+                else:
+                    lead, trailing = t2, t1
+
+                # Mặc định: chỉ xe phía sau bị gắn cờ bám đuôi.
+                trailing.is_tailgating = True
+                trailing.tailgating_target_id = lead.track_id
+
+                # Xe sau bị che biển + dính sát/chồng mép => cảnh báo an ninh cho xe trước.
+                if trailing.has_plate:
+                    continue
+                contact_margin = 0.15 * avg_h
+                edge_contact = float(trailing.bbox[3]) >= (float(lead.bbox[1]) - contact_margin)
+                overlap = self.compute_iou(lead.bbox, trailing.bbox) >= 0.05
+                if edge_contact or overlap:
+                    lead.has_occluded_tailgater = True
+                    lead.trailing_tailgater_id = trailing.track_id
+                    lead.is_tailgating = True
+                    lead.tailgating_target_id = trailing.track_id
 
     @staticmethod
     def compute_iou(boxA: List[int], boxB: List[int]) -> float:

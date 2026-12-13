@@ -3,6 +3,14 @@ Hardware-Agnostic Device Selection & ONNX Runtime Helpers (GPU-First with CPU Fa
 Author: Vo Van Hung (22IT126 - VKU)
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import os
 from typing import Any, List, Optional, Sequence, Tuple
 
@@ -23,6 +31,22 @@ _PROVIDER_LABELS = {
     "OpenVINOExecutionProvider": "GPU/NPU (OpenVINO)",
     "CPUExecutionProvider": "CPU",
 }
+
+
+def env_flag(name: str, default: bool = False) -> bool:
+    """Đọc cờ boolean từ biến môi trường: '1/true/yes/on' = bật, rỗng/khác = tắt."""
+    raw = os.getenv(name)
+    if raw is None or not str(raw).strip():
+        return bool(default)
+    return str(raw).strip().lower() in ("1", "true", "yes", "on")
+
+
+def allow_mock_mode() -> bool:
+    """Chỉ cho phép rơi về chế độ Mock khi bật ALPR_ALLOW_MOCK=1 (dev/kiểm thử).
+
+    Dùng chung cho detector.py và ocr_engine.py để tránh lặp logic và tránh lệch hành vi.
+    """
+    return env_flag("ALPR_ALLOW_MOCK", default=False)
 
 
 def normalize_device_preference(device: Optional[str] = None) -> str:

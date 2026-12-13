@@ -4,6 +4,15 @@ Author: Vo Van Hung (22IT126 - VKU)
 Graduation Thesis: Smart Bus Station Non-Stop Vehicle Identification
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
+import logging
 import os
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -11,6 +20,7 @@ import numpy as np
 
 try:
     from ai_service.device_utils import (
+        allow_mock_mode,
         create_ort_session,
         describe_provider,
         normalize_device_preference,
@@ -19,12 +29,16 @@ try:
     from ai_service.roi_zone import GateZoneConfig
 except ImportError:
     from device_utils import (
+        allow_mock_mode,
         create_ort_session,
         describe_provider,
         normalize_device_preference,
         resolve_torch_device,
     )
     from roi_zone import GateZoneConfig
+
+
+logger = logging.getLogger("alpr.detector")
 
 
 class _BoxCoordTensor:
@@ -281,56 +295,84 @@ class VehicleAndPlateDetector:
         return str(p)
 
     def _load_single_model(self, model_path: str, default_imgsz: int):
-        """Nạp 1 model YOLO: ưu tiên ONNX Runtime GPU-first với file .onnx, fallback Ultralytics YOLO."""
+        """Nạp 1 model YOLO: ONNX Runtime GPU-first cho file .onnx (lỗi là raise), Ultralytics YOLO cho file .pt."""
         if model_path.endswith(".onnx"):
             try:
                 model = _OnnxYoloModel(model_path, device=self.device, default_imgsz=default_imgsz)
                 return model, "onnx", model.active_provider
             except Exception as exc:
-                print(f"[Detector] Lỗi nạp ONNX trực tiếp ({exc}), fallback Ultralytics...")
+                # device_utils đã thử GPU rồi CPU trước khi tới đây; Ultralytics cho file .onnx
+                # cũng chạy qua ONNX Runtime nên không thể cứu file hỏng/không tương thích.
+                # Fail-fast thay vì nuốt lỗi rồi để service "sống" mà inference chết.
+                raise RuntimeError(f"Không nạp được ONNX model {model_path}: {exc}") from exc
 
         from ultralytics import YOLO
 
         model = YOLO(model_path, task="detect")
-        if model_path.endswith(".onnx"):
-            return model, "onnx", "CPUExecutionProvider"
         torch_dev = resolve_torch_device(self.device)
         return model, "pytorch", torch_dev
 
     def _load_models(self):
-        """Tải mô hình YOLOv8 qua ONNX Runtime (ưu tiên GPU) hoặc PyTorch; fallback sang Mock nếu thiếu file."""
+        """Nạp YOLOv8 (ONNX ưu tiên GPU / PyTorch) và model biển số.
+
+        FAIL-FAST: thiếu weights hoặc lỗi import/runtime/load đều raise ngay khi khởi tạo.
+        Chỉ được rơi về mock heuristic khi bật ALPR_ALLOW_MOCK=1 (dev/kiểm thử) và bắt
+        buộc ghi log WARNING để không ai nhầm production đang chạy model thật.
+        """
         resolved_vehicle = self._resolve_model_path(self.vehicle_model_path)
         resolved_plate = self._resolve_model_path(self.plate_model_path) if self.plate_model_path else None
 
+        problems: List[str] = []
+        if not Path(resolved_vehicle).exists():
+            problems.append(f"thiếu vehicle weights: {resolved_vehicle}")
+        if not resolved_plate:
+            problems.append("chưa cấu hình plate_model (weights biển số là bắt buộc)")
+        elif not Path(resolved_plate).exists():
+            problems.append(f"thiếu plate weights: {resolved_plate}")
+        if problems:
+            self._fallback_or_raise("; ".join(problems))
+            return
+
         try:
-            if Path(resolved_vehicle).exists():
-                self.vehicle_model, self.backend, provider_or_dev = self._load_single_model(resolved_vehicle, 640)
-                self.vehicle_model_path = resolved_vehicle
-                if self.backend == "onnx":
-                    self.execution_provider = provider_or_dev
-                    self.device_label = describe_provider(self.execution_provider)
-                else:
-                    self.torch_device = provider_or_dev
-                    self.device_label = "GPU (CUDA)" if "cuda" in self.torch_device else "CPU"
+            self.vehicle_model, self.backend, provider_or_dev = self._load_single_model(resolved_vehicle, 640)
+            self.vehicle_model_path = resolved_vehicle
+            if self.backend == "onnx":
+                self.execution_provider = provider_or_dev
+                self.device_label = describe_provider(self.execution_provider)
             else:
-                self.is_mock = True
+                self.torch_device = provider_or_dev
+                self.device_label = "GPU (CUDA)" if "cuda" in self.torch_device else "CPU"
 
-            if resolved_plate and Path(resolved_plate).exists():
-                self.plate_imgsz = 416 if "best_hue_gate" in Path(resolved_plate).name.lower() else 640
-                self.plate_model, _, _ = self._load_single_model(resolved_plate, self.plate_imgsz)
-                self.plate_model_path = resolved_plate
-            elif resolved_plate:
-                self.plate_model = None
-        except Exception:
-            # Fallback sang Mock Heuristic khi chạy trên môi trường dev chưa tải weights
+            self.plate_imgsz = 416 if "best_hue_gate" in Path(resolved_plate).name.lower() else 640
+            self.plate_model, _, _ = self._load_single_model(resolved_plate, self.plate_imgsz)
+            self.plate_model_path = resolved_plate
+        except Exception as exc:
+            self.vehicle_model = None
+            self.plate_model = None
+            self._fallback_or_raise(f"lỗi nạp model: {exc}")
+            return
+
+        if self.vehicle_model is None or self.plate_model is None:
+            self.vehicle_model = None
+            self.plate_model = None
+            self._fallback_or_raise("model rỗng sau khi nạp")
+
+    def _fallback_or_raise(self, reason: str) -> None:
+        """Rơi về mock heuristic CHỈ khi ALPR_ALLOW_MOCK=1; ngược lại raise RuntimeError rõ ràng."""
+        if allow_mock_mode():
+            logger.warning(
+                "[Detector] Không nạp được model thật (%s) — chuyển sang MOCK heuristic vì ALPR_ALLOW_MOCK=1. "
+                "CHỈ dùng cho kiểm thử, KHÔNG dùng tại cổng thật.",
+                reason,
+            )
             self.is_mock = True
             self.backend = "heuristic_mock"
             self.device_label = "CPU"
-
-        if self.vehicle_model is None:
-            self.is_mock = True
-            self.backend = "heuristic_mock"
-            self.device_label = "CPU"
+            return
+        raise RuntimeError(
+            "[Detector] Khởi tạo thất bại, không được phép chạy mock: "
+            f"{reason}. Đặt ALPR_ALLOW_MOCK=1 nếu thật sự muốn chạy mock (chỉ kiểm thử)."
+        )
 
     def detect(
         self,
@@ -579,8 +621,10 @@ class VehicleAndPlateDetector:
                     })
                 matches = self.associate_plate_to_vehicle(vehicles, plates)
 
-        except Exception as e:
-            print(f"[Detector] Inference error: {e}")
+        except Exception as exc:
+            # KHÔNG nuốt lỗi inference: nổi lên process_frame() để bộ đếm lỗi liên tiếp xử lý.
+            logger.error("[Detector] Lỗi suy luận trên khung hình: %s", exc, exc_info=True)
+            raise
 
         return {"vehicles": vehicles, "plates": plates, "matches": matches}
 

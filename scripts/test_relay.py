@@ -13,6 +13,23 @@ Sử dụng:
     python scripts/test_relay.py --channel 1         # Kênh 1 (mặc định)
 """
 
+
+import sys
+
+
+def _configure_console_encoding() -> None:
+    """Force UTF-8 console output so Vietnamese log lines never crash on cp1258."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
+_configure_console_encoding()
+
 import sys
 import time
 import argparse

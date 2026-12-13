@@ -74,7 +74,7 @@ graph TD
     *   *Mục tiêu tổng quát*: Xây dựng hệ thống nhận diện phương tiện không dừng thông minh kết hợp RFID UHF và Thị giác máy tính ALPR cho Bến xe Huế.
     *   *Mục tiêu cụ thể*: Chống đọc trùng RFID ($\Delta t$), nhận diện biển số đạt độ chính xác cao, tự động hạch toán ví fleet và thanh toán động VietQR.
 *   **Đối tượng và Phạm vi nghiên cứu**:
-    *   *Đối tượng*: Sóng vô tuyến UHF EPC Gen2 (920-925 MHz), luồng video CCTV RTSP Full HD/2K, biển số xe cơ giới theo Thông tư 24/2023/TT-BCA.
+    *   *Đối tượng*: Sóng vô tuyến UHF EPC Gen2 (918,4–923 MHz theo TCVN), luồng video CCTV RTSP Full HD/2K, biển số xe cơ giới theo Thông tư 24/2023/TT-BCA.
     *   *Phạm vi*: Cổng kiểm soát số 01 (Làn vào & Làn ra) tại Bến xe phía Nam Huế.
 *   **Phương pháp nghiên cứu**:
     *   Phương pháp nghiên cứu lý thuyết (Lý thuyết sóng RF, xử lý ảnh số, Deep Learning Object Detection).
@@ -96,7 +96,7 @@ graph TD
 
 ### 1.2. Cơ sở lý thuyết về Công nghệ RFID băng tần siêu cao (UHF RFID)
 *   1.2.1. Cấu trúc hệ thống RFID UHF thụ động (Passive UHF) và tiêu chuẩn giao thức EPCglobal Class 1 Gen 2 (ISO/IEC 18000-6C).
-*   1.2.2. Dải băng tần vận hành tại Việt Nam (920 – 925 MHz theo Quy chuẩn QCVN của Bộ TT&TT).
+*   1.2.2. Dải băng tần vận hành tại Việt Nam (918,4 – 923 MHz theo Thông tư 08/2021/TT-BTTTT — thiết bị nhận dạng vô tuyến điện, ≤ 500 mW ERP).
 *   1.2.3. Cường độ tín hiệu nhận được (RSSI) và hiện tượng đa đường (Multipath fading).
 *   1.2.4. Cơ chế chống va chạm (Anti-collision protocols: Q-Algorithm, Slotted ALOHA).
 *   1.2.5. Các yếu tố vật lý ảnh hưởng đến bến xe: Phản xạ kim loại thân vỏ xe khách, hấp thụ sóng do nước mưa, góc phân cực của ăng-ten (Circular vs Linear Polarization).

@@ -6,6 +6,14 @@ Chuyển tiếp luồng RTSP từ Camera IP Imou (Cổng Vào / Cổng Ra) sang 
 để hiển thị trực tiếp trên trình duyệt tại /admin/gate-monitor.
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import argparse
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

@@ -8,6 +8,14 @@ High-Performance Threaded RTSP Stream Reader
 - Hỗ trợ trích xuất ảnh snapshot và kiểm tra sức khỏe thiết bị.
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import logging
 import os
 import sys

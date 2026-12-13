@@ -12,6 +12,14 @@ Author: Vo Van Hung (22IT126 - VKU)
 Graduation Thesis: Smart Bus Station Non-Stop Vehicle Identification
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import os
 import re
 from pathlib import Path

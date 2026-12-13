@@ -246,7 +246,7 @@ Gói ứng dụng Android hoàn chỉnh (**Release APK**, mã định danh `vn.b
 | :--- | :--- | :--- |
 | **Phạm vi áp dụng** | 02 Làn xe Cổng chính số 01 (Vào/Ra) & Lối đi xe máy Cán bộ Nhân viên | Toàn bộ các cổng bến xe khách liên tỉnh, xe buýt nội tỉnh và bãi đỗ lưu xe |
 | **Công nghệ lõi kích hoạt** | **Thị giác máy tính ALPR (YOLOv8n + PaddleOCR + Sửa lỗi Thông tư 24)** | **Dung hợp Đa cảm biến (Multi-sensor Fusion: ALPR kết hợp RFID UHF)** |
-| **Thiết bị tại cổng** | 02 Camera Imou Bullet 2E (đang lắp đặt), Máy chủ xử lý AI, Barie hiện hữu | Bổ sung 02 Đầu đọc thẻ RFID UHF tầm xa ($865 - 868\text{ MHz}$), Ăng-ten phân cực tròn $9\text{ dBi}$, Module USB Relay kích mở barie |
+| **Thiết bị tại cổng** | 02 Camera Imou Bullet 2E (đang lắp đặt), Máy chủ xử lý AI, Barie hiện hữu | Bổ sung 02 Đầu đọc thẻ RFID UHF tầm xa ($918{,}4 - 923\text{ MHz}$), Ăng-ten phân cực tròn $9\text{ dBi}$, Module USB Relay kích mở barie |
 | **Phương thức thu cước** | Trừ tự động ví Fleet Wallet qua nhận diện biển số; hiển thị VietQR cho xe vãng lai | Thu cước hoàn toàn không dừng qua thẻ e-Tag định danh kết hợp đối soát biển số |
 | **Mục tiêu then chốt** | Đánh giá độ bền camera ngoài trời miền Trung; tinh chỉnh góc nhìn và độ trễ AI | Tối ưu hóa năng lực thông xe đạt $\le 2.0\text{ s/xe}$, triệt tiêu 100% ùn tắc giờ cao điểm |
 

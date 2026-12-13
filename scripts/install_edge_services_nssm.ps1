@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Cài đặt / Gỡ bỏ các Windows Service chạy 24/7 cho Bến xe Huế bằng NSSM.
     Tự động khởi động cùng Windows & tự restart khi gặp sự cố hoặc mất điện.
@@ -7,6 +7,15 @@ param(
     [string]$NssmPath = "nssm",
     [string]$PhpPath = "php",
     [string]$PythonPath = "python",
+    [string]$RfidInHost = "192.168.1.190",
+    [string]$RfidOutHost = "192.168.1.191",
+    [int]$RfidTcpPort = 9090,
+    # Cấu hình tần số/công suất hợp quy VN (918-923 MHz, ERP <= 500 mW).
+    # Mặc định TẮT: chỉ bật sau khi nhà cung cấp xác nhận mã vùng tần số thực tế của máy.
+    [int]$RfidConfigureRf = 0,
+    [int]$RfidRfRegion = 3,
+    [int]$RfidPowerDbm = 20,
+    [double]$RfidAntennaGainDbi = 9.0,
     [switch]$Uninstall,
     [switch]$DryRun
 )
@@ -18,14 +27,21 @@ if (-not (Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 }
 
+$RfProfileEnv = @(
+    "RFID_S130L_CONFIGURE_RF=$RfidConfigureRf",
+    "RFID_S130L_RF_REGION=$RfidRfRegion",
+    "RFID_S130L_POWER_DBM=$RfidPowerDbm",
+    "RFID_S130L_ANTENNA_GAIN_DBI=$RfidAntennaGainDbi"
+)
+
 $Services = @(
     @{ Name = "BXH_QueueWorker";  Exe = $PhpPath;    Args = "artisan queue:work --sleep=2 --tries=3 --max-time=3600"; WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_Scheduler";    Exe = $PhpPath;    Args = "artisan schedule:work";                                WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_StreamServer"; Exe = $PythonPath; Args = "stream_server.py";                                     WorkDir = (Join-Path $RepoRoot "ai_service") },
     @{ Name = "BXH_AlprIn";       Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_IN_01 --gate in --stream-url http://127.0.0.1:8554/snapshot/CAM_IN_01 --snapshots-dir ../kiosk_rental/public/snapshots";   WorkDir = (Join-Path $RepoRoot "ai_service") },
     @{ Name = "BXH_AlprOut";      Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_OUT_01 --gate out --stream-url http://127.0.0.1:8554/snapshot/CAM_OUT_01 --snapshots-dir ../kiosk_rental/public/snapshots"; WorkDir = (Join-Path $RepoRoot "ai_service") },
-    @{ Name = "BXH_RfidBridgeIn";  Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=in", "RFID_READER_CODE=RFID_IN_01", "RFID_COM_PORT=COM3") },
-    @{ Name = "BXH_RfidBridgeOut"; Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=out", "RFID_READER_CODE=RFID_OUT_01", "RFID_COM_PORT=COM4") },
+    @{ Name = "BXH_RfidBridgeIn";  Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=in", "RFID_READER_CODE=RFID_IN_01", "RFID_DRIVER=s130l", "RFID_TRANSPORT=tcp", "RFID_TCP_HOST=$RfidInHost", "RFID_TCP_PORT=$RfidTcpPort") + $RfProfileEnv },
+    @{ Name = "BXH_RfidBridgeOut"; Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=out", "RFID_READER_CODE=RFID_OUT_01", "RFID_DRIVER=s130l", "RFID_TRANSPORT=tcp", "RFID_TCP_HOST=$RfidOutHost", "RFID_TCP_PORT=$RfidTcpPort") + $RfProfileEnv },
     @{ Name = "BXH_HttpRelay";    Exe = $PythonPath; Args = "http_relay_server.py";                                 WorkDir = (Join-Path $RepoRoot "scripts") }
 )
 

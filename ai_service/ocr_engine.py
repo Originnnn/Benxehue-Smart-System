@@ -4,24 +4,45 @@ Author: Vo Van Hung (22IT126 - VKU)
 Graduation Thesis: Smart Bus Station Non-Stop Vehicle Identification
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
+import logging
+import os
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 from ai_service.plate_parser import PlateParser
 
 try:
     from ai_service.device_utils import (
+        allow_mock_mode,
         describe_provider,
+        env_flag,
         normalize_device_preference,
         resolve_ort_providers,
         resolve_torch_device,
     )
 except ImportError:
     from device_utils import (
+        allow_mock_mode,
         describe_provider,
+        env_flag,
         normalize_device_preference,
         resolve_ort_providers,
         resolve_torch_device,
     )
+
+
+logger = logging.getLogger("alpr.ocr")
+
+# Cờ bật fallback EasyOCR (mặc định TẮT ở production để tránh đứng hình 11-14s/biển
+# do EasyOCR tiếng Anh tổng quát chạy lazy-load ngay giữa ca trực — F2-BUG-01).
+EASYOCR_FALLBACK_ENV = "ALPR_ENABLE_EASYOCR_FALLBACK"
 
 
 class PlateOcrEngine:
@@ -43,7 +64,10 @@ class PlateOcrEngine:
     ):
         self.backend_name = backend
         self.lang = lang
-        self.enable_fallback = enable_fallback
+        # enable_fallback: giữ nguyên tham số cũ (điều khiển Pass 3/lprnet fail-safe).
+        self.enable_fallback = bool(enable_fallback)
+        # Cờ riêng cho EasyOCR: mặc định TẮT; chỉ bật tường minh qua env (xem EASYOCR_FALLBACK_ENV).
+        self.enable_easyocr_fallback = env_flag(EASYOCR_FALLBACK_ENV, default=False)
         self.fast_ocr_model = fast_ocr_model
         self.device = normalize_device_preference(device)
         self.active_provider = "CPUExecutionProvider"
@@ -54,19 +78,57 @@ class PlateOcrEngine:
         self._easyocr_fallback = None
         self.pass3_invoked = 0
         self.pass3_rescued = 0
+        self.is_mock = False
         self.parser = PlateParser()
         # Bảng ký tự chuẩn CSGT Việt Nam (Loại bỏ chữ thường, dấu ngoặc, ký tự lạ)
         self.allowlist = "0123456789ABCDEFGHKLMNPQRSTUVWXYZ.- "
         self._init_backend()
+        # Nếu bật EasyOCR fallback: preload NGAY trong __init__ (không lazy-load giữa ca trực).
+        self._preload_easyocr_fallback_if_enabled()
 
     @property
     def backend(self) -> str:
         return self.backend_name
 
+    def _activate_mock(self, reason: str) -> None:
+        """Kích hoạt mock heuristic + log WARNING (chỉ khi ALPR_ALLOW_MOCK=1)."""
+        logger.warning(
+            "[OCR] Không nạp được OCR backend thật (%s) — chuyển sang MOCK heuristic vì ALPR_ALLOW_MOCK=1. "
+            "CHỈ dùng cho kiểm thử, KHÔNG dùng tại cổng thật.",
+            reason,
+        )
+        self.backend_name = "heuristic_mock"
+        self.is_mock = True
+        self.ocr_instance = None
+        self.fast_ocr_engine = None
+        self.lprnet_engine = None
+        self.device_label = "CPU"
+        self.active_provider = "CPUExecutionProvider"
+
     def _init_backend(self):
-        """Khởi tạo backend OCR theo thứ tự ưu tiên: FastPlateOCR -> LPRNet-VN -> PaddleOCR -> EasyOCR -> Heuristic Mock"""
+        """Khởi tạo backend OCR: FastPlateOCR -> LPRNet-VN -> PaddleOCR -> EasyOCR.
+
+        FAIL-FAST: nếu không backend nào nạp được (hoặc backend được chỉ định rõ nhưng
+        chưa ready) thì raise RuntimeError ngay. Chỉ rơi về heuristic mock khi
+        ALPR_ALLOW_MOCK=1, kèm log WARNING.
+        """
+        requested = self.backend_name
+        explicit = requested != "auto"
+        failures: List[str] = []
+
+        def _handle_failure(backend: str, reason: object) -> None:
+            failures.append(f"{backend}: {reason}")
+            if not explicit:
+                return
+            if allow_mock_mode():
+                return
+            raise RuntimeError(
+                f"[OCR] Không khởi tạo được backend '{backend}': {reason}. "
+                "Đặt ALPR_ALLOW_MOCK=1 nếu thật sự muốn chạy mock (chỉ kiểm thử)."
+            )
+
         # 1. Ưu tiên cao nhất: fast-plate-ocr (ONNX Runtime CCT-S v2, ~7-18ms/biển)
-        if self.backend_name in ["auto", "fast_plate_ocr"]:
+        if requested in ("auto", "fast_plate_ocr"):
             try:
                 from fast_plate_ocr import LicensePlateRecognizer
 
@@ -95,37 +157,36 @@ class PlateOcrEngine:
                     f"[OCR INIT] Đã kích hoạt FastPlateOCR ({self.fast_ocr_model}, Device={self.device_label} [{self.active_provider}])"
                 )
                 return
-            except Exception as e:
-                if self.backend_name == "fast_plate_ocr":
-                    raise
+            except Exception as exc:
+                _handle_failure("fast_plate_ocr", exc)
 
         # 2. Mạng LPRNet chuyên dụng Biển số Việt Nam (lazy EasyOCR fallback khi cần)
-        if self.backend_name in ["auto", "lprnet"]:
+        if requested in ("auto", "lprnet"):
             try:
                 from ai_service.lprnet import LPRNetRecognizer
                 self.lprnet_engine = LPRNetRecognizer(device=self.device)
+            except Exception as exc:
+                _handle_failure("lprnet", exc)
+            else:
                 if self.lprnet_engine.is_ready:
                     self.backend_name = "lprnet"
                     self.active_provider = getattr(self.lprnet_engine, "active_provider", "CPUExecutionProvider")
                     self.device_label = describe_provider(self.active_provider)
                     print(f"[OCR INIT] Đã kích hoạt LPRNet-VN (Device={self.device_label})")
                     return
-            except Exception as e:
-                if self.backend_name == "lprnet":
-                    raise
+                _handle_failure("lprnet", "LPRNet chưa sẵn sàng (is_ready=False)")
 
-        if self.backend_name in ["auto", "paddle"]:
+        if requested in ("auto", "paddle"):
             try:
                 from paddleocr import PaddleOCR
                 # use_angle_cls=True tự động xoay hướng văn bản
                 self.ocr_instance = PaddleOCR(use_angle_cls=True, lang=self.lang, show_log=False)
                 self.backend_name = "paddle"
                 return
-            except Exception:
-                if self.backend_name == "paddle":
-                    raise
+            except Exception as exc:
+                _handle_failure("paddle", exc)
 
-        if self.backend_name in ["auto", "easyocr"]:
+        if requested in ("auto", "easyocr"):
             try:
                 import easyocr
                 use_gpu = resolve_torch_device(self.device) != "cpu"
@@ -137,25 +198,49 @@ class PlateOcrEngine:
                     self.device_label = "CPU"
                 self.backend_name = "easyocr"
                 return
-            except Exception:
-                if self.backend_name == "easyocr":
-                    raise
+            except Exception as exc:
+                _handle_failure("easyocr", exc)
 
-        # Chế độ kiểm thử dự phòng (Heuristic / Mock Backend)
-        self.backend_name = "heuristic_mock"
+        if explicit and requested not in ("fast_plate_ocr", "lprnet", "paddle", "easyocr"):
+            _handle_failure(requested, "backend không được hỗ trợ")
+
+        reason = "; ".join(failures) or "không có backend OCR nào khả dụng"
+        if allow_mock_mode():
+            self._activate_mock(reason)
+            return
+        raise RuntimeError(
+            "[OCR] Khởi tạo thất bại, không được phép chạy mock: "
+            f"{reason}. Đặt ALPR_ALLOW_MOCK=1 nếu thật sự muốn chạy mock (chỉ kiểm thử)."
+        )
+
+    def _preload_easyocr_fallback_if_enabled(self) -> None:
+        """Preload EasyOCR ngay trong __init__ khi ALPR_ENABLE_EASYOCR_FALLBACK=1.
+
+        Mục tiêu: loại bỏ F2-BUG-01 (freeze 11-14s lần đầu gặp biển khó vì lazy-load
+        EasyOCR ngay trong recognize()/process_frame()). Mặc định production TẮT.
+        """
+        if not self.enable_easyocr_fallback:
+            return
+        if self.backend_name == "easyocr" and self.ocr_instance is not None:
+            return
+        try:
+            import easyocr
+
+            print("[OCR INIT] Preload EasyOCR fallback (ALPR_ENABLE_EASYOCR_FALLBACK=1)...", flush=True)
+            self._easyocr_fallback = easyocr.Reader(["en"], gpu=False)
+            print("[OCR INIT] EasyOCR fallback đã sẵn sàng (preload trong __init__).", flush=True)
+        except Exception as exc:  # noqa: BLE001 - fallback là tuỳ chọn, không được giết service
+            logger.warning("[OCR INIT] Không preload được EasyOCR fallback: %s", exc)
+            self._easyocr_fallback = None
 
     def _get_easyocr_fallback(self):
-        """Khởi tạo lười (lazy load) EasyOCR chỉ khi cần fallback fail-safe."""
+        """Trả về EasyOCR fallback đã preload (nếu được bật); TUYỆT ĐỐI không lazy-load tại frame."""
         if not self.enable_fallback:
             return None
         if self.ocr_instance is not None:
             return self.ocr_instance
-        if self._easyocr_fallback is None:
-            try:
-                import easyocr
-                self._easyocr_fallback = easyocr.Reader(['en'], gpu=False)
-            except Exception:
-                return None
+        if not self.enable_easyocr_fallback:
+            return None
         return self._easyocr_fallback
 
     def _run_fast_plate_ocr(self, img: np.ndarray) -> Tuple[str, float]:
@@ -181,8 +266,17 @@ class PlateOcrEngine:
         return plate_str, avg_conf
 
     def _run_easyocr_on(self, img: np.ndarray) -> Tuple[List[str], List[float]]:
-        """Chạy EasyOCR reader trên một ảnh crop và trả về (raw_texts, confidences)."""
-        reader = self.ocr_instance if self.backend_name == "easyocr" else self._get_easyocr_fallback()
+        """Chạy EasyOCR reader trên một ảnh crop và trả về (raw_texts, confidences).
+
+        Chỉ dùng reader đã có sẵn (backend easyocr hoặc preload trong __init__);
+        TUYỆT ĐỐI không lazy-load EasyOCR trong lúc xử lý frame (F2-BUG-01).
+        """
+        if self.backend_name == "easyocr":
+            reader = self.ocr_instance
+        elif self.enable_fallback and self.enable_easyocr_fallback:
+            reader = self._easyocr_fallback
+        else:
+            reader = None
         if reader is None or img is None or img.size == 0:
             return [], []
         texts: List[str] = []

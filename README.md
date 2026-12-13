@@ -1,5 +1,9 @@
 # 🏢 Kiosk Rental System
 
+> 📌 **Tài liệu tổng quan toàn hệ sinh thái (Kiosk + Smart Gate ALPR/RFID + Mobile App), mục tiêu & tiêu chuẩn hoàn thành:** xem [PROJECT_CHARTER.md](./PROJECT_CHARTER.md).  
+> ⚙️ **Quy chuẩn làm việc cho AI Agent & kiểm thử:** xem [AGENTS.md](./AGENTS.md).  
+> 🔎 **Wiki tra hỏi theo từng thành phần (Backend · ALPR · Edge · luồng xuyên service):** xem [docs/wiki/README.md](./docs/wiki/README.md).
+
 [![Laravel](https://img.shields.io/badge/Laravel-13.8-FF2D20?style=flat-square&logo=laravel)](https://laravel.com)
 [![PHP](https://img.shields.io/badge/PHP-8.3+-777BB4?style=flat-square&logo=php)](https://www.php.net)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4.0-38B2AC?style=flat-square&logo=tailwind-css)](https://tailwindcss.com)
@@ -206,12 +210,15 @@ Kiosk_Rental_System/
 ## 📚 10. API & Architecture Documentation
 
 Chi tiết đặc tả kỹ thuật và kiến trúc có thể tham khảo trực tiếp tại:
+* 🔎 **[Wiki tra hỏi theo thành phần](docs/wiki/README.md)** — nguồn **được ưu tiên** vì bám code hiện tại (`file:dòng`), có mục *Ràng buộc và bẫy* + danh sách [câu hỏi cần xác nhận](docs/wiki/cau-hoi-can-xac-nhan.md)
 * [Tài liệu Nghiệp vụ & Yêu cầu (PRD)](docs/01_PRD_Kiosk_Rental_System.md)
 * [Đặc tả Kiến trúc Hệ thống](docs/02_Architecture_and_Stack.md)
 * [Thiết kế Cơ sở dữ liệu (Database Schema)](docs/03_Database_Schema.md)
 * [Đặc tả API Endpoints & Contracts](docs/04_API_Contract.md)
 * [Quy chuẩn Thiết kế Giao diện (UI Guidelines)](docs/05_UI_Design_Guidelines.md)
 * [Hướng dẫn Sử dụng dành cho Admin & Staff (SOP Vận hành)](docs/08_Huong_Dan_Su_Dung_Admin_Staff.md)
+
+> ⚠️ Bốn tài liệu `docs/01`–`docs/04` đã **lỗi thời** (147 ngày, xem [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) mục 7). Chỗ lệch đã đối chiếu được liệt kê ở [phụ lục wiki](docs/wiki/README.md#phụ-lục-mâu-thuẫn-với-docs01docs04).
 
 ### Xác thực API
 Tất cả các yêu cầu API bảo mật sử dụng `Bearer Token` được cấp phát qua **Laravel Sanctum**.

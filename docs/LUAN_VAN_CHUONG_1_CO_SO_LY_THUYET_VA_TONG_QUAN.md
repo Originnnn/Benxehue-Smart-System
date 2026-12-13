@@ -48,7 +48,7 @@ Căn cứ Đề cương chi tiết đã được Hội đồng Khoa Khoa học m
   6. Xây dựng giao diện giám sát thời gian thực (`gate-monitor`) có lớp phủ OSD trực quan.
 * **Phạm vi nghiên cứu**:
   * *Địa điểm thực nghiệm*: Cổng kiểm soát số 01 (Làn vào Ingate và Làn ra Outgate) Bến xe khách phía Nam TP. Huế.
-  * *Đối tượng nghiên cứu*: Chuẩn sóng vô tuyến UHF EPCglobal Class 1 Gen 2 (920 - 925 MHz), luồng video CCTV RTSP Full HD/2K, biển số xe cơ giới theo Thông tư 24/2023/TT-BCA.
+  * *Đối tượng nghiên cứu*: Chuẩn sóng vô tuyến UHF EPCglobal Class 1 Gen 2 (918,4 - 923 MHz theo Thông tư 08/2021/TT-BTTTT), luồng video CCTV RTSP Full HD/2K, biển số xe cơ giới theo Thông tư 24/2023/TT-BCA.
   * *Thời gian thực hiện*: Từ tháng 09/2026 đến tháng 12/2026.
   * *Phương án dự phòng triển khai thực địa*: Đề tài áp dụng lộ trình thí điểm 2 phân kỳ: Phân kỳ 1 thí điểm kiểm soát thẻ RFID trên phương tiện xe máy của Cán bộ Công nhân viên bến xe; Phân kỳ 2 mở rộng liên thông cho toàn bộ xe khách liên tỉnh.
 
@@ -68,7 +68,7 @@ Hệ thống nhận dạng bằng sóng vô tuyến băng tần siêu cao (Ultra
 
 | Thành phần | Đặc tính kỹ thuật | Vai trò trong chu trình truyền thông sóng vô tuyến |
 | :--- | :--- | :--- |
-| **Bộ xử lý RF & DSP** | Tần số 920 - 925 MHz (Quy chuẩn VN), Công suất phát 30 dBm | Phát sóng sóng mang liên tục (CW) và giải điều chế dữ liệu phản xạ |
+| **Bộ xử lý RF & DSP** | Tần số 918,4 - 923 MHz (Thông tư 08/2021/TT-BTTTT); công suất đầu đọc S130L dải 7–30 dBm, **cấu hình vận hành ≤ 20 dBm** để tuân thủ ERP ≤ 500 mW với ăng-ten 9 dBi | Phát sóng sóng mang liên tục (CW) và giải điều chế dữ liệu phản xạ |
 | **Ăng-ten phân cực tròn** | Độ lợi 9 dBi, Góc phủ sóng 65° ngang / 65° dọc | Truyền dẫn trường điện từ năng lượng cao đến vùng quét xe |
 | **Kênh truyền sóng vô tuyến** | Không gian tự do (Khoảng cách nhận diện 3 - 8 mét) | Lan truyền sóng CW cấp nguồn và sóng tán xạ ngược chứa mã EPC |
 | **Ăng-ten thẻ chip (Tag)** | Lưỡng cực (Dipole) gập, nhạy sóng thụ động | Thu nhận năng lượng cảm ứng điện từ để cấp nguồn cho chip bán dẫn |
@@ -85,8 +85,8 @@ Tiêu chuẩn quốc tế **EPCglobal Class 1 Gen 2 (ISO/IEC 18000-6C)** [1] quy
 #### 1.2.2. Dải băng tần vận hành theo Quy chuẩn Việt Nam
 Tần số phát sóng RFID phải tuân thủ nghiêm ngặt quy định quản lý phổ tần số vô tuyến điện của từng quốc gia để tránh can nhiễu với mạng thông tin di động (GSM/LTE/5G) và thông tin quân sự.
 Tại Việt Nam, Bộ Thông tin và Truyền thông ban hành Thông tư số 08/2021/TT-BTTTT quy định dải băng tần cho thiết bị nhận dạng vô tuyến RFID UHF là:
-$$f_{\text{VN}} \in [920.0 - 925.0] \text{ MHz}$$
-với công suất bức xạ đẳng hướng tương đương tối đa (EIRP) cho phép là 2 W (33 dBm) đối với các thiết bị cố định tại trạm kiểm soát giao thông.
+$$f_{\text{VN}} \in [918.4 - 923.0] \text{ MHz}$$
+với công suất phát xạ hiệu dụng tối đa (ERP) cho phép là **500 mW (≈ 27 dBm ERP, tương đương ≈ 29,2 dBm EIRP)** — theo Thông tư 46/2016/TT-BTTTT (sửa đổi bởi Thông tư 18/2018/TT-BTTTT, mục 39 Phụ lục 2) và được hợp nhất tại Thông tư 08/2021/TT-BTTTT.
 
 #### 1.2.3. Cường độ tín hiệu nhận được (RSSI) và Hiện tượng truyền sóng đa đường
 Cường độ tín hiệu nhận được (Received Signal Strength Indicator - RSSI) là chỉ số đo lường công suất tín hiệu phản xạ ngược mà đầu đọc thu được từ thẻ, tính bằng đơn vị dBm.
@@ -96,14 +96,14 @@ $$P_r = \frac{P_t \cdot G_t^2 \cdot G_{tag}^2 \cdot \lambda^4 \cdot \sigma}{(4\p
 
 Bước sóng vô tuyến $\lambda$ được xác định theo vận tốc ánh sáng $c$:
 
-$$\lambda = \frac{c}{f} \approx \frac{3 \times 10^8 \text{ m/s}}{920 \times 10^6 \text{ Hz}} \approx 0.326 \text{ m} \tag{1.2}$$
+$$\lambda = \frac{c}{f} \approx \frac{3 \times 10^8 \text{ m/s}}{920.7 \times 10^6 \text{ Hz}} \approx 0.326 \text{ m} \tag{1.2}$$
 
 *Trong đó:*
 * $P_r$: Công suất tín hiệu đầu đọc nhận được (W).
 * $P_t$: Công suất phát của đầu đọc (W).
 * $G_t$: Hệ số tăng ích của ăng-ten đầu đọc (dBi).
 * $G_{tag}$: Hệ số tăng ích của ăng-ten trên thẻ RFID.
-* $\lambda$: Bước sóng vô tuyến ($\approx 0.326\text{ m}$ tại tần số $920\text{ MHz}$).
+* $\lambda$: Bước sóng vô tuyến ($\approx 0.326\text{ m}$ tại tần số trung tâm $920.7\text{ MHz}$ của dải 918,4–923 MHz).
 * $d$: Khoảng cách giữa ăng-ten đầu đọc và thẻ RFID (m).
 * $\sigma$: Diện tích tán xạ radar hiệu dụng của thẻ (Radar Cross Section - RCS).
 

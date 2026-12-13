@@ -73,6 +73,7 @@ mobile_app/.flutter-plugins-dependencies
 .DS_Store
 Thumbs.db
 desktop.ini
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 .idea/
 .phpunit.result.cache

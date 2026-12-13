@@ -6,6 +6,14 @@ Tiện ích chuẩn bị tập dữ liệu huấn luyện ALPR cho điều kiệ
 - Chia sẵn thư mục train/val chuẩn YOLOv8 (`data.yaml`).
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import argparse
 import os
 import random

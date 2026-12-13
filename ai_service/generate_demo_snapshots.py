@@ -4,6 +4,14 @@ dành cho giao diện Giám sát Cổng Real-time tại Bến xe Huế
 Phục vụ chạy Demo mô phỏng khi chưa lắp camera vật lý
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import os
 from PIL import Image, ImageDraw, ImageFont
 

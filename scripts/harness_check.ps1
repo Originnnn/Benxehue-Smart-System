@@ -4,7 +4,7 @@
     Validates Backend (Laravel), Mobile App (Flutter), AI Vision (Python), and Archify Docs.
 
 .PARAMETER Service
-    Target service to verify: All (default), Backend, Mobile, AI, Archify.
+    Target service to verify: All (default), Backend, Mobile, AI, Edge, Archify.
 
 .EXAMPLE
     powershell ./scripts/harness_check.ps1
@@ -15,7 +15,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet("All", "Backend", "Mobile", "AI", "Archify")]
+    [ValidateSet("All", "Backend", "Mobile", "AI", "Edge", "Archify")]
     [string]$Service = "All"
 )
 
@@ -36,7 +36,7 @@ $hasFailure = $false
 # 1. Backend Verification (Laravel)
 # ----------------------------------------------------
 if ($Service -eq "All" -or $Service -eq "Backend") {
-    Write-Host "`n[1/3] Checking Backend (Laravel 11 / PHP)..." -ForegroundColor Yellow
+    Write-Host "`n[1/4] Checking Backend (Laravel 11 / PHP)..." -ForegroundColor Yellow
     $backendDir = Join-Path $projectRoot "kiosk_rental"
     
     if (Test-Path (Join-Path $backendDir "artisan")) {
@@ -76,7 +76,7 @@ if ($Service -eq "All" -or $Service -eq "Backend") {
 # 2. Mobile App Verification (Flutter)
 # ----------------------------------------------------
 if ($Service -eq "All" -or $Service -eq "Mobile") {
-    Write-Host "`n[2/3] Checking Mobile App (Flutter / Dart)..." -ForegroundColor Yellow
+    Write-Host "`n[2/4] Checking Mobile App (Flutter / Dart)..." -ForegroundColor Yellow
     $mobileDir = Join-Path $projectRoot "mobile_app"
 
     if (Test-Path (Join-Path $mobileDir "pubspec.yaml")) {
@@ -126,7 +126,7 @@ if ($Service -eq "All" -or $Service -eq "Mobile") {
 # 3. AI Service Verification (Python)
 # ----------------------------------------------------
 if ($Service -eq "All" -or $Service -eq "AI") {
-    Write-Host "`n[3/3] Checking AI Vision Service (Python ALPR / YOLOv8)..." -ForegroundColor Yellow
+    Write-Host "`n[3/4] Checking AI Vision Service (Python ALPR / YOLOv8)..." -ForegroundColor Yellow
     $aiDir = Join-Path $projectRoot "ai_service"
     $aiTestScript = Join-Path $aiDir "test_alpr.py"
 
@@ -163,7 +163,46 @@ if ($Service -eq "All" -or $Service -eq "AI") {
 }
 
 # ----------------------------------------------------
-# 4. Archify & Docs Verification
+# 4. Edge RFID Bridge Verification (Python)
+# ----------------------------------------------------
+if ($Service -eq "All" -or $Service -eq "Edge") {
+    Write-Host "`n[4/4] Checking Edge RFID Bridge (Hopeland S130L driver / transports)..." -ForegroundColor Yellow
+    $bridgeTest = Join-Path $projectRoot "scripts\test_rfid_driver_transport.py"
+
+    if (Test-Path $bridgeTest) {
+        Push-Location $projectRoot
+        try {
+            Write-Host "  -> Running python unittest on RFID driver/transport/acceptance tests..." -ForegroundColor Gray
+            $prevErrPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $bridgeOutput = cmd /c "python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance 2>&1"
+            $bridgeExit = $LASTEXITCODE
+            $ErrorActionPreference = $prevErrPref
+
+            if ($bridgeExit -eq 0) {
+                Write-Host "  [PASS] Edge RFID bridge tests passed." -ForegroundColor Green
+                $results["Edge RFID"] = "PASS"
+            } else {
+                Write-Host "  [FAIL] Edge RFID bridge tests failed." -ForegroundColor Red
+                Write-Host $bridgeOutput -ForegroundColor DarkRed
+                $results["Edge RFID"] = "FAIL"
+                $hasFailure = $true
+            }
+        } catch {
+            Write-Host "  [ERROR] Failed to run edge RFID tests: $_" -ForegroundColor Red
+            $results["Edge RFID"] = "ERROR"
+            $hasFailure = $true
+        } finally {
+            Pop-Location
+        }
+    } else {
+        Write-Host "  [SKIP] scripts/test_rfid_driver_transport.py not found." -ForegroundColor DarkGray
+        $results["Edge RFID"] = "SKIPPED"
+    }
+}
+
+# ----------------------------------------------------
+# 5. Archify & Docs Verification
 # ----------------------------------------------------
 if ($Service -eq "Archify") {
     Write-Host "`n[Extra] Checking Archify Global Integration..." -ForegroundColor Yellow

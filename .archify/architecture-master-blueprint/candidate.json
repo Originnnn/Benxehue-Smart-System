@@ -13,7 +13,7 @@
     { "id": "mobile_client", "type": "external", "label": "Flutter 3-Role App", "sublabel": "Fleet, Staff, Merchant", "pos": [610, 140], "size": [180, 60] },
     { "id": "edge_cam", "type": "backend", "label": "RTSP & ALPR Engine", "sublabel": "YOLO + OCR + Tracker", "pos": [900, 70], "size": [180, 60] },
     { "id": "edge_cache", "type": "database", "label": "Edge Offline SQLite", "sublabel": "Whitelist & Buffers", "pos": [1170, 70], "size": [185, 60] },
-    { "id": "edge_rfid", "type": "backend", "label": "RFID & Relay Bridge", "sublabel": "COM3 PK-101U + CH340", "pos": [900, 225], "size": [185, 60] },
+    { "id": "edge_rfid", "type": "backend", "label": "RFID & Relay Bridge", "sublabel": "S130L TCP/IP + CH340", "pos": [900, 225], "size": [185, 60] },
     { "id": "auth_gate", "type": "security", "label": "Auth & Device Guard", "sublabel": "Sanctum, RBAC, HMAC", "pos": [360, 405], "size": [185, 60] },
     { "id": "kiosk_core", "type": "backend", "label": "Kiosk & Billing Core", "sublabel": "Contracts, Rates, Audits", "pos": [85, 535], "size": [195, 68] },
     { "id": "fcm_mail", "type": "messagebus", "label": "Queue, Mail & Push", "sublabel": "DB Notifs, SMTP, FCM", "pos": [365, 535], "size": [180, 68] },

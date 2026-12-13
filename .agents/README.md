@@ -11,21 +11,34 @@ Bộ chuyên gia nắm bản đồ codebase thật, quy tắc bất biến và s
 ### Điều phối Hội đồng
 * **`bxh-expert-council`** ([SKILL.md](./skills/bxh-expert-council/SKILL.md)): Điều phối gọi đích danh 1 chuyên gia, họp Hội đồng song song đa phân hệ, hoặc nạp lỗi thực địa mới vào sổ tay.
 
-### Các Chuyên gia Đang Hoạt động (Giai đoạn 1)
+### Các Chuyên gia Đang Hoạt động
 * **`bxh-backend-fintech`** ([SKILL.md](./skills/bxh-backend-fintech/SKILL.md) | [codebase-map](./skills/bxh-backend-fintech/references/codebase-map.md) | [known-pitfalls](./skills/bxh-backend-fintech/references/known-pitfalls.md)): Laravel 13.8, DB schema, RBAC/Sanctum/HMAC, VietQR/VETC, webhook, hợp đồng & công nợ.
 * **`bxh-alpr-vision`** ([SKILL.md](./skills/bxh-alpr-vision/SKILL.md) | [codebase-map](./skills/bxh-alpr-vision/references/codebase-map.md) | [known-pitfalls](./skills/bxh-alpr-vision/references/known-pitfalls.md)): YOLOv8, LPRNet, `fast-plate-ocr`, `PlateParser` TT24/2023, `VehicleTracker`, ROI hai vùng, ONNX.
 * **`bxh-edge-iot`** ([SKILL.md](./skills/bxh-edge-iot/SKILL.md) | [codebase-map](./skills/bxh-edge-iot/references/codebase-map.md) | [known-pitfalls](./skills/bxh-edge-iot/references/known-pitfalls.md)): USB Relay CH340, `http_relay_server.py`, UHF RFID bridge, `edge_offline_resolver.py`, NSSM & Docker.
+* **`bxh-mobile-flutter`** ([SKILL.md](./skills/bxh-mobile-flutter/SKILL.md) | [codebase-map](./skills/bxh-mobile-flutter/references/codebase-map.md) | [known-pitfalls](./skills/bxh-mobile-flutter/references/known-pitfalls.md)): Flutter 3.44/Riverpod 3, điều hướng động theo RBAC, Sanctum token, VietQR/VETC trên mobile, nháp offline & auto-sync, FCM/deep link, QR scanner.
+* **`bxh-architect-domain`** ([SKILL.md](./skills/bxh-architect-domain/SKILL.md) | [codebase-map](./skills/bxh-architect-domain/references/codebase-map.md) | [known-pitfalls](./skills/bxh-architect-domain/references/known-pitfalls.md)): Topology 4 service, ma trận auth liên service, ERD, ADR và trực quan hóa Archify (`.archify/`, `docs/architecture/`).
+* **`bxh-qa-auditor`** ([SKILL.md](./skills/bxh-qa-auditor/SKILL.md) | [codebase-map](./skills/bxh-qa-auditor/references/codebase-map.md) | [known-pitfalls](./skills/bxh-qa-auditor/references/known-pitfalls.md)): Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (382 PHP + 57 Flutter), CodeGraph index, load test & benchmark.
+* **`bxh-ui-ux`** ([SKILL.md](./skills/bxh-ui-ux/SKILL.md) | [codebase-map](./skills/bxh-ui-ux/references/codebase-map.md) | [known-pitfalls](./skills/bxh-ui-ux/references/known-pitfalls.md)): Token `app.css` (Emerald `#006C53`), `design-system/`, 64 view Blade + 4 component dùng chung, parity `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y.
 
 ### Quy chuẩn Cục bộ Tự động Kích hoạt (`AGENTS.md`)
 * [kiosk_rental/AGENTS.md](../kiosk_rental/AGENTS.md) · [ai_service/AGENTS.md](../ai_service/AGENTS.md) · [scripts/AGENTS.md](../scripts/AGENTS.md)
+
+### 🔎 CodeGraph — Đồ thị Tri thức Codebase (Bắt buộc ưu tiên)
+Index đã dựng sẵn tại `.codegraph/` (không commit — mỗi máy tự build). **Trước khi `Read`/`Grep`, gọi CodeGraph một lần** để lấy source + call path + blast radius:
+
+* **MCP tool**: `codegraph_explore` — luôn truyền `projectPath` là đường dẫn tuyệt đối của workspace.
+* **CLI (khi không có MCP)**: `codegraph explore "<query>" --path "<đường dẫn workspace>"`.
+* **Chỉ đọc file trực tiếp** cho: `AGENTS.md`, `docs/`, `PROJECT_*.md`, `ARCHITECTURE.md`, file cấu hình, và file bị banner cảnh báo stale.
+* **Không thay thế test**: vẫn phải chạy `php artisan test` / `flutter analyze` / `python -m unittest`.
+* Chi tiết quy tắc: mục ⑥ trong [AGENTS.md](../AGENTS.md).
 
 ### Cách gọi nhanh trong chat
 * *"Gọi chuyên gia `bxh-backend-fintech` kiểm tra webhook VietQR xem có rủi ro double-charge không."*
 * *"Họp hội đồng chuyên gia rà soát toàn bộ luồng cổng thông minh và đề xuất nâng cấp."*
 * *"Nạp lỗi thực địa mới cho chuyên gia `bxh-edge-iot`: khi mất mạng thì barie xử lý như sau..."*
 
-### Lộ trình Mở rộng (Giai đoạn 2)
-* `bxh-mobile-flutter` (Flutter/Riverpod 3 vai trò) · `bxh-architect-domain` (Nghiệp vụ tổng thể & Archify) · `bxh-qa-auditor` (Harness & Load Test).
+### Lộ trình Mở rộng
+* Đã hoàn tất Giai đoạn 1 & 2: đủ **6 chuyên gia**. Chuyên gia mới (nếu cần) phải theo cùng khuôn 3 tệp: `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md`, kèm một dòng trong `bxh-expert-council`.
 
 ---
 
