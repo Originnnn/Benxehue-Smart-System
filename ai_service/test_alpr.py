@@ -4,9 +4,20 @@ Author: Vo Van Hung (22IT126 - VKU)
 Graduation Thesis: Smart Bus Station Non-Stop Vehicle Identification
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import os
 import sys
+import tempfile
 import unittest
+from typing import Dict, List
+from unittest.mock import MagicMock, patch
 import numpy as np
 
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -15,6 +26,13 @@ if current_dir not in sys.path:
     sys.path.insert(0, current_dir)
 if parent_dir not in sys.path:
     sys.path.insert(0, parent_dir)
+
+# CÁCH LY BẮT BUỘC: mọi AlprPipeline tạo trong test phải ghi hàng đợi SQLite offline
+# vào thư mục tạm, KHÔNG được rơi vào ai_service/data/ hay kiosk_rental/public/snapshots/.
+_TEST_OFFLINE_QUEUE_TMPDIR = tempfile.TemporaryDirectory(prefix="alpr_test_offline_queue_")
+os.environ["ALPR_OFFLINE_DB_DIR"] = _TEST_OFFLINE_QUEUE_TMPDIR.name
+# Test không phụ thuộc weights cục bộ khi gọi main(); test verify_weights có ca riêng bên dưới.
+os.environ.setdefault("ALPR_SKIP_WEIGHT_VERIFY", "1")
 
 from plate_parser import PlateParser
 from color_classifier import VehicleColorClassifier
@@ -276,29 +294,31 @@ class TestVehicleTracker(unittest.TestCase):
         self.assertTrue(np.array_equal(t.best_plate_crop, sharp_crop))
 
     def test_tailgating_detection(self):
-        # Giả lập 2 xe cùng làn di chuyển sát sườn nhau (tâm X lệch nhau rất ít, khoảng cách Y ngắn)
-        # Xe 1 đi trước: [200, 100, 600, 400] -> center=(400, 250), h=300
-        # Xe 2 bám sát: [210, 420, 610, 720] -> center=(410, 570), h=300
+        # ĐÃ SỬA theo đúng hệ tọa độ camera cổng thật: trục y tăng dần về phía barie,
+        # nên xe TRƯỚC (lead) có bbox[3] LỚN HƠN xe sau (trailing). Test cũ đặt ngược
+        # (lead y2=380 < trailing y2=720) dẫn tới gắn cờ cả 2 xe.
+        # Xe trước: [210, 420, 610, 720] -> center=(410, 570), h=300
+        # Xe sau bám sát: [200, 100, 600, 400] -> center=(400, 250), h=300
         matches = [
             {
-                "vehicle": {"bbox": [200, 100, 600, 400], "class_name": "bus", "confidence": 0.9},
-                "plate": {"bbox": [350, 350, 450, 390], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.8}
+                "vehicle": {"bbox": [210, 420, 610, 720], "class_name": "bus", "confidence": 0.9},
+                "plate": {"bbox": [360, 670, 460, 710], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.8}
             },
             {
-                "vehicle": {"bbox": [210, 420, 610, 720], "class_name": "car", "confidence": 0.88},
-                "plate": {"bbox": [360, 670, 460, 710], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.85}
+                "vehicle": {"bbox": [200, 100, 600, 400], "class_name": "car", "confidence": 0.88},
+                "plate": {"bbox": [350, 350, 450, 390], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.85}
             }
         ]
 
         active_tracks = self.tracker.update(matches)
         self.assertEqual(len(active_tracks), 2)
-        # Cả hai xe đều phải được gắn cờ tailgating
-        t1 = active_tracks[0]
-        t2 = active_tracks[1]
-        self.assertTrue(t1.is_tailgating)
-        self.assertTrue(t2.is_tailgating)
-        self.assertEqual(t1.tailgating_target_id, t2.track_id)
-        self.assertEqual(t2.tailgating_target_id, t1.track_id)
+        lead = active_tracks[0]
+        trailing = active_tracks[1]
+        # Mặc định: chỉ xe SAU bị gắn cờ bám đuôi; xe trước KHÔNG bị khóa oan HOLD_SECURITY_ALERT.
+        self.assertFalse(lead.is_tailgating)
+        self.assertIsNone(lead.tailgating_target_id)
+        self.assertTrue(trailing.is_tailgating)
+        self.assertEqual(trailing.tailgating_target_id, lead.track_id)
 
     def test_detector_vehicle_classes_compatible_with_backend(self):
         from pathlib import Path
@@ -330,7 +350,9 @@ class TestVehicleTracker(unittest.TestCase):
 
 class TestAlprPipelineEndToEnd(unittest.TestCase):
     def test_pipeline_mock_execution(self):
+        import sqlite3
         import tempfile
+        from contextlib import closing
         from unittest.mock import patch
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -343,10 +365,14 @@ class TestAlprPipelineEndToEnd(unittest.TestCase):
             dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
             dummy_frame[144:648, 192:1088] = (0, 0, 220)  # Giả lập xe đỏ
 
-            with patch.object(pipeline, "send_to_laravel") as mock_send:
+            with patch.object(pipeline, "send_to_laravel") as mock_send, \
+                 patch.object(pipeline, "trigger_relay_direct") as mock_relay:
                 events = pipeline.process_frame(dummy_frame)
-                mock_send.assert_called_once()
+                # MOCK ISOLATION: tuyệt đối không gửi API, không kích relay, không ghi SQLite.
+                mock_send.assert_not_called()
+                mock_relay.assert_not_called()
 
+            # Vẫn phải trả payload đầy đủ để kiểm thử cấu trúc event và luồng --mock.
             self.assertEqual(len(events), 1)
             ev = events[0]
             self.assertEqual(ev["camera_code"], "CAM_IN_TEST")
@@ -357,6 +383,10 @@ class TestAlprPipelineEndToEnd(unittest.TestCase):
             self.assertIn("track_id", ev)
             self.assertIn("tailgating", ev)
             self.assertIn("tailgating_target_id", ev)
+
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                queued = conn.execute("SELECT COUNT(*) FROM offline_camera_events").fetchone()[0]
+            self.assertEqual(queued, 0)
 
     def test_pipeline_majority_voting_filters_single_frame_noise(self):
         import tempfile
@@ -1377,16 +1407,24 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertEqual(res80["normalized_plate"], "80A01234")
         self.assertEqual(res80["province_code"], "80")
 
-        # 2. Tracker catches plate-occluded tailgating vehicle via all_vehicles
+        # 2. Tracker catches plate-occluded tailgating vehicle via all_vehicles.
+        # ĐÃ SỬA tọa độ: y tăng về phía barie => xe trước (có biển) y2 LỚN HƠN;
+        # xe sau bị che biển dính sát mép xe trước => đánh dấu has_occluded_tailgater
+        # trên xe trước để không lọt trạm, đồng thời xe sau bị gắn cờ bám đuôi.
         tracker = VehicleTracker(iou_threshold=0.35, max_age=10, min_hits=1)
-        lead_veh = {"bbox": [200, 100, 560, 380], "class_name": "bus_45", "confidence": 0.92}
-        lead_plate = {"bbox": [330, 330, 430, 370], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.88}
-        trailing_veh = {"bbox": [210, 400, 570, 680], "class_name": "car", "confidence": 0.85}
+        lead_veh = {"bbox": [200, 400, 560, 680], "class_name": "bus_45", "confidence": 0.92}
+        lead_plate = {"bbox": [330, 630, 430, 670], "crop": np.zeros((40, 100, 3), dtype=np.uint8), "confidence": 0.88}
+        trailing_veh = {"bbox": [210, 100, 570, 380], "class_name": "car", "confidence": 0.85}
         active = tracker.update(matches := [{"vehicle": lead_veh, "plate": lead_plate}], all_vehicles=[lead_veh, trailing_veh])
         self.assertEqual(len(matches), 1)
         self.assertEqual(len(active), 2)
-        self.assertTrue(active[0].is_tailgating)
-        self.assertTrue(active[1].is_tailgating)
+        lead_track = active[0]
+        trailing_track = active[1]
+        self.assertTrue(trailing_track.is_tailgating)
+        self.assertEqual(trailing_track.tailgating_target_id, lead_track.track_id)
+        self.assertTrue(lead_track.has_occluded_tailgater)
+        self.assertEqual(lead_track.trailing_tailgater_id, trailing_track.track_id)
+        self.assertTrue(lead_track.is_tailgating)
 
         # 3. AlprPipeline saves plate_crop_path, buffers on network error, and flushes SQLite queue on recovery
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1823,6 +1861,16 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertIn('Name = "BXH_RfidBridgeOut"', content)
         self.assertIn('RFID_GATE_TYPE=in', content)
         self.assertIn('RFID_GATE_TYPE=out', content)
+        # S130L bản TCP/IP: service phải chạy qua TCP, không phải COM.
+        self.assertIn('RFID_TRANSPORT=tcp', content)
+        self.assertIn('RFID_TCP_PORT=$RfidTcpPort', content)
+        # Cấu hình tần số/công suất hợp quy VN phải được truyền vào service.
+        self.assertIn('RFID_S130L_CONFIGURE_RF=$RfidConfigureRf', content)
+        self.assertIn('RFID_S130L_RF_REGION=$RfidRfRegion', content)
+        self.assertIn('RFID_S130L_POWER_DBM=$RfidPowerDbm', content)
+        self.assertIn('RFID_S130L_ANTENNA_GAIN_DBI=$RfidAntennaGainDbi', content)
+        # Mặc định phải TẮT cấu hình RF cho tới khi nhà cung cấp xác nhận mã vùng.
+        self.assertIn('[int]$RfidConfigureRf = 0', content)
 
     def test_rfid_hardware_bridge_loads_config_from_env(self):
         from pathlib import Path
@@ -1835,7 +1883,12 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
 
         defaults = load_bridge_config({})
         self.assertEqual(defaults["gate_type"], "in")
-        self.assertEqual(defaults["reader_code"], "READER_IN_01")
+        # Phải khớp bảng gate_readers (VehicleAndRfidSeeder) & GateMonitorService::buildHardwareSnapshot.
+        self.assertEqual(defaults["reader_code"], "RFID_IN_01")
+        self.assertEqual(defaults["rfid_driver"], "s130l")
+        # S130L bản TCP/IP (RJ45) -> mặc định tcp, cổng Hopeland 9090.
+        self.assertEqual(defaults["rfid_transport"], "tcp")
+        self.assertEqual(defaults["rfid_tcp_port"], 9090)
         self.assertEqual(defaults["rfid_com_port"], "COM3")
         self.assertEqual(defaults["rfid_baudrate"], 57600)
         self.assertEqual(defaults["relay_com_port"], "COM13")
@@ -1849,7 +1902,7 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             "RELAY_BAUDRATE": "19200",
         })
         self.assertEqual(custom["gate_type"], "out")
-        self.assertEqual(custom["reader_code"], "READER_OUT_01")
+        self.assertEqual(custom["reader_code"], "RFID_OUT_01")
         self.assertEqual(custom["rfid_com_port"], "COM7")
         self.assertEqual(custom["rfid_baudrate"], 115200)
         self.assertEqual(custom["relay_com_port"], "COM15")
@@ -2113,5 +2166,1474 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertTrue(default_dir.endswith("kiosk_rental/public/snapshots"))
 
 
+
+class TestFailFastModelLoading(unittest.TestCase):
+    """Fail-fast khi thiếu weights/lỗi load; chỉ mock khi ALPR_ALLOW_MOCK=1 + log WARNING."""
+
+    def test_detector_raises_when_vehicle_weights_missing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing = os.path.join(tmpdir, "khong_ton_tai.pt")
+            with patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+                with self.assertRaises(RuntimeError) as ctx:
+                    VehicleAndPlateDetector(vehicle_model_path=missing, plate_model_path=missing)
+            self.assertIn("vehicle weights", str(ctx.exception))
+            self.assertIn("ALPR_ALLOW_MOCK", str(ctx.exception))
+
+    def test_detector_raises_when_plate_weights_missing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_plate = os.path.join(tmpdir, "missing_plate.pt")
+            with patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+                with self.assertRaises(RuntimeError) as ctx:
+                    # vehicle weights mặc định có thật; plate_model thiếu -> phải fail-fast.
+                    VehicleAndPlateDetector(plate_model_path=missing_plate)
+            self.assertIn("plate weights", str(ctx.exception))
+
+    def test_detector_raises_on_model_load_error(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_model = os.path.join(tmpdir, "bad_model_files.onnx")
+            with open(bad_model, "wb") as fh:
+                fh.write(b"day-khong-phai-file-onnx-hop-le")
+            with patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+                with self.assertRaises(RuntimeError) as ctx:
+                    VehicleAndPlateDetector(vehicle_model_path=bad_model, plate_model_path=bad_model)
+            self.assertIn("lỗi nạp model", str(ctx.exception))
+
+    def test_detector_mock_fallback_requires_env_and_logs_warning(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing = os.path.join(tmpdir, "missing_both.pt")
+            with patch.dict(os.environ, {"ALPR_ALLOW_MOCK": "1"}, clear=False):
+                with self.assertLogs("alpr", level="WARNING") as captured:
+                    det = VehicleAndPlateDetector(vehicle_model_path=missing, plate_model_path=missing)
+            self.assertTrue(det.is_mock)
+            self.assertEqual(det.backend, "heuristic_mock")
+            self.assertTrue(any("ALPR_ALLOW_MOCK" in msg for msg in captured.output))
+            mock_out = det.detect(np.zeros((240, 320, 3), dtype=np.uint8))
+            self.assertEqual(len(mock_out["vehicles"]), 1)
+
+
+class TestOcrFailFast(unittest.TestCase):
+    """OCR fail-fast cho backend auto/lprnet + chỉ mock khi ALPR_ALLOW_MOCK=1."""
+
+    @staticmethod
+    def _not_ready_lprnet_module():
+        import types
+
+        module = types.ModuleType("ai_service.lprnet")
+
+        class _NotReadyLprNet:
+            def __init__(self, *args, **kwargs):
+                self.is_ready = False
+                self.active_provider = "CPUExecutionProvider"
+
+        module.LPRNetRecognizer = _NotReadyLprNet
+        return module
+
+    def test_ocr_lprnet_not_ready_raises(self):
+        with patch.dict(sys.modules, {"ai_service.lprnet": self._not_ready_lprnet_module()}), \
+             patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                PlateOcrEngine(backend="lprnet")
+        self.assertIn("lprnet", str(ctx.exception).lower())
+        self.assertIn("is_ready", str(ctx.exception))
+
+    def test_ocr_explicit_backend_import_failure_raises(self):
+        with patch.dict(sys.modules, {"fast_plate_ocr": None}), \
+             patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                PlateOcrEngine(backend="fast_plate_ocr")
+        self.assertIn("fast_plate_ocr", str(ctx.exception))
+
+    def test_ocr_auto_without_any_backend_raises(self):
+        with patch.dict(sys.modules, {
+            "fast_plate_ocr": None,
+            "ai_service.lprnet": self._not_ready_lprnet_module(),
+            "paddleocr": None,
+            "easyocr": None,
+        }), patch.dict(os.environ, {"ALPR_ALLOW_MOCK": ""}, clear=False):
+            with self.assertRaises(RuntimeError) as ctx:
+                PlateOcrEngine(backend="auto")
+        self.assertIn("ALPR_ALLOW_MOCK", str(ctx.exception))
+
+    def test_ocr_mock_fallback_requires_env_and_logs_warning(self):
+        with patch.dict(sys.modules, {
+            "fast_plate_ocr": None,
+            "ai_service.lprnet": self._not_ready_lprnet_module(),
+            "paddleocr": None,
+            "easyocr": None,
+        }), patch.dict(os.environ, {"ALPR_ALLOW_MOCK": "1"}, clear=False):
+            with self.assertLogs("alpr", level="WARNING") as captured:
+                engine = PlateOcrEngine(backend="auto")
+        self.assertTrue(engine.is_mock)
+        self.assertEqual(engine.backend_name, "heuristic_mock")
+        self.assertTrue(any("ALPR_ALLOW_MOCK" in msg for msg in captured.output))
+        result = engine.recognize(np.full((40, 100, 3), 255, dtype=np.uint8))
+        self.assertEqual(result["plate_number"], "75B01234")
+
+
+class TestMockIsolationHardening(unittest.TestCase):
+    """Detector HOẶC OcrEngine mock => 0 relay, 0 HTTP POST, 0 INSERT SQLite."""
+
+    @staticmethod
+    def _dummy_frame():
+        return np.full((480, 640, 3), 125, dtype=np.uint8)
+
+    def test_detector_mock_blocks_all_outbound_paths(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_IN_MOCKISO",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                enable_roi=False,
+                send_api=True,
+                relay_direct=True,
+            )
+            pipeline.detector.is_mock = True
+            pipeline.ocr_engine.is_mock = True
+            payload = {
+                "camera_code": "CAM_IN_MOCKISO",
+                "gate_type": "in",
+                "detected_plate": "75B01234",
+                "confidence": 0.99,
+            }
+
+            with patch.object(pipeline._http, "post") as mock_post, \
+                 patch.object(pipeline, "trigger_relay_direct", wraps=pipeline.trigger_relay_direct) as mock_relay, \
+                 patch.object(pipeline, "send_to_laravel", wraps=pipeline.send_to_laravel) as mock_send:
+                events = pipeline.process_frame(self._dummy_frame())
+                mock_relay.assert_not_called()
+                mock_send.assert_not_called()
+
+                # Gọi trực tiếp các hàm gửi vẫn phải bị chặn (không POST/relay).
+                self.assertFalse(pipeline.trigger_relay_direct(payload))
+                pipeline.send_to_laravel(payload)
+                pipeline._enqueue_offline_event(payload)
+                self.assertEqual(pipeline.flush_offline_queue(), 0)
+                mock_post.assert_not_called()
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "75B01234")
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                queued = conn.execute("SELECT COUNT(*) FROM offline_camera_events").fetchone()[0]
+            self.assertEqual(queued, 0)
+
+    def test_ocr_mock_only_blocks_all_outbound_paths(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_IN_OCRMOCK",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                enable_roi=False,
+                send_api=True,
+                relay_direct=True,
+                min_votes=1,
+                min_ocr_conf=0.40,
+            )
+            pipeline.detector.is_mock = False
+            pipeline.ocr_engine.is_mock = True
+            frame = self._dummy_frame()
+            vehicle = {
+                "bbox": [80, 60, 500, 400],
+                "class_name": "truck",
+                "confidence": 0.92,
+                "crop": frame[60:400, 80:500],
+            }
+            plate = {
+                "bbox": [240, 300, 360, 350],
+                "confidence": 0.90,
+                "crop": frame[300:350, 240:360],
+            }
+            det_output = {
+                "vehicles": [vehicle],
+                "plates": [plate],
+                "matches": [{"vehicle": vehicle, "plate": plate}],
+            }
+            ocr_result = {
+                "plate_number": "75B01234",
+                "plate_color": "yellow",
+                "is_valid": True,
+                "confidence": 0.95,
+            }
+
+            with patch.object(pipeline.detector, "detect", return_value=det_output), \
+                 patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_result), \
+                 patch.object(pipeline._http, "post") as mock_post, \
+                 patch.object(pipeline, "trigger_relay_direct", wraps=pipeline.trigger_relay_direct) as mock_relay, \
+                 patch.object(pipeline, "send_to_laravel", wraps=pipeline.send_to_laravel) as mock_send:
+                events = pipeline.process_frame(frame)
+                mock_post.assert_not_called()
+                mock_relay.assert_not_called()
+                mock_send.assert_not_called()
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "75B01234")
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                queued = conn.execute("SELECT COUNT(*) FROM offline_camera_events").fetchone()[0]
+            self.assertEqual(queued, 0)
+
+
+class TestOfflineQueueSeparatedFromWebRoot(unittest.TestCase):
+    """Hàng đợi SQLite phải nằm ngoài web root, độc lập snapshots_dir, ưu tiên ALPR_OFFLINE_DB_DIR."""
+
+    def test_default_offline_queue_dir_uses_ai_service_data(self):
+        import alpr_pipeline
+
+        with patch.dict(os.environ, {"ALPR_OFFLINE_DB_DIR": ""}, clear=False), \
+             patch.object(alpr_pipeline, "load_dotenv_value", return_value=""):
+            queue_dir = alpr_pipeline.default_offline_queue_dir()
+        self.assertTrue(queue_dir.replace("\\", "/").endswith("ai_service/data/offline_queue"))
+
+    def test_pipeline_uses_env_dir_creates_it_and_ignores_snapshots_dir(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshots = os.path.join(tmpdir, "webroot_snapshots")
+            queue_dir = os.path.join(tmpdir, "offline_queue", "nested")
+            with patch.dict(os.environ, {"ALPR_OFFLINE_DB_DIR": queue_dir}, clear=False):
+                pipeline = AlprPipeline(
+                    camera_code="CAM_IN_01",
+                    gate_type="in",
+                    snapshots_dir=snapshots,
+                    send_api=False,
+                    enable_roi=False,
+                )
+            db_path = os.path.abspath(pipeline.offline_queue_db)
+            self.assertTrue(os.path.isdir(queue_dir))
+            self.assertTrue(db_path.startswith(os.path.abspath(queue_dir)))
+            self.assertFalse(db_path.startswith(os.path.abspath(snapshots)))
+            self.assertEqual(os.path.basename(db_path), "edge_offline_alpr_cam_in_01.db")
+            self.assertEqual(os.listdir(os.path.abspath(snapshots)), [])
+
+
+class TestDeploymentHardeningConfig(unittest.TestCase):
+    """Nginx chặn SQLite, PHP purge-offline đồng bộ, AGENTS.md mô tả đúng đường dẫn."""
+
+    def test_nginx_blocks_sqlite_files_before_location_root(self):
+        from pathlib import Path
+
+        conf = (Path(__file__).resolve().parent.parent / "deploy" / "nginx" / "default.conf").read_text(
+            encoding="utf-8"
+        )
+        start = conf.find("location ~*")
+        self.assertGreaterEqual(start, 0, "Phải có location ~* chặn file CSDL")
+        block_end = conf.find("}", start)
+        block = conf[start:block_end]
+        first_line = block.splitlines()[0].lower()
+        for ext in ("db", "db-wal", "db-shm", "sqlite", "sqlite3"):
+            self.assertIn(ext, first_line)
+        self.assertIn("deny all;", block)
+        self.assertIn("*", first_line)  # regex case-insensitive ~*
+        self.assertLess(start, conf.find("location / {"), "Rule chặn phải đặt TRƯỚC location /")
+
+    def test_reset_script_purges_new_and_legacy_offline_dirs(self):
+        from pathlib import Path
+
+        php = (Path(__file__).resolve().parent.parent / "scripts" / "reset_gate_test_data.php").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("ai_service/data/offline_queue", php)
+        self.assertIn("public/snapshots", php)
+        self.assertIn("edge_offline_alpr_*.db", php)
+        self.assertIn("$purgeOffline", php)
+
+    def test_agents_md_documents_new_offline_queue_path(self):
+        from pathlib import Path
+
+        doc = (Path(__file__).resolve().parent / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn("ai_service/data/offline_queue", doc)
+        self.assertIn("ALPR_OFFLINE_DB_DIR", doc)
+
+
+class TestPerFrameFailSafe(unittest.TestCase):
+    """Lỗi frame đơn lẻ không giết service; >20 lỗi liên tiếp thì fail-loud."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.pipeline = AlprPipeline(
+            camera_code="CAM_IN_FAILSAFE",
+            gate_type="in",
+            snapshots_dir=self._tmp.name,
+            send_api=False,
+            enable_roi=False,
+        )
+        self.pipeline._process_frame_impl = MagicMock(side_effect=RuntimeError("inference boom"))
+        self.frame = np.zeros((120, 160, 3), dtype=np.uint8)
+
+    def test_20_consecutive_errors_return_empty_and_log_camera_code(self):
+        with self.assertLogs("alpr.pipeline", level="ERROR") as captured:
+            for _ in range(20):
+                self.assertEqual(self.pipeline.process_frame(self.frame), [])
+        self.assertEqual(self.pipeline._consecutive_frame_errors, 20)
+        levels = [record.levelname for record in captured.records]
+        self.assertNotIn("CRITICAL", levels)
+        self.assertTrue(all("CAM_IN_FAILSAFE" in record.getMessage() for record in captured.records))
+
+    def test_21st_consecutive_error_logs_critical_and_raises(self):
+        with self.assertLogs("alpr.pipeline", level="ERROR"):
+            for _ in range(20):
+                self.assertEqual(self.pipeline.process_frame(self.frame), [])
+        with self.assertLogs("alpr.pipeline", level="CRITICAL") as captured:
+            with self.assertRaises(RuntimeError) as ctx:
+                self.pipeline.process_frame(self.frame)
+        self.assertIn("CAM_IN_FAILSAFE", str(ctx.exception))
+        self.assertTrue(any(record.levelname == "CRITICAL" for record in captured.records))
+        self.assertTrue(any("CAM_IN_FAILSAFE" in record.getMessage() for record in captured.records))
+
+    def test_success_frame_resets_consecutive_error_counter(self):
+        with self.assertLogs("alpr.pipeline", level="ERROR"):
+            for _ in range(3):
+                self.pipeline.process_frame(self.frame)
+        self.assertEqual(self.pipeline._consecutive_frame_errors, 3)
+
+        self.pipeline._process_frame_impl.side_effect = None
+        self.pipeline._process_frame_impl.return_value = []
+        self.assertEqual(self.pipeline.process_frame(self.frame), [])
+        self.assertEqual(self.pipeline._consecutive_frame_errors, 0)
+
+        self.pipeline._process_frame_impl.side_effect = RuntimeError("boom again")
+        with self.assertLogs("alpr.pipeline", level="ERROR"):
+            for _ in range(20):
+                self.pipeline.process_frame(self.frame)
+        self.assertEqual(self.pipeline._consecutive_frame_errors, 20)
+
+    def test_keyboard_interrupt_is_not_swallowed(self):
+        self.pipeline._process_frame_impl.side_effect = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            self.pipeline.process_frame(self.frame)
+        self.assertEqual(self.pipeline._consecutive_frame_errors, 0)
+
+
+class TestMainLiveLoopFatalErrorPropagation(unittest.TestCase):
+    """Exception từ process_frame phải thoát 2 vòng live HTTP/RTSP sau khi finally cleanup."""
+
+    @staticmethod
+    def _jpeg_bytes():
+        import cv2
+
+        ok, buf = cv2.imencode(".jpg", np.zeros((48, 64, 3), dtype=np.uint8))
+        assert ok
+        return buf.tobytes()
+
+    def test_http_live_loop_propagates_fatal_error_after_cleanup(self):
+        import alpr_pipeline
+
+        fake_pipeline = MagicMock()
+        fake_pipeline.send_api = True
+        fake_pipeline._http.get.return_value = MagicMock(status_code=200, content=self._jpeg_bytes())
+        fake_pipeline._request_proxies.return_value = None
+        fake_pipeline.process_frame.side_effect = RuntimeError("fatal detect error CAM_IN_01")
+
+        with patch.object(alpr_pipeline, "AlprPipeline", return_value=fake_pipeline), \
+             patch.object(sys, "argv", [
+                 "alpr_pipeline.py",
+                 "--stream-url", "http://127.0.0.1:9/snapshot/CAM_IN_01",
+                 "--device", "cpu",
+             ]):
+            with self.assertRaises(RuntimeError) as ctx:
+                alpr_pipeline.main()
+        self.assertIn("fatal detect error", str(ctx.exception))
+        fake_pipeline.stop_offline_flush_worker.assert_called_once()
+        fake_pipeline._http.post.assert_not_called()
+
+    def test_rtsp_live_loop_propagates_fatal_error_after_cleanup(self):
+        import alpr_pipeline
+        import stream_reader as stream_reader_module
+
+        fake_pipeline = MagicMock()
+        fake_pipeline.send_api = True
+        fake_pipeline.process_frame.side_effect = RuntimeError("fatal rtsp error CAM_IN_02")
+        fake_reader = MagicMock()
+        fake_reader.read.return_value = (True, np.zeros((48, 64, 3), dtype=np.uint8), 1.0)
+
+        with patch.object(alpr_pipeline, "AlprPipeline", return_value=fake_pipeline), \
+             patch.object(stream_reader_module, "RTSPStreamReader", return_value=fake_reader), \
+             patch.object(sys, "argv", [
+                 "alpr_pipeline.py",
+                 "--stream-url", "rtsp://127.0.0.1:554/stream",
+                 "--device", "cpu",
+             ]):
+            with self.assertRaises(RuntimeError) as ctx:
+                alpr_pipeline.main()
+        self.assertIn("fatal rtsp error", str(ctx.exception))
+        fake_reader.stop.assert_called_once()
+        fake_pipeline.stop_offline_flush_worker.assert_called_once()
+
+
+
+class TestOfflineQueuePolicy(unittest.TestCase):
+    """P0-2: 4xx -> dead-letter; 408/429/5xx giữ row; TTL chặn replay; send 2xx chỉ đánh thức worker."""
+
+    @staticmethod
+    def _payload(plate: str = "75B01234", age_sec: float = 0.0) -> Dict:
+        from datetime import datetime, timedelta
+
+        return {
+            "camera_code": "CAM_IN_QUEUE",
+            "gate_type": "in",
+            "detected_plate": plate,
+            "event_time": (datetime.now() - timedelta(seconds=age_sec)).isoformat(),
+        }
+
+    def _make_pipeline(self, tmpdir: str, **kwargs) -> AlprPipeline:
+        return AlprPipeline(
+            camera_code="CAM_IN_QUEUE",
+            gate_type="in",
+            snapshots_dir=tmpdir,
+            send_api=True,
+            enable_roi=False,
+            offline_queue_db=os.path.join(tmpdir, "edge_offline_alpr_cam_in_queue.db"),
+            **kwargs,
+        )
+
+    @staticmethod
+    def _count(db_path: str, table: str) -> int:
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+    def test_http_4xx_moves_rows_to_dead_letter_and_does_not_block_next_rows(self):
+        import sqlite3
+        from contextlib import closing
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            for idx in range(3):
+                pipeline._enqueue_offline_event(self._payload(f"75B0000{idx + 1}"))
+            responses = [
+                MagicMock(status_code=401, text="Unauthorized"),
+                MagicMock(status_code=200, text=""),
+                MagicMock(status_code=422, text="Unprocessable Entity"),
+            ]
+            with patch.object(pipeline._http, "post", side_effect=responses) as mock_post:
+                flushed = pipeline.flush_offline_queue(limit=10)
+
+            self.assertEqual(flushed, 1)  # chỉ row 200 được tính là gửi thành công
+            self.assertEqual(mock_post.call_count, 3)  # row 401 KHÔNG chặn row 200/422 phía sau
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events"), 0)
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 2)
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                dead_rows = conn.execute(
+                    "SELECT http_status, reason FROM offline_camera_events_dead_letter ORDER BY id ASC"
+                ).fetchall()
+            self.assertEqual([row[0] for row in dead_rows], [401, 422])
+            self.assertTrue(all(row[1] == "http_4xx" for row in dead_rows))
+
+    def test_http_408_429_5xx_keep_rows_in_queue(self):
+        from unittest.mock import MagicMock
+
+        for status in (408, 429, 500, 503):
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmpdir:
+                pipeline = self._make_pipeline(tmpdir)
+                pipeline._enqueue_offline_event(self._payload("75B00010"))
+                with patch.object(pipeline._http, "post", return_value=MagicMock(status_code=status, text="busy")) as mock_post:
+                    flushed = pipeline.flush_offline_queue(limit=10)
+                self.assertEqual(flushed, 0)
+                self.assertEqual(mock_post.call_count, 1)  # dừng batch ngay, giữ row
+                self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events"), 1)
+                self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 0)
+
+    def test_request_exception_keeps_row_for_retry(self):
+        import requests
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            pipeline._enqueue_offline_event(self._payload("75B00011"))
+            with patch.object(
+                pipeline._http, "post",
+                side_effect=requests.exceptions.ConnectionError("LAN down"),
+            ):
+                flushed = pipeline.flush_offline_queue(limit=10)
+            self.assertEqual(flushed, 0)
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events"), 1)
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 0)
+
+    def test_expired_event_goes_to_dead_letter_without_http_post(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir, offline_max_event_age_sec=60)
+            pipeline._enqueue_offline_event(self._payload("75BOLD01", age_sec=600))
+            with patch.object(pipeline._http, "post") as mock_post:
+                flushed = pipeline.flush_offline_queue(limit=10)
+            self.assertEqual(flushed, 0)
+            mock_post.assert_not_called()  # TUYỆT ĐỐI không replay event quá cũ
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events"), 0)
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 1)
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                reason = conn.execute(
+                    "SELECT reason FROM offline_camera_events_dead_letter ORDER BY id ASC"
+                ).fetchone()[0]
+            self.assertEqual(reason, "expired_ttl")
+
+    def test_expired_ttl_falls_back_to_created_at(self):
+        import json as _json
+        import sqlite3
+        from contextlib import closing
+        from datetime import datetime, timedelta
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir, offline_max_event_age_sec=60)
+            old_created_at = (datetime.now() - timedelta(seconds=900)).isoformat()
+            with pipeline._offline_lock:
+                with closing(pipeline._connect_offline_db()) as conn:
+                    conn.execute(
+                        "INSERT INTO offline_camera_events (payload_json, created_at) VALUES (?, ?)",
+                        (_json.dumps({"detected_plate": "75BOLD02", "gate_type": "in"}), old_created_at),
+                    )
+                    conn.commit()
+            with patch.object(pipeline._http, "post") as mock_post:
+                flushed = pipeline.flush_offline_queue(limit=10)
+            self.assertEqual(flushed, 0)
+            mock_post.assert_not_called()
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 1)
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                reason = conn.execute(
+                    "SELECT reason FROM offline_camera_events_dead_letter ORDER BY id ASC"
+                ).fetchone()[0]
+            self.assertEqual(reason, "expired_ttl")
+
+    def test_send_to_laravel_2xx_wakes_worker_without_sync_flush(self):
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            payload = self._payload("75B00020")
+            with patch.object(pipeline._http, "post", return_value=MagicMock(status_code=200, text="")), \
+                 patch.object(pipeline, "flush_offline_queue") as mock_flush:
+                pipeline.send_to_laravel(payload)
+            mock_flush.assert_not_called()  # KHÔNG flush đồng bộ trong luồng frame
+            self.assertTrue(pipeline._flush_wake_event.is_set())
+
+    def test_send_to_laravel_500_buffers_event_without_wake(self):
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            pipeline._flush_wake_event.clear()
+            with patch.object(pipeline._http, "post", return_value=MagicMock(status_code=500, text="err")):
+                pipeline.send_to_laravel(self._payload("75B00021"))
+            self.assertEqual(self._count(pipeline.offline_queue_db, "offline_camera_events"), 1)
+            self.assertFalse(pipeline._flush_wake_event.is_set())
+
+    def test_offline_db_uses_wal_and_busy_timeout(self):
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            with closing(pipeline._connect_offline_db()) as conn:
+                journal_mode = str(conn.execute("PRAGMA journal_mode;").fetchone()[0]).lower()
+                busy_timeout = int(conn.execute("PRAGMA busy_timeout;").fetchone()[0])
+            self.assertEqual(journal_mode, "wal")
+            self.assertEqual(busy_timeout, 5000)
+
+    def test_cli_mock_produces_one_event_and_no_snapshot_files(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshots = os.path.join(tmpdir, "snapshots")
+            os.makedirs(snapshots)
+            env = dict(os.environ)
+            env["ALPR_OFFLINE_DB_DIR"] = os.path.join(tmpdir, "offline_queue")
+            env.pop("ALPR_ALLOW_MOCK", None)
+            proc = subprocess.run(
+                [sys.executable, "alpr_pipeline.py", "--mock", "--no-api", "--snapshots-dir", snapshots],
+                cwd=current_dir,
+                env=env,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+            combined = (proc.stdout or "") + (proc.stderr or "")
+            self.assertEqual(proc.returncode, 0, msg=combined[-3000:])
+            self.assertIn("So su kien sinh ra: 1", combined)
+            self.assertIn("MOCK MODE", combined)
+            jpg_files = [name for name in os.listdir(snapshots) if name.lower().endswith(".jpg")]
+            self.assertEqual(jpg_files, [])
+
+
+class TestEasyocrFallbackPolicy(unittest.TestCase):
+    """F2-BUG-01: EasyOCR fallback mặc định TẮT, chỉ bật qua env và preload trong __init__."""
+
+    @staticmethod
+    def _fake_easyocr_module(recorder):
+        import types
+
+        module = types.ModuleType("easyocr")
+
+        class _FakeReader:
+            def __init__(self, *args, **kwargs):
+                recorder.append((args, kwargs))
+
+            def readtext(self, img, **kwargs):
+                return []
+
+        module.Reader = _FakeReader
+        return module
+
+    def test_disabled_default_does_not_import_or_lazy_load_easyocr(self):
+        with patch.dict(sys.modules, {"easyocr": None}), \
+             patch.dict(os.environ, {"ALPR_ENABLE_EASYOCR_FALLBACK": "0"}, clear=False):
+            engine = PlateOcrEngine(backend="fast_plate_ocr")
+            self.assertFalse(engine.enable_easyocr_fallback)
+            self.assertIsNone(engine._easyocr_fallback)
+            self.assertIsNone(engine._get_easyocr_fallback())
+            self.assertEqual(
+                engine._run_easyocr_on(np.full((32, 96, 3), 200, dtype=np.uint8)),
+                ([], []),
+            )
+
+    def test_enabled_preloads_in_init_and_recognize_does_not_lazy_load(self):
+        recorder = []
+        fake_module = self._fake_easyocr_module(recorder)
+        with patch.dict(sys.modules, {"easyocr": fake_module}), \
+             patch.dict(os.environ, {"ALPR_ENABLE_EASYOCR_FALLBACK": "1"}, clear=False):
+            engine = PlateOcrEngine(backend="fast_plate_ocr")
+            self.assertTrue(engine.enable_easyocr_fallback)
+            self.assertIsNotNone(engine._easyocr_fallback)
+            self.assertEqual(len(recorder), 1)  # preload đúng 1 lần trong __init__
+            dummy_crop = np.full((48, 160, 3), 210, dtype=np.uint8)
+            with patch.object(engine, "_run_fast_plate_ocr", return_value=("75XX", 0.60)), \
+                 patch.object(engine, "_get_easyocr_fallback", side_effect=AssertionError("không được lazy-load")) as mock_getter:
+                engine.recognize(dummy_crop)
+        self.assertGreaterEqual(engine.pass3_invoked, 1)
+        mock_getter.assert_not_called()
+
+
+class TestStationaryFallback(unittest.TestCase):
+    """P0-4: xe đứng chờ trong trigger_zone (không lùi) quá ngưỡng -> UNVERIFIED cho trực ban."""
+
+    VALID_OCR = {
+        "plate_number": "75B01234",
+        "plate_color": "yellow",
+        "is_valid": True,
+        "confidence": 0.95,
+    }
+
+    @staticmethod
+    def _zone():
+        from roi_zone import GateZoneConfig
+
+        return GateZoneConfig(
+            camera_code="CAM_STAT",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]],
+            min_plate_width_ratio=0.02,
+            min_plate_height_ratio=0.01,
+            require_forward_motion=True,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            min_forward_ratio=0.03,
+        )
+
+    def _make_pipeline(self, tmpdir: str) -> AlprPipeline:
+        return AlprPipeline(
+            camera_code="CAM_STAT",
+            gate_type="in",
+            snapshots_dir=tmpdir,
+            enable_roi=False,
+            zone_config=self._zone(),
+            send_api=False,
+            min_votes=1,
+            min_ocr_conf=0.40,
+            unverified_trigger_hits=0,
+            stationary_fallback_hits=3,
+        )
+
+    @staticmethod
+    def _detection(bbox):
+        frame = np.full((480, 640, 3), 120, dtype=np.uint8)
+        plate_bbox = [240, 300, 360, 340]
+        vehicle = {
+            "bbox": list(bbox),
+            "class_name": "bus_45",
+            "confidence": 0.92,
+            "crop": frame[bbox[1]:bbox[3], bbox[0]:bbox[2]],
+        }
+        plate = {
+            "bbox": list(plate_bbox),
+            "confidence": 0.90,
+            "crop": frame[plate_bbox[1]:plate_bbox[3], plate_bbox[0]:plate_bbox[2]],
+        }
+        detection = {
+            "vehicles": [vehicle],
+            "plates": [plate],
+            "matches": [{"vehicle": vehicle, "plate": plate}],
+        }
+        return frame, detection
+
+    def _process(self, pipeline: AlprPipeline, bboxes) -> List[List[Dict]]:
+        frames = []
+        detections = []
+        for bbox in bboxes:
+            frame, detection = self._detection(bbox)
+            frames.append(frame)
+            detections.append(detection)
+        all_events: List[List[Dict]] = []
+        with patch.object(pipeline.detector, "detect", side_effect=detections), \
+             patch.object(pipeline.ocr_engine, "recognize", return_value=self.VALID_OCR):
+            for frame in frames:
+                all_events.append(pipeline.process_frame(frame))
+        return all_events
+
+    def test_stationary_vehicle_emits_unverified_after_threshold(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            results = self._process(pipeline, [[180, 150, 420, 360]] * 4)
+        emitted = [event for events in results for event in events]
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(emitted[0]["detected_plate"], "UNVERIFIED")
+        self.assertEqual(results[-1], [])  # không phát lặp lại mỗi frame
+        self.assertEqual(pipeline.tracker.tracks[0].stationary_wait_hits, 4)
+
+    def test_outside_trigger_zone_stationary_does_not_emit_unverified(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            results = self._process(pipeline, [[180, 40, 420, 200]] * 6)
+        emitted = [event for events in results for event in events]
+        self.assertEqual(emitted, [])
+        self.assertEqual(pipeline.tracker.tracks[0].stationary_wait_hits, 0)
+
+    def test_retreating_vehicle_is_blocked_not_fallback(self):
+        bboxes = [
+            [180, 150, 420, 360],
+            [180, 150, 420, 340],
+            [180, 150, 420, 320],
+            [180, 150, 420, 300],
+            [180, 150, 420, 280],
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            results = self._process(pipeline, bboxes)
+        emitted = [event for events in results for event in events]
+        self.assertEqual(emitted, [])
+
+    def test_vehicle_advances_then_stops_still_emits_real_plate(self):
+        bboxes = [
+            [180, 150, 420, 360],
+            [180, 150, 420, 440],
+            [180, 150, 420, 520],
+            [180, 150, 420, 520],
+            [180, 150, 420, 520],
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            results = self._process(pipeline, bboxes)
+        emitted = [event for events in results for event in events]
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(emitted[0]["detected_plate"], "75B01234")
+        self.assertFalse(any(event["detected_plate"] == "UNVERIFIED" for event in emitted))
+
+
+class TestDirectionalTailgating(unittest.TestCase):
+    """P0-5: chỉ xe sau bị gắn cờ mặc định; xe trước chỉ bị gắn khi bị xe sau che biển & dính sát."""
+
+    @staticmethod
+    def _tracker() -> VehicleTracker:
+        return VehicleTracker(iou_threshold=0.35, max_age=10, min_hits=1)
+
+    @staticmethod
+    def _vehicle_track(veh, with_plate=True):
+        plate = {
+            "bbox": [330, 330, 430, 370],
+            "crop": np.zeros((40, 100, 3), dtype=np.uint8),
+            "confidence": 0.88,
+        }
+        match = {
+            "vehicle": veh,
+            "plate": plate if with_plate else {
+                "bbox": [330, 330, 430, 370],
+                "crop": np.zeros((40, 100, 3), dtype=np.uint8),
+                "confidence": 0.0,
+            },
+        }
+        return match
+
+    def test_occluded_tailgater_flags_lead_without_plate(self):
+        tracker = self._tracker()
+        lead_veh = {"bbox": [200, 400, 560, 680], "class_name": "bus_45", "confidence": 0.92}
+        trailing_veh = {"bbox": [210, 100, 570, 380], "class_name": "car", "confidence": 0.85}
+        active = tracker.update(
+            [self._vehicle_track(lead_veh, with_plate=True)],
+            all_vehicles=[lead_veh, trailing_veh],
+        )
+        self.assertEqual(len(active), 2)
+        lead, trailing = active[0], active[1]
+        self.assertTrue(trailing.is_tailgating)
+        self.assertFalse(trailing.has_plate)
+        self.assertTrue(lead.has_occluded_tailgater)
+        self.assertEqual(lead.trailing_tailgater_id, trailing.track_id)
+        self.assertTrue(lead.is_tailgating)
+
+    def test_occluded_but_normal_spacing_does_not_flag_lead(self):
+        tracker = self._tracker()
+        lead_veh = {"bbox": [200, 400, 560, 680], "class_name": "bus_45", "confidence": 0.92}
+        trailing_veh = {"bbox": [210, 70, 570, 330], "class_name": "car", "confidence": 0.85}
+        active = tracker.update(
+            [self._vehicle_track(lead_veh, with_plate=True)],
+            all_vehicles=[lead_veh, trailing_veh],
+        )
+        self.assertEqual(len(active), 2)
+        lead, trailing = active[0], active[1]
+        self.assertTrue(trailing.is_tailgating)  # xe sau vẫn bị cảnh báo bám đuôi
+        self.assertFalse(lead.has_occluded_tailgater)  # nhưng không khóa oan xe trước
+        self.assertFalse(lead.is_tailgating)
+
+    def test_overlay_shows_tailgating_warning(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_IN_OVL",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                send_api=False,
+                enable_roi=False,
+                overlay_url="http://127.0.0.1:9/overlay/CAM_IN_OVL",
+            )
+            track = TrackedVehicle(track_id=7, bbox=[200, 400, 560, 680], class_name="bus_45", confidence=0.92)
+            track.is_tailgating = True
+            pipeline.tracker.tracks = [track]
+            frame = np.zeros((480, 640, 3), dtype=np.uint8)
+            detection = {
+                "vehicles": [{"bbox": [200, 400, 560, 680], "class_name": "bus_45", "confidence": 0.92}],
+                "plates": [],
+            }
+            with patch.object(pipeline._http, "post") as mock_post:
+                pipeline.push_live_overlay(frame.shape[:2], detection, {})
+            mock_post.assert_called_once()
+            payload = mock_post.call_args.kwargs.get("json") or mock_post.call_args[1]["json"]
+            labels = [item["label"] for item in payload["vehicles"]]
+            self.assertTrue(any("BAM DUOI" in label for label in labels))
+
+
+class TestHonestEvaluationFailFast(unittest.TestCase):
+    """P0-3: train/evaluate fail-fast, không sinh số liệu giả."""
+
+    @staticmethod
+    def _args(**kwargs):
+        from types import SimpleNamespace
+
+        defaults = dict(
+            weights="", data="", split="val", conf=0.45, iou=0.5, out_json=None,
+            model="yolov8n.pt", epochs=1, batch=1, imgsz=64, device="cpu",
+        )
+        defaults.update(kwargs)
+        return SimpleNamespace(**defaults)
+
+    @staticmethod
+    def _write_dataset(tmpdir: str):
+        from pathlib import Path
+
+        root = Path(tmpdir) / "dataset"
+        (root / "images" / "val").mkdir(parents=True, exist_ok=True)
+        (root / "labels" / "val").mkdir(parents=True, exist_ok=True)
+        (root / "images" / "val" / "a.jpg").write_bytes(b"x")
+        (root / "labels" / "val" / "a.txt").write_text("0 0.5 0.5 0.2 0.2\n", encoding="utf-8")
+        data_yaml = root / "data.yaml"
+        data_yaml.write_text(
+            f"path: c:/duong/dan/sai/encoding\ntrain: images/train\nval: images/val\n"
+            f"names:\n  0: license_plate\nnc: 1\n",
+            encoding="utf-8",
+        )
+        return str(data_yaml), str(root)
+
+    def test_train_yolo_fails_fast_without_ultralytics_and_writes_no_fake_metrics(self):
+        import train_yolo
+
+        self.assertFalse(hasattr(train_yolo, "generate_mock_baseline_metrics"))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_yaml, _root = self._write_dataset(tmpdir)
+            metrics_out = os.path.join(tmpdir, "training_metrics.json")
+            args = self._args(
+                data=data_yaml,
+                output_weights=os.path.join(tmpdir, "weights", "best.pt"),
+                metrics_out=metrics_out,
+            )
+            with patch.dict(sys.modules, {"ultralytics": None}):
+                with self.assertRaises(RuntimeError):
+                    train_yolo.run_training(args)
+            self.assertFalse(os.path.exists(metrics_out))  # KHÔNG ghi số liệu giả
+
+    def test_train_yolo_require_metric_fails_on_missing_key(self):
+        import train_yolo
+
+        with self.assertRaises(RuntimeError):
+            train_yolo.require_metric({}, "metrics/mAP50(B)")
+
+    def test_evaluate_fails_fast_when_weights_missing(self):
+        import evaluate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_yaml, _root = self._write_dataset(tmpdir)
+            args = self._args(weights=os.path.join(tmpdir, "khong_ton_tai.pt"), data=data_yaml)
+            with self.assertRaises(FileNotFoundError):
+                evaluate.run_evaluation(args)
+
+    def test_evaluate_fails_fast_without_ultralytics(self):
+        import evaluate
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_yaml, _root = self._write_dataset(tmpdir)
+            weights = os.path.join(tmpdir, "fake_weights.pt")
+            with open(weights, "wb") as fh:
+                fh.write(b"not-real-weights")
+            args = self._args(weights=weights, data=data_yaml)
+            with patch.dict(sys.modules, {"ultralytics": None}):
+                with self.assertRaises(RuntimeError):
+                    evaluate.run_evaluation(args)
+
+    def test_evaluate_require_metric_fails_on_missing_key(self):
+        import evaluate
+
+        with self.assertRaises(RuntimeError):
+            evaluate.require_metric({"metrics/precision(B)": 0.9}, "metrics/mAP50(B)")
+
+    def test_evaluate_resolves_dataset_root_when_yaml_path_is_broken(self):
+        import evaluate
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            data_yaml, root = self._write_dataset(tmpdir)
+            cfg = evaluate._parse_dataset_yaml(Path(data_yaml))
+            resolved = evaluate._resolve_dataset_root(Path(data_yaml), cfg)
+            self.assertEqual(str(resolved), str(Path(root).resolve()))
+
+
+class TestNightDropAndSharpnessFiltering(unittest.TestCase):
+    """Bước 1 & 2: Chống bỏ lọt track dao động 7/8 ký tự & lọc adaptive frame nhòe."""
+
+    @staticmethod
+    def _make_zone():
+        from roi_zone import GateZoneConfig
+
+        return GateZoneConfig(
+            camera_code="CAM_NIGHT_TEST",
+            enabled=True,
+            detection_roi=[[0.10, 0.15], [0.95, 0.15], [0.95, 0.98], [0.10, 0.98]],
+            trigger_zone=[[0.10, 0.45], [0.95, 0.45], [0.95, 0.98], [0.10, 0.98]],
+            min_plate_width_ratio=0.03,
+            min_plate_height_ratio=0.02,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            require_forward_motion=True,
+            min_forward_ratio=0.025,
+        )
+
+    @staticmethod
+    def _make_det(vy1: int, vy2: int, with_plate: bool = True, vx1: int = 200, vx2: int = 520):
+        v = {
+            "bbox": [vx1, vy1, vx2, vy2],
+            "class_name": "car",
+            "confidence": 0.91,
+            "crop": np.zeros((max(10, vy2 - vy1), max(10, vx2 - vx1), 3), dtype=np.uint8),
+        }
+        if not with_plate:
+            return {"vehicles": [v], "plates": [], "matches": []}
+        crop = np.zeros((40, 100, 3), dtype=np.uint8)
+        crop[::2, ::2] = 255
+        p = {"bbox": [vx1 + 80, vy2 - 60, vx1 + 180, vy2 - 20], "confidence": 0.88, "crop": crop}
+        return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+    def test_mixed_7_8_length_ocr_with_vehicle_only_trigger_emits_unverified_and_candidate(self):
+        import tempfile
+        from unittest.mock import patch
+
+        zone = self._make_zone()
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        oscillating_reads = [
+            {"plate_number": "75H5355", "plate_color": "yellow", "is_valid": True, "confidence": 0.59},
+            {"plate_number": "79H16385", "plate_color": "yellow", "is_valid": True, "confidence": 0.86},
+            {"plate_number": "79H65365", "plate_color": "yellow", "is_valid": True, "confidence": 0.77},
+            {"plate_number": "79H85705", "plate_color": "yellow", "is_valid": True, "confidence": 0.77},
+            {"plate_number": "35H16355", "plate_color": "yellow", "is_valid": True, "confidence": 0.77},
+            {"plate_number": "75H3335", "plate_color": "yellow", "is_valid": True, "confidence": 0.73},
+        ]
+        # 3 frame ngoài trigger + 3 frame trong trigger có match biển + 4 frame trong trigger chỉ còn bbox vehicle
+        dets = [
+            self._make_det(160, 320, True),
+            self._make_det(180, 360, True),
+            self._make_det(200, 410, True),
+            self._make_det(240, 470, True),
+            self._make_det(290, 540, True),
+            self._make_det(340, 620, True),
+            self._make_det(410, 720, False),
+            self._make_det(480, 810, False),
+            self._make_det(540, 890, False),
+            self._make_det(590, 950, False),
+        ]
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_NIGHT_TEST",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            pipeline.detector.is_mock = False
+            emitted = []
+            with patch.object(pipeline.detector, "detect", side_effect=dets), \
+                 patch.object(pipeline.ocr_engine, "recognize", side_effect=oscillating_reads):
+                for idx in range(len(dets)):
+                    emitted.extend(pipeline.process_frame(frame, frame_ts=10.0 + idx * 0.2))
+
+            self.assertEqual(len(emitted), 1)
+            ev = emitted[0]
+            self.assertEqual(ev["detected_plate"], "UNVERIFIED")
+            self.assertEqual(ev["confidence"], 0.0)
+            self.assertEqual(ev.get("candidate_plate"), "79H16385")
+            self.assertGreater(ev.get("candidate_confidence", 0.0), 0.80)
+            self.assertTrue(os.path.exists(ev["snapshot_path"]))
+
+    def test_short_pass_in_trigger_emits_unverified_on_expiry_and_blocks_retreating_or_outside(self):
+        import tempfile
+        from unittest.mock import patch
+
+        zone = self._make_zone()
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        empty_det = {"vehicles": [], "plates": [], "matches": []}
+
+        # Case A: chỉ đi qua trigger 3 frame (< unverified_trigger_hits=6) rồi biến mất qua max_age
+        short_dets = [
+            self._make_det(180, 360, True),
+            self._make_det(235, 455, True),
+            self._make_det(300, 550, True),
+            self._make_det(370, 645, True),
+        ] + [empty_det] * 17
+        short_reads = [
+            {"plate_number": "79H16385", "plate_color": "yellow", "is_valid": True, "confidence": 0.84},
+            {"plate_number": "79H65365", "plate_color": "yellow", "is_valid": True, "confidence": 0.78},
+            {"plate_number": "75H3335", "plate_color": "yellow", "is_valid": True, "confidence": 0.72},
+            {"plate_number": "79E5333", "plate_color": "yellow", "is_valid": True, "confidence": 0.69},
+        ]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            p = AlprPipeline(
+                camera_code="CAM_NIGHT_TEST",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p.detector.is_mock = False
+            emitted = []
+            with patch.object(p.detector, "detect", side_effect=short_dets), \
+                 patch.object(p.ocr_engine, "recognize", side_effect=short_reads):
+                for idx in range(len(short_dets)):
+                    emitted.extend(p.process_frame(frame, frame_ts=20.0 + idx * 0.2))
+            self.assertEqual(len(emitted), 1)
+            self.assertEqual(emitted[0]["detected_plate"], "UNVERIFIED")
+            self.assertEqual(emitted[0].get("candidate_plate"), "79H16385")
+            self.assertTrue(os.path.exists(emitted[0]["snapshot_path"]))
+
+            # Case B: xe đi lùi trong trigger rồi biến mất -> KHÔNG phát UNVERIFIED khi hết hạn
+            retreat_dets = [
+                self._make_det(300, 620, True),
+                self._make_det(260, 570, True),
+                self._make_det(220, 510, True),
+                self._make_det(180, 460, True),
+            ] + [empty_det] * 17
+            p2 = AlprPipeline(
+                camera_code="CAM_NIGHT_TEST",
+                gate_type="in",
+                snapshots_dir=os.path.join(tmpdir, "retreat"),
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p2.detector.is_mock = False
+            emitted_ret = []
+            with patch.object(p2.detector, "detect", side_effect=retreat_dets), \
+                 patch.object(p2.ocr_engine, "recognize", side_effect=short_reads):
+                for idx in range(len(retreat_dets)):
+                    emitted_ret.extend(p2.process_frame(frame, frame_ts=30.0 + idx * 0.2))
+            self.assertEqual(emitted_ret, [])
+
+            # Case C: xe chưa từng vào trigger_zone -> KHÔNG phát UNVERIFIED khi hết hạn
+            outside_dets = [
+                self._make_det(120, 260, True),
+                self._make_det(140, 300, True),
+                self._make_det(160, 340, True),
+                self._make_det(175, 380, True),
+            ] + [empty_det] * 17
+            p3 = AlprPipeline(
+                camera_code="CAM_NIGHT_TEST",
+                gate_type="in",
+                snapshots_dir=os.path.join(tmpdir, "outside"),
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p3.detector.is_mock = False
+            emitted_out = []
+            with patch.object(p3.detector, "detect", side_effect=outside_dets), \
+                 patch.object(p3.ocr_engine, "recognize", side_effect=short_reads):
+                for idx in range(len(outside_dets)):
+                    emitted_out.extend(p3.process_frame(frame, frame_ts=40.0 + idx * 0.2))
+            self.assertEqual(emitted_out, [])
+
+    def test_adaptive_sharpness_filter_default_off_and_rejects_motion_blur_when_enabled(self):
+        from alpr_pipeline import build_arg_parser
+
+        # Mặc định CLI cờ --sharp-filter phải TẮT
+        args_default = build_arg_parser().parse_args([])
+        self.assertFalse(args_default.sharp_filter)
+
+        # Có 4 frame nét đọc đúng 79H16365 và 5 frame nhòe đọc sai thành 75M5333 (conf cao hơn)
+        tv = TrackedVehicle(track_id=10, bbox=[100, 100, 420, 420], class_name="car", confidence=0.92)
+        for sharp in (320.0, 350.0, 380.0, 400.0):
+            tv.record_plate_vote("79H16365", 0.78, "yellow", sharpness=sharp)
+        for blur_sharp in (40.0, 45.0, 50.0, 60.0, 70.0):
+            tv.record_plate_vote("75M5333", 0.84, "yellow", sharpness=blur_sharp)
+
+        # Tắt lọc: 5 phiếu 75M5333 thắng theo count
+        off_res = tv.get_consensus_plate(min_votes=2, use_sharpness_filter=False)
+        self.assertIsNotNone(off_res)
+        self.assertEqual(off_res["plate_number"], "75M5333")
+
+        # Bật lọc (>= 55% của 400 = 220): chỉ 4 frame nét được giữ lại -> 79H16365 thắng tuyệt đối
+        on_res = tv.get_consensus_plate(
+            min_votes=2,
+            use_sharpness_filter=True,
+            sharp_filter_ratio=0.55,
+            sharp_filter_min_frames=3,
+        )
+        self.assertIsNotNone(on_res)
+        self.assertEqual(on_res["plate_number"], "79H16365")
+        self.assertEqual(on_res["votes"], 4)
+
+    def test_finalize_pending_tracks_emits_unverified_and_rejects_unstable_bbox(self):
+        import tempfile
+        from unittest.mock import patch
+
+        zone = self._make_zone()
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        eof_dets = [
+            self._make_det(180, 360, True),
+            self._make_det(235, 455, True),
+            self._make_det(300, 550, True),
+        ]
+        eof_reads = [
+            {"plate_number": "79H16385", "plate_color": "yellow", "is_valid": True, "confidence": 0.86},
+            {"plate_number": "75H3335", "plate_color": "yellow", "is_valid": True, "confidence": 0.72},
+            {"plate_number": "79E5333", "plate_color": "yellow", "is_valid": True, "confidence": 0.69},
+        ]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            p = AlprPipeline(
+                camera_code="CAM_NIGHT_TEST",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p.detector.is_mock = False
+            self.assertFalse(p.enable_sharp_filter)
+
+            with patch.object(p.detector, "detect", side_effect=eof_dets), \
+                 patch.object(p.ocr_engine, "recognize", side_effect=eof_reads):
+                for idx in range(len(eof_dets)):
+                    self.assertEqual(p.process_frame(frame, frame_ts=60.0 + idx * 0.2), [])
+
+            flushed = p.finalize_pending_tracks(now_ts=61.0)
+            self.assertEqual(len(flushed), 1)
+            self.assertEqual(flushed[0]["detected_plate"], "UNVERIFIED")
+            self.assertEqual(flushed[0].get("candidate_plate"), "79H16385")
+            # Không phát lặp lại nếu gọi finalize thêm lần nữa
+            self.assertEqual(p.finalize_pending_tracks(now_ts=61.2), [])
+
+        # Bbox nhảy diện tích > 3.5x => is_bbox_stable() trả False
+        jitter = TrackedVehicle(track_id=99, bbox=[200, 300, 400, 450], class_name="car", confidence=0.8)
+        jitter.update([200, 310, 400, 470], "car", 0.8)
+        jitter.update([100, 200, 750, 820], "car", 0.8)
+        self.assertFalse(jitter.is_bbox_stable(min_hits=3))
+
+    def test_nightboost_dataset_builder_oversamples_night_3x_keeps_val_test_untouched(self):
+        import tempfile
+        from pathlib import Path
+        import cv2
+        import prepare_nightboost_dataset
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            src = Path(tmpdir) / "src"
+            dst = Path(tmpdir) / "dst"
+            for sp in ("train", "val", "test"):
+                (src / "images" / sp).mkdir(parents=True, exist_ok=True)
+                (src / "labels" / sp).mkdir(parents=True, exist_ok=True)
+            (src / "data.yaml").write_text("path: .\ntrain: images/train\nval: images/val\ntest: images/test\nnc: 1\n", encoding="utf-8")
+
+            sample = np.full((64, 128, 3), 90, dtype=np.uint8)
+            cv2.imwrite(str(src / "images" / "train" / "busvcrop_a.jpg"), sample)
+            (src / "labels" / "train" / "busvcrop_a.txt").write_text("0 0.5 0.5 0.3 0.2\n", encoding="utf-8")
+            cv2.imwrite(str(src / "images" / "train" / "gatenight_b.jpg"), sample)
+            (src / "labels" / "train" / "gatenight_b.txt").write_text("0 0.5 0.6 0.25 0.15\n", encoding="utf-8")
+            cv2.imwrite(str(src / "images" / "val" / "gatenight_v.jpg"), sample)
+            (src / "labels" / "val" / "gatenight_v.txt").write_text("0 0.5 0.5 0.2 0.1\n", encoding="utf-8")
+            cv2.imwrite(str(src / "images" / "test" / "busvcrop_t.jpg"), sample)
+            (src / "labels" / "test" / "busvcrop_t.txt").write_text("0 0.5 0.5 0.2 0.1\n", encoding="utf-8")
+
+            manifest = prepare_nightboost_dataset.build_nightboost_dataset(src, dst, seed=42)
+            self.assertEqual(manifest["counts"]["train"]["non_night"], 1)
+            self.assertEqual(manifest["counts"]["train"]["night_total"], 3)
+            self.assertEqual(manifest["counts"]["train"]["total"], 4)
+            self.assertEqual(manifest["counts"]["val"]["total"], 1)
+            self.assertEqual(manifest["counts"]["test"]["total"], 1)
+            self.assertTrue((dst / "images" / "train" / "gatenight_nb_dimblur_b.jpg").is_file())
+            self.assertTrue((dst / "images" / "train" / "gatenight_nb_glareblur_b.jpg").is_file())
+            self.assertEqual(
+                (dst / "labels" / "train" / "gatenight_nb_dimblur_b.txt").read_text(encoding="utf-8"),
+                "0 0.5 0.6 0.25 0.15\n",
+            )
+
+    def test_night_holdout_finalize_excludes_leaks_and_duplicates(self):
+        import json
+        import sys as _sys
+        import tempfile
+        from pathlib import Path
+        import cv2
+        _sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts" / "ai_experiments"))
+        import build_night_holdout
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            rev = Path(tmpdir) / "review"
+            out = Path(tmpdir) / "holdout"
+            (rev / "samples").mkdir(parents=True, exist_ok=True)
+            img = np.full((64, 128, 3), 80, dtype=np.uint8)
+            for stem in ("NH01_f1", "NH02_f1", "NH03_f1"):
+                cv2.imwrite(str(rev / "samples" / f"{stem}.jpg"), img)
+                (rev / "samples" / f"{stem}.txt").write_text("0 0.5 0.5 0.3 0.2\n", encoding="utf-8")
+
+            cand = {
+                "tracks": [
+                    {"veh_id": "NH01", "clip_tag": "c1", "video_file": "v1.mp4", "ocr_plate_consensus": "75C06747", "is_existing_leak": True, "max_agreed_models": 3, "frames": [{"stem": "NH01_f1"}]},
+                    {"veh_id": "NH02", "clip_tag": "c1", "video_file": "v1.mp4", "ocr_plate_consensus": "37H15585", "is_existing_leak": False, "max_agreed_models": 3, "frames": [{"stem": "NH02_f1"}]},
+                    {"veh_id": "NH03", "clip_tag": "c2", "video_file": "v2.mp4", "ocr_plate_consensus": "37H15585", "is_existing_leak": False, "max_agreed_models": 2, "frames": [{"stem": "NH03_f1"}]},
+                ]
+            }
+            (rev / "candidates.json").write_text(json.dumps(cand), encoding="utf-8")
+            res = build_night_holdout.finalize_holdout(rev, out, approved_ids=["NH01", "NH02", "NH03"])
+            self.assertEqual(res["distinct_vehicles"], 1)
+            self.assertEqual(res["excluded_leaks_or_dups"], 2)
+            self.assertTrue((out / "leakage_check.csv").is_file())
+            self.assertTrue((out / "data.yaml").is_file())
+
+
+
+class TestWeightsManifestAndVerification(unittest.TestCase):
+    """MANIFEST.json + verify_weights: phát hiện weights lệch/thiếu, có cờ bỏ qua cho dev."""
+
+    PRODUCTION_ONNX_SHA = "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5"
+    PRODUCTION_PT_SHA = "ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7"
+
+    def test_manifest_hashes_match_disk_and_production_source(self):
+        import json as _json
+        from pathlib import Path
+        from ai_service import verify_weights as vw
+
+        results = vw.verify_weights()
+        by_name = {item["filename"]: item for item in results}
+        self.assertEqual(by_name["best_hue_gate.onnx"]["status"], "ok")
+        self.assertEqual(by_name["best_hue_gate.pt"]["status"], "ok")
+        self.assertEqual(by_name["best_hue_gate.onnx"]["actual_sha256"], self.PRODUCTION_ONNX_SHA)
+        self.assertEqual(by_name["best_hue_gate.pt"]["actual_sha256"], self.PRODUCTION_PT_SHA)
+
+        manifest = _json.loads((Path(__file__).resolve().parent / "weights" / "MANIFEST.json").read_text(encoding="utf-8"))
+        production = manifest["production"]["plate_detector"]
+        self.assertEqual(production["source"], "v3_nightboost/seed_42")
+        self.assertEqual(production["sha256_onnx"], self.PRODUCTION_ONNX_SHA)
+        self.assertEqual(production["sha256_pt"], self.PRODUCTION_PT_SHA)
+
+    @staticmethod
+    def _write_manifest_case(tmpdir, expected_sha, create_file=True, filename="tiny.onnx"):
+        import json as _json
+        from pathlib import Path
+
+        base = Path(tmpdir)
+        weights_dir = base / "weights"
+        weights_dir.mkdir()
+        if create_file:
+            (weights_dir / filename).write_bytes(b"dummy-weights")
+        manifest = {
+            "manifest_version": 1,
+            "weights": [
+                {"filename": filename, "role": "production_plate_detector_onnx", "sha256": expected_sha}
+            ],
+        }
+        manifest_path = base / "MANIFEST.json"
+        manifest_path.write_text(_json.dumps(manifest), encoding="utf-8")
+        return weights_dir, manifest_path
+
+    def test_tampered_weights_raise(self):
+        from ai_service import verify_weights as vw
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            weights_dir, manifest_path = self._write_manifest_case(tmpdir, "0" * 64)
+            with self.assertRaises(vw.WeightVerificationError):
+                vw.verify_weights(weights_dir=weights_dir, manifest_path=manifest_path)
+
+    def test_allow_mismatch_warns_instead_of_raise(self):
+        from ai_service import verify_weights as vw
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            weights_dir, manifest_path = self._write_manifest_case(tmpdir, "0" * 64)
+            with self.assertLogs("alpr.weights", level="WARNING"):
+                results = vw.verify_weights(
+                    weights_dir=weights_dir, manifest_path=manifest_path, allow_mismatch=True,
+                )
+            self.assertEqual(results[0]["status"], "mismatch")
+
+    def test_missing_required_weight_raises(self):
+        from ai_service import verify_weights as vw
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            weights_dir, manifest_path = self._write_manifest_case(tmpdir, "0" * 64, create_file=False)
+            with self.assertRaises(vw.WeightVerificationError):
+                vw.verify_weights(weights_dir=weights_dir, manifest_path=manifest_path)
+
+    def test_cli_script_verifies_production_weights(self):
+        import subprocess
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parent.parent / "scripts" / "verify_weights.py"
+        proc = subprocess.run(
+            [sys.executable, str(script)],
+            cwd=str(script.parent.parent),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        self.assertEqual(proc.returncode, 0, msg=(proc.stdout or "")[-1500:] + (proc.stderr or "")[-1500:])
+        self.assertIn("khớp manifest", proc.stdout)
+
+    def test_pipeline_startup_fails_when_weights_mismatch(self):
+        import alpr_pipeline
+
+        with patch.dict(os.environ, {"ALPR_SKIP_WEIGHT_VERIFY": "0"}), \
+             patch.object(alpr_pipeline, "verify_weights", side_effect=alpr_pipeline.WeightVerificationError("sha mismatch")), \
+             patch.object(sys, "argv", ["alpr_pipeline.py", "--stream-url", "http://127.0.0.1:9/snapshot/CAM_X"]):
+            with self.assertRaises(SystemExit) as ctx:
+                alpr_pipeline.main()
+        self.assertEqual(ctx.exception.code, 3)
+
+    def test_pipeline_parser_exposes_weights_flags(self):
+        from alpr_pipeline import build_arg_parser
+
+        args = build_arg_parser().parse_args(["--no-verify-weights", "--allow-weights-mismatch"])
+        self.assertTrue(args.no_verify_weights)
+        self.assertTrue(args.allow_weights_mismatch)
+
+
+
+class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
+    """Script thí nghiệm đã gom về scripts/ai_experiments, không còn path tuyệt đối; holdout EVAL ONLY bị chặn train."""
+
+    MOVED_SCRIPTS = [
+        "build_night_holdout.py",
+        "debug_night_79h.py",
+        "prepare_bus_field_dataset.py",
+        "prepare_nightboost_dataset.py",
+        "refine_and_merge_gate_dataset.py",
+        "run_multiseed_and_holdout_eval.py",
+        "verify_leakage_and_regroup.py",
+        "experiment_config.py",
+    ]
+
+    def test_experiment_scripts_moved_and_absolute_paths_removed(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        exp_dir = root / "scripts" / "ai_experiments"
+        self.assertTrue(exp_dir.is_dir())
+        present = {p.name for p in exp_dir.glob("*.py")}
+        for name in self.MOVED_SCRIPTS:
+            self.assertIn(name, present)
+            self.assertFalse((root / "ai_service" / name).exists(), msg=f"{name} vẫn còn trong ai_service/")
+        forbidden = [r"C:\Users", r"c:\Users", "Downloads\\", "Documents\\", ".gemini", "scratch_results_v2"]
+        for path in exp_dir.glob("*.py"):
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for marker in forbidden:
+                self.assertNotIn(marker, text, msg=f"{path.name} còn đường dẫn tuyệt đối/scratch: {marker}")
+
+    def test_holdout_data_yaml_is_eval_only_and_not_trainable(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        import yaml
+        import train_yolo
+
+        root = Path(__file__).resolve().parent.parent
+        yaml_path = root / "datasets" / "hue_bus_station_field" / "yolo_plate_crop_night_holdout" / "data.yaml"
+        text = yaml_path.read_text(encoding="utf-8")
+        self.assertIn("EVAL ONLY", text)
+        cfg = yaml.safe_load(text)
+        self.assertTrue(str(cfg["train"]).startswith("__EVAL_ONLY_NO_TRAIN__"))
+        self.assertNotEqual(str(cfg["train"]).strip("/"), str(cfg["val"]).strip("/"))
+        with self.assertRaises(RuntimeError):
+            train_yolo.assert_dataset_not_eval_only(yaml_path)
+        with self.assertRaises(RuntimeError):
+            train_yolo.run_training(SimpleNamespace(data=str(yaml_path)))
+
+    def test_dataset_manifest_matches_disk(self):
+        import json as _json
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        manifest = _json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+        datasets = manifest["datasets"]
+        self.assertIn("hue_bus_station_field/yolo_plate_crop_night_holdout", datasets)
+        holdout = datasets["hue_bus_station_field/yolo_plate_crop_night_holdout"]
+        self.assertTrue(holdout["eval_only"])
+        self.assertIn("EVAL ONLY", holdout["notes"])
+        for name, entry in datasets.items():
+            if not entry.get("available_in_repo"):
+                continue
+            base = root / entry["path"]
+            for split, counts in entry.get("splits", {}).items():
+                images = len([p for p in (base / "images" / split).rglob("*") if p.is_file() and p.suffix.lower() in (".jpg", ".jpeg", ".png")])
+                self.assertEqual(images, counts["images"], msg=f"{name}/{split} images")
+            if entry.get("file_list_sha256"):
+                self.assertEqual(len(entry["file_list_sha256"]), 64)
+
+    def test_experiment_scripts_help_smoke(self):
+        import subprocess
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        for name in ("run_multiseed_and_holdout_eval.py", "verify_leakage_and_regroup.py", "build_night_holdout.py"):
+            proc = subprocess.run(
+                [sys.executable, str(root / "scripts" / "ai_experiments" / name), "--help"],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=180,
+            )
+            self.assertEqual(proc.returncode, 0, msg=f"{name}: {(proc.stderr or '')[-800:]}")
+
+
 if __name__ == "__main__":
     unittest.main()
+
+

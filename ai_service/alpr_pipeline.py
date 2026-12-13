@@ -4,6 +4,14 @@ Author: Vo Van Hung (22IT126 - VKU)
 Graduation Thesis: Smart Bus Station Non-Stop Vehicle Identification
 """
 
+
+try:
+    from ai_service.console_encoding import configure_console_encoding
+except ImportError:
+    from console_encoding import configure_console_encoding
+
+configure_console_encoding()
+
 import argparse
 import base64
 from contextlib import closing
@@ -11,6 +19,7 @@ from datetime import datetime
 import hashlib
 import hmac
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -46,6 +55,11 @@ except ImportError:
     from tracker import TrackedVehicle, VehicleTracker
     from roi_zone import GateZoneConfig, load_camera_zone
 
+try:
+    from ai_service.verify_weights import WeightVerificationError, skip_verification_requested, verify_weights
+except ImportError:
+    from verify_weights import WeightVerificationError, skip_verification_requested, verify_weights
+
 
 def default_snapshots_dir() -> str:
     """Ưu tiên kiosk_rental/public/snapshots để Laravel Gate Monitor hiển thị ảnh trực tiếp."""
@@ -53,6 +67,38 @@ def default_snapshots_dir() -> str:
     if public_dir.is_dir():
         return str(public_dir / "snapshots")
     return "snapshots"
+
+
+# Thời gian chờ API Laravel cho endpoint nhận sự kiện camera.
+#
+# Endpoint `/api/v1/camera/event` KHÔNG phản hồi ngay: bên trong nó chạy
+# CameraEventProcessor -> GateBarrierService::dispatchHardware() -> gọi HTTP sang
+# HTTP Relay Bridge (`GATE_BARRIER_TIMEOUT_MS` = 1500ms) + xung serial 0.5s.
+# Tổng thời gian xử lý thực tế đo được 2.0–2.5s, nên mức 2.0s cũ rơi đúng ngưỡng:
+# client ReadTimeout dù server đã mở barie thành công, sự kiện bị đẩy sai vào hàng đợi
+# SQLite offline và có thể sinh event trùng ở lần flush sau.
+# Đo thực tế 12/12/2026: `75A38201` timeout ở 2.0s trong khi Laravel ghi
+# `Auto open triggered ... hardware_ack:true` lúc 22:22:55.
+# -> Giữ 5.0s để có biên an toàn gấp đôi thời gian xử lý chậm nhất.
+LARAVEL_API_TIMEOUT_SEC = 5.0
+
+# Fail-safe per-frame: bỏ qua tối đa 20 frame lỗi liên tiếp, lần thứ 21 phải fail-loud
+# để NSSM/supervisor restart thay vì service "sống" mà không xử lý được gì.
+MAX_CONSECUTIVE_FRAME_ERRORS = 20
+
+# Biến môi trường (hoặc key trong kiosk_rental/.env) chỉ định thư mục hàng đợi offline.
+ALPR_OFFLINE_DB_DIR_ENV = "ALPR_OFFLINE_DB_DIR"
+
+# Chống replay sự kiện quá cũ: Laravel CameraEventProcessor vẫn có thể mở barie ngay khi
+# nhận event cũ, nên event cũ hơn TTL phải đưa vào dead-letter thay vì POST lại.
+ALPR_OFFLINE_MAX_EVENT_AGE_SEC_ENV = "ALPR_OFFLINE_MAX_EVENT_AGE_SEC"
+DEFAULT_OFFLINE_MAX_EVENT_AGE_SEC = 300.0
+
+# Ngưỡng xe đứng chờ trong trigger_zone (không lùi) trước khi phát UNVERIFIED cho trực ban.
+ALPR_STATIONARY_FALLBACK_HITS_ENV = "ALPR_STATIONARY_FALLBACK_HITS"
+DEFAULT_STATIONARY_FALLBACK_HITS = 6
+
+logger = logging.getLogger("alpr.pipeline")
 
 
 def load_dotenv_value(key: str, env_path: Optional[Path] = None) -> str:
@@ -75,6 +121,62 @@ def load_dotenv_value(key: str, env_path: Optional[Path] = None) -> str:
     except OSError:
         return ""
     return ""
+
+
+def read_config_value(key: str) -> str:
+    """Đọc cấu hình theo thứ tự: OS env -> kiosk_rental/.env -> chuỗi rỗng."""
+    return os.getenv(key, "").strip() or load_dotenv_value(key).strip()
+
+
+def default_offline_queue_dir() -> str:
+    """Thư mục chứa hàng đợi SQLite offline — tách hoàn toàn khỏi web root snapshots/.
+
+    Thứ tự ưu tiên: OS env ALPR_OFFLINE_DB_DIR -> kiosk_rental/.env -> ai_service/data/offline_queue.
+    """
+    configured = read_config_value(ALPR_OFFLINE_DB_DIR_ENV)
+    if configured:
+        return configured
+    return str(Path(__file__).resolve().parent / "data" / "offline_queue")
+
+
+def default_offline_max_event_age_sec() -> float:
+    """TTL (giây) tối đa của event trong hàng đợi offline; mặc định 300 giây."""
+    raw = read_config_value(ALPR_OFFLINE_MAX_EVENT_AGE_SEC_ENV)
+    if not raw:
+        return DEFAULT_OFFLINE_MAX_EVENT_AGE_SEC
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        logger.warning("[ALPR] %s='%s' không phải số — dùng mặc định %.0fs.",
+                       ALPR_OFFLINE_MAX_EVENT_AGE_SEC_ENV, raw, DEFAULT_OFFLINE_MAX_EVENT_AGE_SEC)
+        return DEFAULT_OFFLINE_MAX_EVENT_AGE_SEC
+    return max(0.0, value)
+
+
+def default_stationary_fallback_hits() -> int:
+    """Số lần đứng chờ tối đa trong trigger_zone trước khi phát UNVERIFIED (mặc định 6)."""
+    raw = read_config_value(ALPR_STATIONARY_FALLBACK_HITS_ENV)
+    if not raw:
+        return DEFAULT_STATIONARY_FALLBACK_HITS
+    try:
+        value = int(float(raw))
+    except (TypeError, ValueError):
+        logger.warning("[ALPR] %s='%s' không phải số nguyên — dùng mặc định %d.",
+                       ALPR_STATIONARY_FALLBACK_HITS_ENV, raw, DEFAULT_STATIONARY_FALLBACK_HITS)
+        return DEFAULT_STATIONARY_FALLBACK_HITS
+    return max(1, value)
+
+
+def sha256_file(path: str) -> Optional[str]:
+    """SHA-256 của file (dùng cho báo cáo benchmark/eval); trả None nếu không đọc được."""
+    try:
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
 
 
 class AlprPipeline:
@@ -103,6 +205,17 @@ class AlprPipeline:
         device: str = "auto",
         offline_queue_db: Optional[str] = None,
         unverified_trigger_hits: int = 6,
+        stationary_fallback_hits: Optional[int] = None,
+        offline_max_event_age_sec: Optional[float] = None,
+        relay_direct: bool = False,
+        relay_url: Optional[str] = None,
+        relay_token: Optional[str] = None,
+        relay_min_conf: float = 0.0,
+        relay_cooldown: float = 1.5,
+        plate_model_path: Optional[str] = None,
+        enable_sharp_filter: bool = False,
+        sharp_filter_ratio: float = 0.55,
+        sharp_filter_min_frames: int = 3,
     ):
         self.camera_code = camera_code
         self.gate_type = gate_type
@@ -112,6 +225,20 @@ class AlprPipeline:
         self.min_votes = min_votes
         self.min_ocr_conf = min_ocr_conf
         self.unverified_trigger_hits = max(0, int(unverified_trigger_hits))
+        self.enable_sharp_filter = bool(enable_sharp_filter)
+        self.sharp_filter_ratio = max(0.05, min(float(sharp_filter_ratio), 0.95))
+        self.sharp_filter_min_frames = max(1, int(sharp_filter_min_frames))
+        self._frame_seq = 0
+        self.stationary_fallback_hits = (
+            max(1, int(stationary_fallback_hits))
+            if stationary_fallback_hits is not None
+            else default_stationary_fallback_hits()
+        )
+        self.offline_max_event_age_sec = (
+            max(0.0, float(offline_max_event_age_sec))
+            if offline_max_event_age_sec is not None
+            else default_offline_max_event_age_sec()
+        )
         self.send_api = send_api
         self.overlay_url = overlay_url
         if api_key is not None:
@@ -119,6 +246,33 @@ class AlprPipeline:
         else:
             self.api_key = (os.getenv("GATE_DEVICE_API_KEY", "").strip() or load_dotenv_value("GATE_DEVICE_API_KEY"))
         self.device = device
+
+        # --- Kích relay trực tiếp khi nhận diện biển số (chế độ kiểm thử phần cứng) ---
+        # Không tra CSDL, không chờ Laravel quyết định: mỗi sự kiện biển số -> 1 xung relay.
+        self.relay_direct = bool(relay_direct)
+        relay_env_key = "GATE_BARRIER_OUT_URL" if (gate_type or "").strip().lower() == "out" else "GATE_BARRIER_IN_URL"
+        self.relay_url = (
+            (relay_url or "").strip()
+            or os.getenv(relay_env_key, "").strip()
+            or load_dotenv_value(relay_env_key)
+            or "http://127.0.0.1:8787/barrier"
+        ).strip()
+        if relay_token is not None:
+            self.relay_token = relay_token.strip()
+        else:
+            self.relay_token = (
+                os.getenv("GATE_BARRIER_RELAY_TOKEN", "").strip()
+                or load_dotenv_value("GATE_BARRIER_RELAY_TOKEN")
+            ).strip()
+        self.relay_min_conf = float(relay_min_conf)
+        self.relay_cooldown = max(0.0, float(relay_cooldown))
+        self.relay_pulse_count = 0
+        self._relay_last_pulse_at = 0.0
+        if self.relay_direct:
+            print(
+                f"[RELAY-DIRECT] BAT: moi lan nhan dien bien so se kich relay -> {self.relay_url} "
+                f"(gate={self.gate_type}, min_conf={self.relay_min_conf:.2f}, cooldown={self.relay_cooldown:.2f}s)"
+            )
         self._had_last_overlay = False
         self._http = requests.Session()
         if zone_config is not None:
@@ -130,14 +284,26 @@ class AlprPipeline:
 
         os.makedirs(self.snapshots_dir, exist_ok=True)
         safe_cam = re.sub(r"[^A-Za-z0-9_-]+", "_", (camera_code or "cam").strip().lower()) or "cam"
-        self.offline_queue_db = offline_queue_db or os.path.join(self.snapshots_dir, f"edge_offline_alpr_{safe_cam}.db")
+        if offline_queue_db:
+            self.offline_queue_db = offline_queue_db
+            queue_dir = os.path.dirname(os.path.abspath(offline_queue_db))
+        else:
+            # KHÔNG suy ra từ snapshots_dir: DB hàng đợi offline không bao giờ nằm trong web root.
+            queue_dir = default_offline_queue_dir()
+            self.offline_queue_db = os.path.join(queue_dir, f"edge_offline_alpr_{safe_cam}.db")
+        if queue_dir:
+            os.makedirs(queue_dir, exist_ok=True)
+
+        self._consecutive_frame_errors = 0
         self._offline_lock = threading.Lock()
         self._flush_stop_event = None
         self._flush_thread = None
+        self._flush_wake_event = threading.Event()
+        self._mock_forced = False
         self._init_offline_queue()
 
         print("[ALPR] Khoi tao Detector...")
-        self.detector = VehicleAndPlateDetector(device=self.device)
+        self.detector = VehicleAndPlateDetector(plate_model_path=plate_model_path, device=self.device)
         print(
             f"[ALPR] Detector san sang (Backend={self.detector.backend}, "
             f"Device={self.detector.device_label} [{self.detector.execution_provider}], Mock={self.detector.is_mock})"
@@ -159,6 +325,13 @@ class AlprPipeline:
         # Cache chống gửi trùng sự kiện gần nhau (plate -> last_sent_time, track_id -> last_sent_time)
         self.recent_events = {}
         self.recent_track_ids = {}
+
+        if self._is_mock_mode():
+            logger.warning(
+                "[ALPR] Pipeline [camera=%s] đang chạy MOCK (Detector/OCR mock) — relay, HTTP API và "
+                "SQLite offline đều bị vô hiệu hóa. CHỈ dùng cho kiểm thử/--mock.",
+                self.camera_code,
+            )
 
     @staticmethod
     def _is_local_url(url: Optional[str]) -> bool:
@@ -235,6 +408,9 @@ class AlprPipeline:
             lbl = f"{v['class_name']} ({float(v['confidence']):.2f})"
             if matched_t is not None:
                 lbl = f"Track #{matched_t.track_id} | {lbl}"
+                # Cảnh báo bám đuôi trên overlay (kể cả trường hợp xe trước bị xe sau che biển).
+                if matched_t.is_tailgating or getattr(matched_t, "has_occluded_tailgater", False):
+                    lbl += " | BAM DUOI"
             ov_vehicles.append({"bbox": [int(x) for x in v["bbox"]], "label": lbl})
 
         ov_plates = []
@@ -357,6 +533,117 @@ class AlprPipeline:
             self.recent_track_ids[track_id] = (now, plate)
         return False
 
+    def _consensus_for_track(self, track, allow_char_consensus: bool) -> Optional[Dict]:
+        """Gọi consensus thống nhất với cấu hình lọc frame nhòe của pipeline."""
+        if track is None:
+            return None
+        return track.get_consensus_plate(
+            min_votes=self.min_votes,
+            allow_char_consensus=allow_char_consensus,
+            use_sharpness_filter=self.enable_sharp_filter,
+            sharp_filter_ratio=self.sharp_filter_ratio,
+            sharp_filter_min_frames=self.sharp_filter_min_frames,
+        )
+
+    def _best_candidate_for_track(self, track) -> Optional[Dict]:
+        """Lấy biển ứng viên tốt nhất của track để đính kèm sự kiện UNVERIFIED."""
+        if track is None:
+            return None
+        return track.get_best_candidate_plate(
+            use_sharpness_filter=self.enable_sharp_filter,
+            sharp_filter_ratio=self.sharp_filter_ratio,
+            sharp_filter_min_frames=self.sharp_filter_min_frames,
+        )
+
+    def _record_trigger_presence(
+        self,
+        track,
+        frame: np.ndarray,
+        vehicle: Dict,
+        plate_bbox: List[int],
+        frame_ts: Optional[float],
+    ) -> None:
+        """Ghi nhận track hiện diện trong trigger_zone (chỉ tăng tối đa 1 lần/frame)."""
+        if track is None or track.emitted_plate is not None:
+            return
+        track.has_entered_trigger = True
+        if track.last_trigger_frame_seq != self._frame_seq:
+            track.trigger_zone_hits += 1
+            track.last_trigger_frame_seq = self._frame_seq
+        track.last_trigger_snapshot = {
+            "frame": frame,
+            "vehicle": dict(vehicle),
+            "plate_bbox": [int(x) for x in plate_bbox],
+            "frame_ts": frame_ts,
+        }
+
+    def _emit_unverified_for_finished_track(
+        self,
+        track,
+        now_ts: Optional[float] = None,
+    ) -> Optional[Dict]:
+        """Phát UNVERIFIED kèm ứng viên tốt nhất nếu track đủ ổn định đã đi qua trigger_zone rồi mất dấu."""
+        if self.unverified_trigger_hits <= 0 or track is None or track.emitted_plate is not None:
+            return None
+        if not getattr(track, "has_entered_trigger", False):
+            return None
+        snap = getattr(track, "last_trigger_snapshot", None)
+        if not snap:
+            return None
+        snap_frame = snap.get("frame")
+        if snap_frame is None or getattr(snap_frame, "size", 0) == 0:
+            track.last_trigger_snapshot = None
+            return None
+
+        frame_h = int(snap_frame.shape[0])
+        if self.zone_config is not None and self.zone_config.enabled:
+            if self.zone_config.reject_retreating and track.is_retreating(frame_h, self.zone_config.retreat_margin_ratio):
+                track.last_trigger_snapshot = None
+                return None
+            if self.zone_config.require_forward_motion and not track.is_advancing(frame_h, self.zone_config.min_forward_ratio):
+                track.last_trigger_snapshot = None
+                return None
+
+        min_trig_frames = min(2, self.unverified_trigger_hits)
+        if track.trigger_zone_hits < min_trig_frames:
+            return None
+        if not track.is_bbox_stable(min_hits=min(3, max(2, track.trigger_zone_hits))):
+            return None
+        if not (track.has_plate or len(track.plate_votes) >= 1 or track.trigger_zone_hits >= self.unverified_trigger_hits):
+            return None
+
+        emit_ts = now_ts if now_ts is not None else snap.get("frame_ts")
+        if self.is_recently_sent("UNVERIFIED", now_ts=emit_ts, track_id=track.track_id):
+            track.last_trigger_snapshot = None
+            return None
+
+        cand = self._best_candidate_for_track(track)
+        plate_color = (cand.get("plate_color") if cand else None) or "yellow"
+        track.emitted_plate = "UNVERIFIED"
+        ev = self._emit_vehicle_event(
+            snap_frame,
+            snap["vehicle"],
+            snap["plate_bbox"],
+            "UNVERIFIED",
+            plate_color,
+            0.0,
+            len(track.plate_votes),
+            track,
+        )
+        track.last_trigger_snapshot = None
+        return ev
+
+    def finalize_pending_tracks(self, now_ts: Optional[float] = None) -> List[Dict]:
+        """Xử lý nốt các track đủ điều kiện đang trong trigger_zone khi kết thúc video."""
+        if self._is_mock_mode():
+            return []
+        events: List[Dict] = []
+        for track in list(self.tracker.tracks):
+            ev = self._emit_unverified_for_finished_track(track, now_ts=now_ts)
+            if ev is not None:
+                events.append(ev)
+        return events
+
     def _emit_unverified_if_stuck(
         self,
         frame: np.ndarray,
@@ -367,37 +654,95 @@ class AlprPipeline:
         plate_overlay_map: Optional[Dict[int, Dict]] = None,
         plate_obj_id: Optional[int] = None,
         consider_banner=None,
+        force: bool = False,
     ) -> Optional[Dict]:
-        """Fallback: Gửi sự kiện UNVERIFIED kèm ảnh cắt khi xe nằm đủ lâu trong Trigger Zone mà không parse được biển chuẩn."""
-        if (
+        """Fallback: gửi UNVERIFIED kèm ảnh cắt và biển ứng viên tốt nhất khi xe chờ barie quá lâu mà chưa chốt được biển chuẩn.
+
+        force=True dùng cho nhánh xe đứng chờ (stationary) đã chạm stationary_fallback_hits,
+        kể cả khi chưa đủ unverified_trigger_hits thông thường.
+        """
+        if track is None or track.emitted_plate is not None:
+            return None
+        if not force and (
             self.unverified_trigger_hits <= 0
-            or track is None
-            or track.emitted_plate is not None
             or track.trigger_zone_hits < self.unverified_trigger_hits
         ):
             return None
         if self.is_recently_sent("UNVERIFIED", now_ts=frame_ts, track_id=track.track_id):
             return None
 
+        cand = self._best_candidate_for_track(track)
+        cand_plate = cand.get("plate_number") if cand else None
+        plate_color = (cand.get("plate_color") if cand else None) or "yellow"
         track.emitted_plate = "UNVERIFIED"
         if plate_overlay_map is not None and plate_obj_id is not None:
             plate_overlay_map[plate_obj_id] = {
-                "label": "BIEN MO / CHUA CHUAN | CAN XEM XET",
+                "label": f"{cand_plate + ' (?) | ' if cand_plate else ''}BIEN MO / CHUA CHUAN | CAN XEM XET",
                 "locked": True,
                 "stage": "warning",
             }
         if consider_banner is not None:
             consider_banner(3, "warning", "CAN XEM XET THU CONG (BIEN MO / KHONG CHUAN)")
 
-        return self._emit_vehicle_event(
+        ev = self._emit_vehicle_event(
             frame,
             vehicle,
             plate_bbox,
             "UNVERIFIED",
-            "yellow",
+            plate_color,
             0.0,
             len(track.plate_votes),
             track,
+        )
+        track.last_trigger_snapshot = None
+        return ev
+
+    def _note_stationary_wait(
+        self,
+        frame: np.ndarray,
+        vehicle: Dict,
+        plate_bbox: List[int],
+        track,
+        frame_ts: Optional[float],
+        block_reason: Optional[str],
+        in_trigger: bool,
+        frame_h: int,
+        plate_overlay_map: Optional[Dict[int, Dict]] = None,
+        plate_obj_id: Optional[int] = None,
+        consider_banner=None,
+    ) -> Optional[Dict]:
+        """Đếm số lần xe đứng chờ trong trigger_zone; chạm ngưỡng thì phát UNVERIFIED.
+
+        Chỉ áp dụng khi: đang trong trigger_zone, KHÔNG lùi, và bị chặn bởi
+        block_reason == "stationary". Xe ngoài vùng hoặc đang lùi vẫn bị chặn như cũ.
+        """
+        if block_reason != "stationary" or not in_trigger or track is None:
+            return None
+        if (
+            self.zone_config is not None
+            and self.zone_config.enabled
+            and track.is_retreating(frame_h, self.zone_config.retreat_margin_ratio)
+        ):
+            return None
+        if track.last_stationary_frame_seq != self._frame_seq:
+            track.stationary_wait_hits += 1
+            track.last_stationary_frame_seq = self._frame_seq
+        if track.stationary_wait_hits < self.stationary_fallback_hits:
+            return None
+        logger.warning(
+            "[ALPR] Xe đứng chờ barie %d lần liên tiếp [camera=%s, track=%s] — phát UNVERIFIED cho trực ban.",
+            track.stationary_wait_hits, self.camera_code, getattr(track, "track_id", "?"),
+        )
+        return self._emit_unverified_if_stuck(
+            frame,
+            vehicle,
+            plate_bbox,
+            track,
+            frame_ts,
+            plate_overlay_map=plate_overlay_map,
+            plate_obj_id=plate_obj_id,
+            consider_banner=consider_banner,
+            force=True,
         )
 
     def _emit_vehicle_event(
@@ -424,26 +769,28 @@ class AlprPipeline:
         plate_crop_path = os.path.join(self.snapshots_dir, plate_crop_filename)
         saved_plate_crop: Optional[str] = None
 
-        try:
-            import cv2
-            ok_enc, buf = cv2.imencode(".jpg", frame)
-            if ok_enc:
-                buf.tofile(snapshot_path)
-            crop_img = getattr(matching_track, "best_plate_crop", None) if matching_track is not None else None
-            if (crop_img is None or getattr(crop_img, "size", 0) == 0) and len(plate_bbox) == 4:
-                fh, fw = frame.shape[:2]
-                px1, py1, px2, py2 = [int(c) for c in plate_bbox]
-                px1, py1 = max(0, px1), max(0, py1)
-                px2, py2 = min(fw, px2), min(fh, py2)
-                if px2 > px1 and py2 > py1:
-                    crop_img = frame[py1:py2, px1:px2]
-            if crop_img is not None and getattr(crop_img, "size", 0) > 0:
-                ok_crop, crop_buf = cv2.imencode(".jpg", crop_img)
-                if ok_crop:
-                    crop_buf.tofile(plate_crop_path)
-                    saved_plate_crop = self.normalize_snapshot_path(plate_crop_path)
-        except Exception:
-            pass
+        # MOCK: KHÔNG ghi file .jpg giả vào snapshots_dir (giữ nguyên snapshot_path trong payload).
+        if not self._is_mock_mode():
+            try:
+                import cv2
+                ok_enc, buf = cv2.imencode(".jpg", frame)
+                if ok_enc:
+                    buf.tofile(snapshot_path)
+                crop_img = getattr(matching_track, "best_plate_crop", None) if matching_track is not None else None
+                if (crop_img is None or getattr(crop_img, "size", 0) == 0) and len(plate_bbox) == 4:
+                    fh, fw = frame.shape[:2]
+                    px1, py1, px2, py2 = [int(c) for c in plate_bbox]
+                    px1, py1 = max(0, px1), max(0, py1)
+                    px2, py2 = min(fw, px2), min(fh, py2)
+                    if px2 > px1 and py2 > py1:
+                        crop_img = frame[py1:py2, px1:px2]
+                if crop_img is not None and getattr(crop_img, "size", 0) > 0:
+                    ok_crop, crop_buf = cv2.imencode(".jpg", crop_img)
+                    if ok_crop:
+                        crop_buf.tofile(plate_crop_path)
+                        saved_plate_crop = self.normalize_snapshot_path(plate_crop_path)
+            except Exception as exc:
+                logger.warning("[ALPR] Không lưu được snapshot sự kiện [camera=%s]: %s", self.camera_code, exc)
 
         payload = {
             "camera_code": self.camera_code,
@@ -462,12 +809,97 @@ class AlprPipeline:
             "tailgating": bool(matching_track.is_tailgating) if matching_track else False,
             "tailgating_target_id": int(matching_track.tailgating_target_id) if (matching_track and matching_track.tailgating_target_id is not None) else None,
         }
+        if plate_number == "UNVERIFIED" and matching_track is not None:
+            cand = self._best_candidate_for_track(matching_track)
+            payload["candidate_plate"] = cand.get("plate_number") if cand else None
+            payload["candidate_confidence"] = cand.get("confidence", 0.0) if cand else 0.0
+            payload["candidate_votes"] = int(cand.get("votes", 0)) if cand else 0
+        if matching_track is not None:
+            matching_track.last_trigger_snapshot = None
+
+        # MOCK ISOLATION: Detector/OCR mock thì tuyệt đối không relay / HTTP POST / SQLite.
+        # Vẫn trả payload để kiểm thử cấu trúc event và luồng --mock.
+        if self._is_mock_mode():
+            return payload
+
+        # Kích relay TRƯỚC (chế độ --relay-direct): không phụ thuộc CSDL hay Laravel sống/chết
+        self.trigger_relay_direct(payload)
 
         if self.send_api:
             self.send_to_laravel(payload)
         return payload
 
+    def enable_mock_mode(self, reason: str = "explicit") -> None:
+        """Bật mock mode TƯỜNG MINH cho pipeline (vd cờ CLI --mock) + log WARNING.
+
+        Không chạy model thật trên ảnh giả (trước đây --mock vẫn nạp YOLO/OCR thật rồi
+        ra 0 event). Mock mode cũng chặn relay/HTTP/SQLite và không ghi snapshot .jpg.
+        """
+        self._mock_forced = True
+        detector = getattr(self, "detector", None)
+        ocr_engine = getattr(self, "ocr_engine", None)
+        if detector is not None:
+            detector.is_mock = True
+        if ocr_engine is not None:
+            ocr_engine.is_mock = True
+        logger.warning(
+            "[ALPR] BẬT MOCK MODE TƯỜNG MINH [camera=%s] (lý do: %s) — không relay/HTTP/SQLite, "
+            "không ghi snapshot. CHỈ DÙNG KIỂM THỬ.",
+            self.camera_code, reason,
+        )
+
+    def _is_mock_mode(self) -> bool:
+        """True nếu Detector HOẶC OcrEngine đang ở chế độ mock (hoặc OCR backend heuristic_mock)."""
+        if bool(getattr(self, "_mock_forced", False)):
+            return True
+        if bool(getattr(self.detector, "is_mock", False)):
+            return True
+        if bool(getattr(self.ocr_engine, "is_mock", False)):
+            return True
+        return getattr(self.ocr_engine, "backend_name", "") == "heuristic_mock"
+
     def process_frame(self, frame: np.ndarray, frame_ts: Optional[float] = None) -> List[Dict]:
+        """Xử lý 1 khung hình với fail-safe chống chết service.
+
+        - Lỗi đơn lẻ ở Detector/OCR/xử lý frame: log ERROR kèm camera_code, trả []
+          và tiếp tục frame sau (tối đa MAX_CONSECUTIVE_FRAME_ERRORS lỗi liên tiếp).
+        - Lỗi liên tiếp thứ 21: log CRITICAL + raise RuntimeError để cả vòng lặp live
+          HTTP/RTSP trong main() thoát hẳn sau khi finally dọn worker/stream, cho
+          NSSM/supervisor tự restart.
+        - KeyboardInterrupt/SystemExit luôn nổi lên, không bị nuốt.
+        """
+        try:
+            events = self._process_frame_impl(frame, frame_ts)
+        except (KeyboardInterrupt, SystemExit):
+            raise
+        except Exception as exc:
+            self._consecutive_frame_errors += 1
+            consecutive = self._consecutive_frame_errors
+            logger.error(
+                "[ALPR] Lỗi xử lý khung hình [camera=%s] (lỗi liên tiếp %d/%d): %s",
+                self.camera_code,
+                consecutive,
+                MAX_CONSECUTIVE_FRAME_ERRORS,
+                exc,
+                exc_info=True,
+            )
+            if consecutive > MAX_CONSECUTIVE_FRAME_ERRORS:
+                logger.critical(
+                    "[ALPR] [camera=%s] Vượt ngưỡng %d lỗi liên tiếp (%d) — dừng service để NSSM/supervisor restart.",
+                    self.camera_code,
+                    MAX_CONSECUTIVE_FRAME_ERRORS,
+                    consecutive,
+                )
+                raise RuntimeError(
+                    f"[ALPR] Camera {self.camera_code}: {consecutive} lỗi liên tiếp "
+                    f"(ngưỡng {MAX_CONSECUTIVE_FRAME_ERRORS}). Dừng tiến trình để supervisor restart."
+                ) from exc
+            return []
+
+        self._consecutive_frame_errors = 0
+        return events
+
+    def _process_frame_impl(self, frame: np.ndarray, frame_ts: Optional[float] = None) -> List[Dict]:
         """
         Xử lý 1 khung hình camera:
         1. Phát hiện xe & biển số
@@ -478,6 +910,7 @@ class AlprPipeline:
         if frame is None or frame.size == 0:
             return []
 
+        self._frame_seq += 1
         frame_h, frame_w = frame.shape[:2]
         roi_poly = self.zone_config.detection_roi if (self.zone_config and self.zone_config.enabled) else None
         det_conf = 0.35 if roi_poly else 0.45
@@ -488,7 +921,7 @@ class AlprPipeline:
         # Tích hợp Tracker: Cập nhật cả xe có biển và xe bị che biển để chống bám đuôi
         self.tracker.update(matches, all_vehicles=detection.get("vehicles", []))
 
-        is_mock = bool(getattr(self.detector, "is_mock", False))
+        is_mock = self._is_mock_mode()
         plate_overlay_map: Dict[int, Dict] = {}
         extra_overlay_plates: List[Dict] = []
         banner_candidate: Optional[tuple] = None  # (priority, stage, text)
@@ -534,10 +967,7 @@ class AlprPipeline:
                     or not self.zone_config.enabled
                     or self.zone_config.is_vehicle_in_trigger_zone(vehicle["bbox"], frame_w, frame_h)
                 )
-                cached = matching_track.get_consensus_plate(
-                    min_votes=self.min_votes,
-                    allow_char_consensus=in_trigger_pre,
-                )
+                cached = self._consensus_for_track(matching_track, allow_char_consensus=in_trigger_pre)
                 if cached is not None:
                     plate_number = cached["plate_number"]
                     plate_color = cached["plate_color"]
@@ -561,6 +991,17 @@ class AlprPipeline:
                             stage, lbl, b_prio, b_text = self._format_block_overlay(block_reason, disp)
                             plate_overlay_map[id(plate)] = {"label": lbl, "locked": False, "stage": stage}
                             _consider_banner(b_prio, stage, b_text)
+                            if in_trigger_pre and matching_track.emitted_plate is None:
+                                self._record_trigger_presence(matching_track, frame, vehicle, plate["bbox"], frame_ts)
+                            stationary_ev = self._note_stationary_wait(
+                                frame, vehicle, plate["bbox"], matching_track, frame_ts,
+                                block_reason, in_trigger_pre, frame_h,
+                                plate_overlay_map=plate_overlay_map,
+                                plate_obj_id=id(plate),
+                                consider_banner=_consider_banner,
+                            )
+                            if stationary_ev is not None:
+                                events.append(stationary_ev)
                             continue
                     else:
                         if self.is_recently_sent(
@@ -589,6 +1030,12 @@ class AlprPipeline:
                 and self.zone_config.enabled
                 and not self.zone_config.is_plate_large_enough(plate["bbox"], frame_w, frame_h)
             ):
+                if (
+                    matching_track is not None
+                    and matching_track.emitted_plate is None
+                    and self.zone_config.is_vehicle_in_trigger_zone(vehicle["bbox"], frame_w, frame_h)
+                ):
+                    self._record_trigger_presence(matching_track, frame, vehicle, plate["bbox"], frame_ts)
                 plate_overlay_map[id(plate)] = {
                     "label": "XE TU XA (CHO LAI GAN)",
                     "locked": False,
@@ -607,7 +1054,7 @@ class AlprPipeline:
                 or self.zone_config.is_vehicle_in_trigger_zone(vehicle["bbox"], frame_w, frame_h)
             )
             if not is_mock and matching_track is not None and matching_track.emitted_plate is None and in_trigger_now:
-                matching_track.trigger_zone_hits += 1
+                self._record_trigger_presence(matching_track, frame, vehicle, plate["bbox"], frame_ts)
             crop_sharpness = 0.0
             skip_live_ocr = False
             if not is_mock and plate_crop is not None and plate_crop.size > 0:
@@ -678,6 +1125,8 @@ class AlprPipeline:
                 if self.is_recently_sent(plate_number, now_ts=frame_ts):
                     continue
             else:
+                if matching_track is not None and plate_number and plate_number != "UNKNOWN":
+                    matching_track.record_raw_ocr_candidate(plate_number, confidence)
                 has_valid_live_read = is_valid and plate_number != "UNKNOWN" and confidence >= self.min_ocr_conf
                 if has_valid_live_read:
                     disp_vote = self._format_display_plate(plate_number)
@@ -696,27 +1145,8 @@ class AlprPipeline:
                         )
                 elif not (in_trigger_now and matching_track is not None and len(matching_track.plate_votes) >= self.min_votes):
                     if in_trigger_now and matching_track is not None:
-                        unv_ev = self._emit_unverified_if_stuck(
-                            frame,
-                            vehicle,
-                            plate["bbox"],
-                            matching_track,
-                            frame_ts,
-                            plate_overlay_map=plate_overlay_map,
-                            plate_obj_id=id(plate),
-                            consider_banner=_consider_banner,
-                        )
-                        if unv_ev is not None:
-                            events.append(unv_ev)
-                    continue
-
-                if matching_track is not None:
-                    consensus = matching_track.get_consensus_plate(
-                        min_votes=self.min_votes,
-                        allow_char_consensus=in_trigger_now,
-                    )
-                    if consensus is None:
-                        if in_trigger_now:
+                        block_live = self._gate_block_reason(matching_track, in_trigger_now, frame_h)
+                        if block_live is None:
                             unv_ev = self._emit_unverified_if_stuck(
                                 frame,
                                 vehicle,
@@ -729,6 +1159,49 @@ class AlprPipeline:
                             )
                             if unv_ev is not None:
                                 events.append(unv_ev)
+                        elif block_live == "stationary":
+                            st_ev = self._note_stationary_wait(
+                                frame, vehicle, plate["bbox"], matching_track, frame_ts,
+                                block_live, in_trigger_now, frame_h,
+                                plate_overlay_map=plate_overlay_map,
+                                plate_obj_id=id(plate),
+                                consider_banner=_consider_banner,
+                            )
+                            if st_ev is not None:
+                                events.append(st_ev)
+                    continue
+
+                if matching_track is not None:
+                    consensus = self._consensus_for_track(
+                        matching_track,
+                        allow_char_consensus=in_trigger_now,
+                    )
+                    if consensus is None:
+                        if in_trigger_now:
+                            block_live = self._gate_block_reason(matching_track, in_trigger_now, frame_h)
+                            if block_live is None:
+                                unv_ev = self._emit_unverified_if_stuck(
+                                    frame,
+                                    vehicle,
+                                    plate["bbox"],
+                                    matching_track,
+                                    frame_ts,
+                                    plate_overlay_map=plate_overlay_map,
+                                    plate_obj_id=id(plate),
+                                    consider_banner=_consider_banner,
+                                )
+                                if unv_ev is not None:
+                                    events.append(unv_ev)
+                            elif block_live == "stationary":
+                                st_ev = self._note_stationary_wait(
+                                    frame, vehicle, plate["bbox"], matching_track, frame_ts,
+                                    block_live, in_trigger_now, frame_h,
+                                    plate_overlay_map=plate_overlay_map,
+                                    plate_obj_id=id(plate),
+                                    consider_banner=_consider_banner,
+                                )
+                                if st_ev is not None:
+                                    events.append(st_ev)
                         continue
                     plate_number = consensus["plate_number"]
                     plate_color = consensus["plate_color"]
@@ -750,6 +1223,15 @@ class AlprPipeline:
                     stage, lbl, b_prio, b_text = self._format_block_overlay(block_reason, disp_pre)
                     plate_overlay_map[id(plate)] = {"label": lbl, "locked": False, "stage": stage}
                     _consider_banner(b_prio, stage, b_text)
+                    stationary_ev = self._note_stationary_wait(
+                        frame, vehicle, plate["bbox"], matching_track, frame_ts,
+                        block_reason, in_trigger, frame_h,
+                        plate_overlay_map=plate_overlay_map,
+                        plate_obj_id=id(plate),
+                        consider_banner=_consider_banner,
+                    )
+                    if stationary_ev is not None:
+                        events.append(stationary_ev)
                     continue
 
                 if self.is_recently_sent(
@@ -798,15 +1280,24 @@ class AlprPipeline:
                 if emitted_t is not None:
                     if emitted_t.time_since_update > 0:
                         emitted_t.update(v["bbox"], v["class_name"], float(v["confidence"]))
-                    disp = self._format_display_plate(emitted_t.emitted_plate)
                     plate_bbox = emitted_t.best_plate_bbox or v["bbox"]
-                    extra_overlay_plates.append({
-                        "bbox": [int(x) for x in plate_bbox],
-                        "label": f"{disp} | CHOT BIEN",
-                        "locked": True,
-                        "stage": "locked",
-                    })
-                    _consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp}")
+                    if emitted_t.emitted_plate == "UNVERIFIED":
+                        extra_overlay_plates.append({
+                            "bbox": [int(x) for x in plate_bbox],
+                            "label": "BIEN MO / CHUA CHUAN | CAN XEM XET",
+                            "locked": True,
+                            "stage": "warning",
+                        })
+                        _consider_banner(3, "warning", "CAN XEM XET THU CONG (BIEN MO / KHONG CHUAN)")
+                    else:
+                        disp = self._format_display_plate(emitted_t.emitted_plate)
+                        extra_overlay_plates.append({
+                            "bbox": [int(x) for x in plate_bbox],
+                            "label": f"{disp} | CHOT BIEN",
+                            "locked": True,
+                            "stage": "locked",
+                        })
+                        _consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp}")
                     continue
 
                 if not zone_enabled:
@@ -816,12 +1307,7 @@ class AlprPipeline:
                 best_t = None
                 best_iou = 0.0
                 for t in self.tracker.tracks:
-                    has_votes_for_trigger = in_trigger_v and len(t.plate_votes) >= self.min_votes
-                    if (
-                        t.time_since_update <= 6
-                        and t.emitted_plate is None
-                        and (t.pre_read_plate is not None or has_votes_for_trigger)
-                    ):
+                    if t.time_since_update <= 6 and t.emitted_plate is None:
                         iou = self.tracker.compute_iou(t.bbox, v["bbox"])
                         if iou >= 0.25 and iou > best_iou:
                             best_iou = iou
@@ -832,11 +1318,37 @@ class AlprPipeline:
 
                 if best_t.time_since_update > 0:
                     best_t.update(v["bbox"], v["class_name"], float(v["confidence"]))
-                consensus = best_t.get_consensus_plate(
-                    min_votes=self.min_votes,
+                plate_bbox = best_t.best_plate_bbox or v["bbox"]
+                if in_trigger_v:
+                    self._record_trigger_presence(best_t, frame, v, plate_bbox, frame_ts)
+
+                consensus = self._consensus_for_track(
+                    best_t,
                     allow_char_consensus=in_trigger_v,
                 )
+                in_trigger = self.zone_config.is_vehicle_in_trigger_zone(v["bbox"], frame_w, frame_h)
+                block_reason = self._gate_block_reason(best_t, in_trigger, frame_h)
                 if consensus is None:
+                    if in_trigger_v:
+                        if block_reason is None:
+                            unv_v = self._emit_unverified_if_stuck(
+                                frame,
+                                v,
+                                plate_bbox,
+                                best_t,
+                                frame_ts,
+                                consider_banner=_consider_banner,
+                            )
+                            if unv_v is not None:
+                                events.append(unv_v)
+                        elif block_reason == "stationary":
+                            st_v = self._note_stationary_wait(
+                                frame, v, plate_bbox, best_t, frame_ts,
+                                block_reason, in_trigger, frame_h,
+                                consider_banner=_consider_banner,
+                            )
+                            if st_v is not None:
+                                events.append(st_v)
                     continue
 
                 plate_number = consensus["plate_number"]
@@ -844,10 +1356,7 @@ class AlprPipeline:
                 confidence = float(consensus["confidence"])
                 vote_count = int(consensus["votes"])
                 disp = self._format_display_plate(plate_number)
-                plate_bbox = best_t.best_plate_bbox or v["bbox"]
 
-                in_trigger = self.zone_config.is_vehicle_in_trigger_zone(v["bbox"], frame_w, frame_h)
-                block_reason = self._gate_block_reason(best_t, in_trigger, frame_h)
                 if block_reason is not None:
                     stage, lbl, b_prio, b_text = self._format_block_overlay(block_reason, disp)
                     extra_overlay_plates.append({
@@ -857,6 +1366,11 @@ class AlprPipeline:
                         "stage": stage,
                     })
                     _consider_banner(b_prio, stage, b_text)
+                    stationary_ev = self._note_stationary_wait(
+                        frame, v, plate_bbox, best_t, frame_ts, block_reason, in_trigger, frame_h,
+                    )
+                    if stationary_ev is not None:
+                        events.append(stationary_ev)
                     continue
 
                 if self.is_recently_sent(plate_number, now_ts=frame_ts, track_id=best_t.track_id):
@@ -875,6 +1389,13 @@ class AlprPipeline:
                     )
                 )
 
+        # Bảo vệ chống bỏ lọt im lặng các track ổn định đã qua trigger_zone nhưng vừa hết hạn max_age
+        if not is_mock:
+            for exp_t in getattr(self.tracker, "last_expired_tracks", []):
+                exp_ev = self._emit_unverified_for_finished_track(exp_t, now_ts=frame_ts)
+                if exp_ev is not None:
+                    events.append(exp_ev)
+
         if self.overlay_url and not is_mock:
             banner_text = banner_candidate[2] if banner_candidate else None
             banner_stage = banner_candidate[1] if banner_candidate else "voting"
@@ -889,10 +1410,17 @@ class AlprPipeline:
 
         return events
 
+    def _connect_offline_db(self) -> sqlite3.Connection:
+        """Mở kết nối SQLite bền vững: WAL (đọc/ghi song song) + busy_timeout 5s."""
+        conn = sqlite3.connect(self.offline_queue_db, timeout=5.0)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("PRAGMA busy_timeout=5000;")
+        return conn
+
     def _init_offline_queue(self):
-        """Khởi tạo SQLite queue cục bộ cho sự kiện ALPR khi mất kết nối server."""
+        """Khởi tạo SQLite queue + dead-letter. FAIL-FAST: không nuốt lỗi tạo DB."""
         try:
-            with closing(sqlite3.connect(self.offline_queue_db)) as conn:
+            with closing(self._connect_offline_db()) as conn:
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS offline_camera_events (
@@ -902,9 +1430,26 @@ class AlprPipeline:
                     )
                     """
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS offline_camera_events_dead_letter (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        payload_json TEXT NOT NULL,
+                        created_at TEXT,
+                        http_status INTEGER,
+                        error_preview TEXT,
+                        reason TEXT NOT NULL,
+                        failed_at TEXT NOT NULL
+                    )
+                    """
+                )
                 conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.error(
+                "[ALPR] KHÔNG khởi tạo được SQLite offline queue tại %s [camera=%s]: %s",
+                self.offline_queue_db, self.camera_code, exc,
+            )
+            raise
 
     def _build_auth_headers(self, raw_body: str = "") -> Dict[str, str]:
         headers = {
@@ -925,56 +1470,203 @@ class AlprPipeline:
         return headers
 
     def _enqueue_offline_event(self, payload: Dict):
+        if self._is_mock_mode():
+            logger.warning(
+                "[ALPR] Bỏ qua INSERT SQLite offline [camera=%s]: pipeline đang MOCK.",
+                self.camera_code,
+            )
+            return
         try:
             with self._offline_lock:
-                with closing(sqlite3.connect(self.offline_queue_db)) as conn:
+                with closing(self._connect_offline_db()) as conn:
                     conn.execute(
                         "INSERT INTO offline_camera_events (payload_json, created_at) VALUES (?, ?)",
                         (json.dumps(payload), datetime.now().isoformat()),
                     )
                     conn.commit()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.error(
+                "[ALPR] KHÔNG ghi được sự kiện vào SQLite offline [camera=%s]: %s",
+                self.camera_code, exc,
+            )
 
-    def flush_offline_queue(self, limit: int = 10) -> int:
-        """Đồng bộ lại các sự kiện ALPR đã lưu đệm SQLite khi kết nối API phục hồi."""
-        flushed = 0
+    @staticmethod
+    def _event_age_seconds(raw_json: str, created_at: Optional[str]) -> Optional[float]:
+        """Tính tuổi sự kiện theo event_time (fallback created_at). None = không xác định được."""
+        payload: Dict = {}
+        try:
+            loaded = json.loads(raw_json)
+            payload = loaded if isinstance(loaded, dict) else {}
+        except (TypeError, ValueError):
+            payload = {}
+
+        for candidate in (payload.get("event_time"), created_at):
+            if not candidate:
+                continue
+            try:
+                event_dt = datetime.fromisoformat(str(candidate))
+            except (TypeError, ValueError):
+                continue
+            return max(0.0, (datetime.now() - event_dt).total_seconds())
+        return None
+
+    @staticmethod
+    def _dead_letter_preview(raw_json: str, limit: int = 300) -> str:
+        return str(raw_json or "")[:limit]
+
+    def _move_to_dead_letter(
+        self,
+        row_id: int,
+        raw_json: str,
+        created_at: Optional[str],
+        http_status: Optional[int],
+        reason: str,
+        error_preview: str = "",
+    ) -> None:
+        """Chuyển 1 row sang dead-letter + xóa khỏi queue chính trong CÙNG transaction."""
         try:
             with self._offline_lock:
-                with closing(sqlite3.connect(self.offline_queue_db)) as conn:
+                with closing(self._connect_offline_db()) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO offline_camera_events_dead_letter
+                            (payload_json, created_at, http_status, error_preview, reason, failed_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            raw_json,
+                            created_at,
+                            int(http_status) if http_status is not None else None,
+                            (error_preview or "")[:300],
+                            reason,
+                            datetime.now().isoformat(),
+                        ),
+                    )
+                    conn.execute("DELETE FROM offline_camera_events WHERE id = ?", (row_id,))
+                    conn.commit()
+        except Exception as exc:
+            logger.error(
+                "[ALPR OFFLINE DEAD-LETTER] Không chuyển được row id=%s [camera=%s] lý do=%s: %s",
+                row_id, self.camera_code, reason, exc,
+            )
+
+    def flush_offline_queue(self, limit: int = 10) -> int:
+        """Đồng bộ hàng đợi offline theo chính sách an toàn dữ liệu.
+
+        - 2xx: xóa row (đã gửi thành công).
+        - 408/429/5xx/RequestException: DỪNG batch, giữ nguyên row để thử lại sau.
+        - 4xx khác: chuyển dead-letter (không xóa mất, không chặn row hợp lệ phía sau).
+        - Quá TTL: chuyển dead-letter reason="expired_ttl", KHÔNG POST để tránh mở barie muộn.
+        - Không giữ self._offline_lock trong lúc gọi HTTP.
+        """
+        if self._is_mock_mode():
+            logger.warning(
+                "[ALPR] Bỏ qua flush SQLite offline [camera=%s]: pipeline đang MOCK, không gửi HTTP.",
+                self.camera_code,
+            )
+            return 0
+
+        try:
+            with self._offline_lock:
+                with closing(self._connect_offline_db()) as conn:
                     rows = conn.execute(
-                        "SELECT id, payload_json FROM offline_camera_events ORDER BY id ASC LIMIT ?",
+                        "SELECT id, payload_json, created_at FROM offline_camera_events ORDER BY id ASC LIMIT ?",
                         (limit,),
                     ).fetchall()
-                    for row_id, raw_json in rows:
-                        headers = self._build_auth_headers(raw_json)
-                        resp = self._http.post(
-                            self.api_url,
-                            data=raw_json,
-                            headers=headers,
-                            timeout=2.0,
-                            proxies=self._request_proxies(self.api_url),
-                        )
-                        if resp.status_code < 500:
+        except Exception as exc:
+            logger.error("[ALPR OFFLINE] Không đọc được hàng đợi offline [camera=%s]: %s", self.camera_code, exc)
+            return 0
+
+        flushed = 0
+        for row_id, raw_json, created_at in rows:
+            age = self._event_age_seconds(raw_json, created_at)
+            if age is None or age > self.offline_max_event_age_sec:
+                self._move_to_dead_letter(
+                    row_id,
+                    raw_json,
+                    created_at,
+                    None,
+                    "expired_ttl",
+                    f"age={age if age is not None else 'unknown'}s ttl={self.offline_max_event_age_sec:.0f}s",
+                )
+                logger.warning(
+                    "[ALPR OFFLINE TTL] Event id=%s [camera=%s] tuổi=%s > %.0fs — KHÔNG gửi, đã chuyển dead-letter.",
+                    row_id, self.camera_code, f"{age:.1f}s" if age is not None else "không xác định",
+                    self.offline_max_event_age_sec,
+                )
+                continue
+
+            headers = self._build_auth_headers(raw_json)
+            try:
+                resp = self._http.post(
+                    self.api_url,
+                    data=raw_json,
+                    headers=headers,
+                    timeout=LARAVEL_API_TIMEOUT_SEC,
+                    proxies=self._request_proxies(self.api_url),
+                )
+            except requests.exceptions.RequestException as exc:
+                logger.warning(
+                    "[ALPR OFFLINE] Mất kết nối API [camera=%s] — giữ nguyên hàng đợi, thử lại sau: %s",
+                    self.camera_code, exc,
+                )
+                break
+
+            status = int(getattr(resp, "status_code", 0) or 0)
+            if 200 <= status < 300:
+                try:
+                    with self._offline_lock:
+                        with closing(self._connect_offline_db()) as conn:
                             conn.execute("DELETE FROM offline_camera_events WHERE id = ?", (row_id,))
-                            flushed += 1
-                        else:
-                            break
-                    conn.commit()
-        except Exception:
-            pass
+                            conn.commit()
+                    flushed += 1
+                except Exception as exc:
+                    logger.error(
+                        "[ALPR OFFLINE] Gửi thành công nhưng không xóa được row id=%s [camera=%s]: %s",
+                        row_id, self.camera_code, exc,
+                    )
+                    break
+            elif status in (408, 429) or status >= 500:
+                logger.warning(
+                    "[ALPR OFFLINE] API trả HTTP %s [camera=%s] — dừng batch, giữ nguyên row id=%s để thử lại.",
+                    status, self.camera_code, row_id,
+                )
+                break
+            elif 400 <= status < 500:
+                err_preview = (getattr(resp, "text", "") or "")[:300]
+                self._move_to_dead_letter(
+                    row_id, raw_json, created_at, status, "http_4xx", err_preview,
+                )
+                logger.error(
+                    "[ALPR OFFLINE DEAD-LETTER] [camera=%s] HTTP %s row id=%s — chuyển dead-letter, bỏ qua để không chặn row sau. preview=%s",
+                    self.camera_code, status, row_id, err_preview,
+                )
+            else:
+                logger.warning(
+                    "[ALPR OFFLINE] HTTP %s không xác định [camera=%s] — dừng batch, giữ nguyên row id=%s.",
+                    status, self.camera_code, row_id,
+                )
+                break
         return flushed
 
     def start_offline_flush_worker(self, interval: float = 15.0, batch_limit: int = 10):
-        """Khởi chạy luồng nền tự động flush hàng đợi ALPR khi API phục hồi (không đợi xe sau)."""
+        """Worker nền flush hàng đợi: đánh thức ngay khi API 2xx, ngoài ra chạy theo chu kỳ."""
+        if self._is_mock_mode():
+            logger.warning("[ALPR] Không chạy offline flush worker [camera=%s]: pipeline đang MOCK.", self.camera_code)
+            return None
         if self._flush_thread and self._flush_thread.is_alive():
             return self._flush_thread
 
         stop_event = threading.Event()
         self._flush_stop_event = stop_event
+        wake_event = self._flush_wake_event
 
         def _worker():
-            while not stop_event.wait(interval):
+            while not stop_event.is_set():
+                wake_event.wait(timeout=interval)
+                wake_event.clear()
+                if stop_event.is_set():
+                    break
                 if not self.send_api:
                     continue
                 flushed = self.flush_offline_queue(limit=batch_limit)
@@ -995,8 +1687,93 @@ class AlprPipeline:
         if self._flush_thread and self._flush_thread.is_alive():
             self._flush_thread.join(timeout=2.0)
 
+    def trigger_relay_direct(self, payload: Dict) -> bool:
+        """Kích relay NGAY khi nhận diện được biển số — không tra CSDL, không chờ Laravel.
+
+        Chế độ kiểm thử phần cứng (`--relay-direct`): mỗi sự kiện biển số hợp lệ phát đúng
+        1 xung tới HTTP Relay Bridge (`scripts/http_relay_server.py`). Không ghi
+        `vehicle_events`, không tạo phiên, không tính cước — chỉ để xác minh phần cứng
+        có bắt được sự kiện nhận diện hay không.
+        """
+        if self._is_mock_mode():
+            logger.warning(
+                "[RELAY-DIRECT] Bỏ qua [camera=%s]: pipeline đang MOCK, không kích relay.",
+                self.camera_code,
+            )
+            return False
+
+        if not self.relay_direct:
+            return False
+
+        plate = str(payload.get("detected_plate") or "").strip().upper()
+        if plate in ("", "UNKNOWN", "UNVERIFIED"):
+            print("[RELAY-DIRECT] Bo qua: chua doc duoc bien so hop chuan")
+            return False
+
+        try:
+            confidence = float(payload.get("confidence") or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        if confidence < self.relay_min_conf:
+            print(f"[RELAY-DIRECT] Bo qua [{plate}]: conf={confidence:.3f} < {self.relay_min_conf:.2f}")
+            return False
+
+        now = time.monotonic()
+        waited = now - self._relay_last_pulse_at
+        if self.relay_cooldown > 0 and waited < self.relay_cooldown:
+            print(f"[RELAY-DIRECT] Bo qua [{plate}]: cooldown {waited:.2f}s < {self.relay_cooldown:.2f}s")
+            return False
+
+        body = {
+            "gate_type": self.gate_type,
+            "action": "open",
+            "reason": f"ALPR direct test [{self.camera_code}] {plate} conf={confidence:.3f}",
+            "plate_number": plate,
+            "camera_code": self.camera_code,
+            "confidence": round(confidence, 3),
+        }
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.relay_token:
+            headers["Authorization"] = f"Bearer {self.relay_token}"
+
+        self._relay_last_pulse_at = now
+        try:
+            resp = self._http.post(
+                self.relay_url,
+                json=body,
+                headers=headers,
+                timeout=3.0,
+                proxies=self._request_proxies(self.relay_url),
+            )
+            try:
+                resp_payload = resp.json() if resp.content else {}
+            except ValueError:
+                resp_payload = {}
+            ack = bool(resp_payload.get("ack")) if isinstance(resp_payload, dict) else False
+            if resp.status_code == 200 and ack:
+                self.relay_pulse_count += 1
+                port = resp_payload.get("port") if isinstance(resp_payload, dict) else None
+                print(
+                    f"[RELAY-DIRECT] OK #{self.relay_pulse_count} [{plate}] conf={confidence:.3f} "
+                    f"-> {self.gate_type.upper()}@{port or self.relay_url} (da phat xung relay)"
+                )
+                return True
+            print(f"[RELAY-DIRECT] THAT BAI [{plate}] HTTP {resp.status_code}: {str(resp_payload)[:200]}")
+        except requests.exceptions.RequestException as exc:
+            print(f"[RELAY-DIRECT] LOI KET NOI {self.relay_url}: {exc}")
+
+        # Thất bại thì mở khóa ngay để lần nhận diện kế tiếp được thử lại
+        self._relay_last_pulse_at = 0.0
+        return False
+
     def send_to_laravel(self, payload: Dict):
         """Gửi dữ liệu nhận diện sang API Laravel (tự động buffer SQLite nếu rớt mạng)."""
+        if self._is_mock_mode():
+            logger.warning(
+                "[ALPR -> API] Bỏ qua HTTP POST [camera=%s]: pipeline đang MOCK, không gửi sự kiện.",
+                self.camera_code,
+            )
+            return
         raw_body = json.dumps(payload)
         headers = self._build_auth_headers(raw_body)
 
@@ -1005,21 +1782,37 @@ class AlprPipeline:
                 self.api_url,
                 data=raw_body,
                 headers=headers,
-                timeout=2.0,
+                timeout=LARAVEL_API_TIMEOUT_SEC,
                 proxies=self._request_proxies(self.api_url),
             )
-            status_code = resp.status_code
+            status_code = int(getattr(resp, "status_code", 0) or 0)
             print(f"[ALPR -> API] Plate: {payload['detected_plate']} | Code: {status_code} | Gate: {payload['gate_type']}")
-            if status_code >= 500:
+            if 200 <= status_code < 300:
+                # KHÔNG flush đồng bộ trong luồng frame: chỉ đánh thức worker nền.
+                self._flush_wake_event.set()
+            elif status_code in (408, 429) or status_code >= 500:
                 self._enqueue_offline_event(payload)
+                logger.warning(
+                    "[ALPR -> API] HTTP %s [camera=%s] — đã buffer SQLite offline để thử lại sau.",
+                    status_code, self.camera_code,
+                )
             elif 400 <= status_code < 500:
                 err_preview = (getattr(resp, "text", "") or "")[:200]
-                print(f"[ALPR -> API ERROR HTTP {status_code}] {err_preview}")
-            elif status_code in (200, 201):
-                self.flush_offline_queue(limit=10)
+                logger.error(
+                    "[ALPR -> API ERROR HTTP %s] [camera=%s] %s",
+                    status_code, self.camera_code, err_preview,
+                )
+            else:
+                logger.warning(
+                    "[ALPR -> API] HTTP %s không xác định [camera=%s] — bỏ qua event.",
+                    status_code, self.camera_code,
+                )
         except requests.exceptions.RequestException as e:
             self._enqueue_offline_event(payload)
-            print(f"[ALPR -> API] Mat ket noi API ({self.api_url}), da luu dem SQLite offline: {e}")
+            logger.warning(
+                "[ALPR -> API] Mất kết nối API (%s) [camera=%s] — đã lưu đệm SQLite offline: %s",
+                self.api_url, self.camera_code, e,
+            )
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -1040,11 +1833,63 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-roi", action="store_true", help="Tat loc Polygon ROI & Trigger Zone")
     parser.add_argument("--api-key", default=None, help="API Key xac thuc thiet bi cong (mac dinh doc tu GATE_DEVICE_API_KEY)")
     parser.add_argument("--device", default="auto", choices=["auto", "gpu", "cpu"], help="Chon thiet bi suy luan (mac dinh: auto - uu tien GPU)")
+    parser.add_argument("--relay-direct", action="store_true", help="Kich relay NGAY khi nhan dien duoc bien so (khong tra CSDL, khong qua Laravel)")
+    parser.add_argument("--relay-url", default=None, help="URL HTTP Relay Bridge (mac dinh doc GATE_BARRIER_IN_URL / GATE_BARRIER_OUT_URL)")
+    parser.add_argument("--relay-min-conf", type=float, default=0.0, help="Nguong confidence toi thieu de kich relay (mac dinh 0.0 = moi lan nhan dien)")
+    parser.add_argument("--relay-cooldown", type=float, default=1.5, help="Khoang cach toi thieu giua 2 xung relay (giay)")
+    parser.add_argument(
+        "--stationary-fallback-hits", type=int, default=None,
+        help="So lan xe dung cho trong trigger_zone truoc khi phat UNVERIFIED (mac dinh 6 / ALPR_STATIONARY_FALLBACK_HITS)",
+    )
+    parser.add_argument(
+        "--offline-max-event-age-sec", type=float, default=None,
+        help="TTL toi da (giay) cua event trong hang doi offline truoc khi vao dead-letter (mac dinh 300)",
+    )
+    parser.add_argument(
+        "--benchmark-json", default=None,
+        help="Ghi so lieu do that (FPS, so event, bien so, SHA-256 weights) khi chay --video ra file JSON",
+    )
+    parser.add_argument(
+        "--plate-model", default=None,
+        help="Duong dan weights phat hien bien so tuy chon (.onnx/.pt) phuc vu A/B test",
+    )
+    parser.add_argument(
+        "--sharp-filter", action="store_true", default=False,
+        help="Bat loc adaptive frame nhoe theo Laplacian variance truoc khi bo phieu (mac dinh TAT)",
+    )
+    parser.add_argument(
+        "--sharp-filter-ratio", type=float, default=0.55,
+        help="Ty le Laplacian toi thieu so voi frame net nhat trong track khi bat --sharp-filter (mac dinh 0.55)",
+    )
+    parser.add_argument(
+        "--sharp-filter-min-frames", type=int, default=3,
+        help="So frame net toi thieu de kich hoat loai frame nhoe (mac dinh 3)",
+    )
+    parser.add_argument(
+        "--no-verify-weights", action="store_true", default=False,
+        help="Bo qua xac minh SHA-256 weights theo MANIFEST.json khi khoi dong (CHI dung dev)",
+    )
+    parser.add_argument(
+        "--allow-weights-mismatch", action="store_true", default=False,
+        help="Chi canh bao khi weights lech/khong khop manifest thay vi dung service (CHI dung dev)",
+    )
     return parser
 
 
 def main():
     args = build_arg_parser().parse_args()
+
+    # FAIL-FAST: xác minh SHA-256 weights trước khi nạp model (bỏ qua được khi dev).
+    if not args.no_verify_weights and not skip_verification_requested():
+        try:
+            verify_weights(allow_mismatch=bool(args.allow_weights_mismatch))
+            logger.info("[ALPR] Weights SHA-256 khớp MANIFEST.json (production v3 seed_42).")
+        except WeightVerificationError as exc:
+            logger.critical(
+                "[ALPR] Xác minh weights THẤT BẠI — dừng khởi động để tránh chạy sai model: %s",
+                exc,
+            )
+            sys.exit(3)
 
     resolved_overlay_url = None
     if not args.no_overlay:
@@ -1064,9 +1909,21 @@ def main():
         enable_roi=not args.no_roi,
         api_key=args.api_key,
         device=args.device,
+        relay_direct=args.relay_direct,
+        relay_url=args.relay_url,
+        relay_min_conf=args.relay_min_conf,
+        relay_cooldown=args.relay_cooldown,
+        stationary_fallback_hits=args.stationary_fallback_hits,
+        offline_max_event_age_sec=args.offline_max_event_age_sec,
+        plate_model_path=args.plate_model,
+        enable_sharp_filter=args.sharp_filter,
+        sharp_filter_ratio=args.sharp_filter_ratio,
+        sharp_filter_min_frames=args.sharp_filter_min_frames,
     )
 
     if args.mock:
+        # Kích hoạt mock TƯỜNG MINH: không nạp/chạy model thật trên ảnh giả, 0 event giả.
+        pipeline.enable_mock_mode("CLI --mock")
         print("[ALPR] Bat dau chay thu nghiem khung hinh mo phong...")
         dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
         # Giả lập màu xe khách đỏ
@@ -1144,8 +2001,10 @@ def main():
 
         fps = cap.get(cv2.CAP_PROP_FPS) or 20.0
         frame_idx = 0
+        processed_frames = 0
         all_events = []
         stride = max(1, args.stride)
+        started_at = time.perf_counter()
         print(f"[ALPR] Bat dau xu ly video: {args.video} (stride={stride}, send_api={pipeline.send_api})")
         while True:
             ret, frame = cap.read()
@@ -1154,12 +2013,68 @@ def main():
             frame_idx += 1
             if frame_idx % stride != 0:
                 continue
+            processed_frames += 1
             evs = pipeline.process_frame(frame, frame_ts=frame_idx / fps)
             for ev in evs:
                 ev["video_ts_sec"] = round(frame_idx / fps, 1)
                 all_events.append(ev)
         cap.release()
+        for ev in pipeline.finalize_pending_tracks(now_ts=frame_idx / fps if fps > 0 else None):
+            ev["video_ts_sec"] = round(frame_idx / fps, 1) if fps > 0 else 0.0
+            all_events.append(ev)
+        elapsed_sec = max(0.0, time.perf_counter() - started_at)
         print(f"\n[ALPR] Hoan thanh video. Tong so su kien dong thuan: {len(all_events)}")
+
+        if args.benchmark_json:
+            active_plate = os.path.abspath(str(pipeline.detector.plate_model_path or ""))
+            weights_info = {}
+            if active_plate:
+                weights_info[os.path.basename(active_plate)] = {
+                    "path": active_plate,
+                    "sha256": sha256_file(active_plate),
+                }
+            named_plates = [
+                ev.get("detected_plate", "")
+                for ev in all_events
+                if ev.get("detected_plate") not in (None, "UNKNOWN", "UNVERIFIED")
+            ]
+            benchmark = {
+                "clip": os.path.abspath(args.video),
+                "camera_code": args.camera,
+                "gate_type": args.gate,
+                "mock_mode": pipeline._is_mock_mode(),
+                "send_api": bool(pipeline.send_api),
+                "sharp_filter": bool(pipeline.enable_sharp_filter),
+                "weights": weights_info,
+                "detector": {
+                    "backend": pipeline.detector.backend,
+                    "device": pipeline.detector.device_label,
+                    "execution_provider": pipeline.detector.execution_provider,
+                    "mock": bool(pipeline.detector.is_mock),
+                },
+                "ocr": {
+                    "backend": pipeline.ocr_engine.backend_name,
+                    "device": pipeline.ocr_engine.device_label,
+                },
+                "video_fps": round(float(fps), 3),
+                "stride": stride,
+                "frames_read": frame_idx,
+                "frames_processed": processed_frames,
+                "elapsed_sec": round(elapsed_sec, 3),
+                "processing_fps": round(processed_frames / elapsed_sec, 3) if elapsed_sec > 0 else 0.0,
+                "events": len(all_events),
+                "unique_plates": sorted(set(named_plates)),
+                "unverified_events": sum(1 for ev in all_events if ev.get("detected_plate") == "UNVERIFIED"),
+                "events_detail": all_events,
+                "timestamp": datetime.now().isoformat(),
+            }
+            out_path = os.path.abspath(args.benchmark_json)
+            out_dir = os.path.dirname(out_path)
+            if out_dir:
+                os.makedirs(out_dir, exist_ok=True)
+            with open(out_path, "w", encoding="utf-8") as fh:
+                json.dump(benchmark, fh, ensure_ascii=False, indent=2)
+            print(f"[ALPR] Da ghi benchmark JSON: {out_path}")
         for ev in all_events:
             print(
                 f"  - [{ev['video_ts_sec']:6.1f}s] Track #{ev['track_id']} | "
