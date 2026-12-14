@@ -1,8 +1,8 @@
 # PROJECT STATUS — HIỆN TRẠNG THẬT DỰ ÁN `Kiosk_Rental_System`
 
-> **Ngày cập nhật:** 2026-12-13 | **Repo gốc:** `main` @ `7e333f4` (weights MANIFEST) | **Submodule `kiosk_rental/`:** `m` (dirty pre-existing)  
-> **Working tree (chưa commit):** nhiều thay đổi P0 AI Service + tài liệu *(nguồn: `git status --short`)*.  
-> **AI Service hiện tại:** 127/127 unittest PASS, weights production **v3_nightboost/seed_42**; số liệu & giới hạn: [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md).
+> **Ngày cập nhật:** 2026-12-14 | **Repo gốc:** `main` @ `ab3e90b` (dev-checkpoint) | **Submodule `kiosk_rental/`:** `9466965`  
+> **Working tree:** AI + backend gate fix đã commit; còn thay đổi UI/views & seeder demo chưa commit *(nguồn: `git status --short`)*.  
+> **AI Service hiện tại:** 134/134 unittest PASS, weights production **v3_nightboost/seed_42**; số liệu & giới hạn: [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md).
 
 ## 1. Trọng tâm Hiện tại
 Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PROJECT_CHARTER.md](./PROJECT_CHARTER.md).
@@ -12,17 +12,18 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 2. **Lấp khoảng trống thực địa trước hạn 31/12/2026 với Bến xe Huế (`P0`):** Kiểm thử ban đêm/mưa (`P0.1`), đấu nối Relay CH340 + RFID UHF (`P0.3`), và deploy Nginx + PHP-FPM (`P0.4`) *(nguồn: `docs/TODO_...:23-44`; `known-pitfalls.md:30`)*.
 3. **Đo kiểm 200 lượt xe & hoàn thiện số đo luận văn VKU:** Bản VKU đã nộp hạn `20/12/2026`, cần đo thực tế để thay các số giữ chỗ trước ngày bảo vệ *(nguồn: `PLAN_TOAN_DIEN:120-136`)*.
 
-## 2. Kết quả Kiểm thử Thật vừa chạy (`2026-12-11`)
+## 2. Kết quả Kiểm thử Thật vừa chạy (đo lại `2026-12-14`; dòng cũ giữ nguyên thời điểm gốc)
 
 | Service | Lệnh thực thi | Kết quả thật | Thời điểm |
 | :--- | :--- | :--- | :--- |
 | **Unified Harness** | `powershell -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1` | **PASS** — 5/5 service `[PASS]` (Backend, `dart analyze`, `flutter test`, AI Service, **Edge RFID**); `-Service Archify` cũng `[PASS]` | 12:41 → 12:46 |
-| **Backend Tests** | `php artisan test` (trong `kiosk_rental/`) | **PASS** — `382/382 passed`, `1,960 assertions`, `22.9s`, 0 skipped | 13:05 |
+| **Backend Tests** | `php artisan test` (trong `kiosk_rental/`) | **PASS** — `391/391 passed`, `2,042 assertions`, `33.5s`, 0 skipped | 2026-12-14 10:30 |
 | **Backend Style** | `./vendor/bin/pint --test` (trong `kiosk_rental/`) | **FAIL** (exit 1) — `249` file PHP có lỗi format style | 12:52 |
 | **Mobile Static** | `flutter analyze` / `dart analyze` (trong `mobile_app/`) | `flutter analyze` **CRASH** (exit 255: `LspByteStreamServerChannel` `FormatException` do path có dấu `Máy tính`). `dart analyze` **PASS** (0 lỗi) | 12:41 |
 | **Mobile Tests** | `flutter test` (trong `mobile_app/`) | **PASS** — `57/57 passed`, ~12s | 12:41 |
-| **AI Service** | `python -m unittest test_alpr` (trong `ai_service/`) | **PASS** — `127/127 OK`, `99.4s` (GPU DirectML; 0 failed/errors) | 2026-12-13 |
-| **Edge RFID** | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance` | **PASS** — `38/38 OK` (25 driver/transport + 7 characterization + 9 acceptance), `0.5s` | 12:41 |
+| **AI Service** | `python -m unittest test_alpr` (trong `ai_service/`) | **PASS** — `134/134 OK`, `62.1s` (GPU DirectML; 0 failed/errors) | 2026-12-14 10:29 |
+| **Edge RFID** | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance` | **PASS** — `41/41 OK`, `16.4s` (đo lại) | 2026-12-14 10:38 |
+| **Full chain dev (ALPR → API → DB → Gate Monitor → relay)** | `dev_chain_run.py` + `php artisan serve` + `RELAY_DRY_RUN=1 http_relay_server.py` | **PASS** — 4 event POST đều `HTTP 201`; event `75A38201` ghi DB (`vehicle_events` id 808), tạo phiên VÀO id 298; Gate Monitor `plate_status=verified`, `detected_plate=75A38201`, `barrier_ack={driver:http_relay, ack:true}`; relay log `POST /barrier 200` | 2026-12-14 10:33 |
 
 ## 3. Bảng Số liệu Nền (Baseline)
 
@@ -37,6 +38,7 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 | **Đêm hậu kiểm (`night_eval_after`)** | 93 frames | 0 emit, 0 Imou FP | `4.23 FPS` (22.0s) | `best_hue_gate.onnx` | — | **Raw JSON:** `datasets/hue_gate_night_eval/night_eval_after_report.json:2-10` |
 | **Video ngày 1, 2, 3 (Imou 3K)** | Video 3: `82/84` | V1: `96.4%`, V2: `86.0%`, V3: `97.6%` | 20 FPS gốc | `best_hue_gate.onnx` | ~03/12/2026 | ⚠️ CHƯA XÁC MINH (chỉ ghi ở `docs/TODO_...:14`, không có raw log) |
 | **`CAM_IN_01` & `CAM_OUT_01` highlight** | IN: 3 xe; OUT: 9 xe | IN: 3/3 (`>=0.965`); OUT: `9/9` (`>=0.972`) | — | `best_hue_gate.onnx` | 05/12/2026 | ⚠️ CHƯA XÁC MINH (chỉ ghi ở `docs/TODO_...:78-79`, không có raw log) |
+| **E2E `CAM_IN_01` 98s (đo lại sau fix guard UNVERIFIED)** | 490 frame (stride 4) | 3 biển chốt + 2 UNVERIFIED (đều xe thật; 1 candidate `75C10289`) | `13.13 FPS` | `best_hue_gate.onnx` | 2026-12-14 | **Raw JSON:** `runs/review_check/benchmark_CAM_IN_01_98s_fixed.json`; so sánh HEAD `head_CAM_IN_01_98s.json` |
 | **Chạy bền Live 3.5h** | 16:57–20:33 | `is_alive=True, reconnect=0` | — | `stream_server` + `alpr` | 03/12/2026 | ⚠️ CHƯA XÁC MINH (`docs/TODO_...:15`; `logs/services/` & `snapshots/live/` rỗng) |
 | **Benchmark Ryzen 5 (`PLAN`)** | — | — | PyTorch `65.6ms` (15.2 FPS), ONNX `110.5ms` (9.0 FPS) | `yolov8n` / `best_base` | — | ⚠️ CHƯA XÁC MINH (`PLAN_TOAN_DIEN:47`, không có log chạy) |
 
@@ -55,6 +57,8 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 | **ISS-07** | **Thấp** | Cảnh báo `sqlite3.Connection` chưa đóng trong AI test | `test_alpr.py` phát 12 `ResourceWarning` (65/65 tests vẫn PASS) | Chạy `unittest -W always::ResourceWarning` `2026-12-11` | Connection SQLite trong offline queue thiếu `.close()` | Mở |
 | **ISS-10** | **Thấp** | Role `manager` thừa trên route Web | `routes/web.php:73` khai báo `role:admin,manager,staff` nhưng `users.role` enum không có `manager` (`2026_11_12_000001:16`) | Đối chiếu `web.php` và migration | Tàn dư từ bộ role cũ trong README | Mở — **đã xác minh CSDL thật**: `users.role` = `enum('admin','staff','customer','fleet')`, **không có** `manager` ⇒ 3 route `role:admin,manager,staff` (`web.php:70,116,246`) sẽ chặn nhầm nếu cấp role `manager` |
 | **ISS-11** | **Trung bình** | `GET /api/v1/payment/wallet-status` vẫn trả `balance`, `available_balance`, `used_credit` ở chế độ Public | Đã bỏ `LIKE`, ẩn `operator_name`/`credit_limit`/chi tiết giao dịch, siết khớp chính xác & `throttle:40,1` (`11/12/2026`) | Sửa `PublicPaymentLookupController:479-545` & `api.php:88` | **Rủi ro chấp nhận có điều kiện** để giữ polling QR không đăng nhập (`2.5s` Mobile / `3s` Web); **hướng xử lý tiếp:** chỉ trả trạng thái đủ/không đủ hoặc delta biến động | Chấp nhận có điều kiện |
+| **ISS-12** | **Cao** | Gate Monitor phân loại sai `plate_status`: event không có `raw_payload['detected_plate']` (RFID, event tạo trực tiếp, dữ liệu cũ) bị xếp `unverified` dù cột `detected_plate` có biển hợp lệ → hiển thị "BIỂN MỜ / CHƯA ĐỌC", ẩn `plate_crop_path`, mất payload VietQR | `php artisan test` 384 pass / **2 fail** (`GateMonitorPlateCropTest`, `VietQrPaymentTest`) | Đọc code `GateMonitorService::getLaneData():211-214` | Chỉ đọc `raw_payload`, không fallback cột; `?? ''` không xử lý key rỗng | **ĐÃ SỬA (2026-12-14)**: fallback `(($rawPayload['detected_plate'] ?? null) ?: ($plate ?? ''))` + `display_plate` fallback; thêm `GateMonitorPlateStatusTest` (3 ca). Backend **391/391 PASS** |
+| **ISS-13** | **Cao** | Guard chặn `UNVERIFIED` từ tàn dư xe thoát mép chặn oan xe thật khác class → mất 1 sự kiện trên `CAM_IN_01` 98s (5 → 4 event) | `dev_track_debug.py` + so sánh HEAD: track 6 (xe tải/bus, mép phải) bị `_is_departing_exit_remnant` trả `True` chỉ vì trong 8s sau khi `75A38201` chốt biển | Đo HEAD=5 event, working tree=4; xem `runs/review_check/track6_debug.log` | Guard chỉ dựa thời gian + chạm mép, không kiểm tra class/chồng lấn | **ĐÃ SỬA (2026-12-14)**: yêu cầu cùng `class_name` với lần chốt biển gần nhất; 5 event trở lại, 13.13 FPS. Đồng thời log `WARNING` "Xe đứng chờ barie" chỉ ghi 1 lần/sự kiện (trước: mỗi frame) |
 
 ## 5. Blocker Bên ngoài
 * **Thiết bị RFID UHF & Đấu nối cổng thật:** Chưa có đầu đọc RFID UHF lắp tại bốt cổng (`DE_XUAT_RFID_31_12.md:21-25`) và chưa đấu nối Relay CH340 vào cần barie vật lý; 3 sổ tay `known-pitfalls.md:30` (`2026-12-08`) xác nhận chưa có dữ liệu vận hành ngoài thực tế.

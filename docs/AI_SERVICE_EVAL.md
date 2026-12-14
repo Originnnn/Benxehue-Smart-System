@@ -76,11 +76,26 @@
 
 | Clip | FPS xử lý | Event | Ghi chú |
 | --- | ---: | ---: | --- |
-| CAM_IN_01 98s | 10.4 | 5 | 3 biển chốt + 2 UNVERIFIED (đều là xe thật, 1 có candidate `75C10289`) |
+| CAM_IN_01 98s | 13.1 | 5 | 3 biển chốt + 2 UNVERIFIED (đều là xe thật, 1 có candidate `75C10289`); đo lại 2026-12-14 sau fix guard (HEAD=5, bản lỗi=4) |
 | CAM_OUT_01 146s | 10.7 | 9 | 8 biển chốt + 1 UNVERIFIED (xe thật, không đọc được biển) |
 | night_v2 | 17.6 | 2 | 1 biển chốt + 1 UNVERIFIED candidate `79H16385` (**chưa xác nhận**, không phải biển thật) |
 
 UNVERIFIED audit chi tiết: `docs/P0_UNVERIFIED_AUDIT.md` (precision xe thật 4/4; 2 candidate chưa xác nhận).
+
+### 4.7. Đo lại 2026-12-14 — hồi quy guard UNVERIFIED và cách sửa
+
+- HEAD (`e605004`, `alpr_pipeline.py` trước fix) trên clip CAM_IN_01 98s: **5 event**
+  (3 biển + 2 UNVERIFIED), gồm track 6 `UNVERIFIED` lúc 80.4s — xe tải/bus thật ở mép phải khung hình.
+- Working tree trước fix ra **4 event**: `_is_departing_exit_remnant` chỉ dựa vào
+  "trong 8s sau lần chốt biển + bbox chạm mép" nên chặn oan track 6 (khác class, bbox không
+  chồng lấn với xe vừa chốt `75A38201`). Đây là **hồi quy mất sự kiện xe thật**, không phải chủ ý.
+- Sau fix (yêu cầu **cùng class phương tiện** với lần chốt biển gần nhất): 5 event trở lại
+  (`75C06314`, `75A26747`, `75A38201` + 2 UNVERIFIED), `13.13 FPS`; raw JSON
+  `runs/review_check/benchmark_CAM_IN_01_98s_fixed.json`.
+- Đồng thời log `WARNING "Xe đứng chờ barie..."` chỉ ghi **1 lần/sự kiện** thay vì mỗi frame
+  (trước ~10 dòng/giây khi xe chờ; logic dedup phát event giữ nguyên).
+- File so sánh: `runs/review_check/head_CAM_IN_01_98s.json` (HEAD),
+  `runs/review_check/benchmark_CAM_IN_01_98s.json` (bản lỗi 4 event), `runs/review_check/track6_debug.log`.
 
 ## 5. Giới hạn — KHÔNG được bỏ qua khi báo cáo
 
@@ -118,7 +133,8 @@ Manifest dữ liệu: `dataset_manifest.json` (số ảnh, split, SHA danh sách
 - Tạo venv mới Python 3.14.2 (ngoài repo) và `uv pip install -r requirements-lock.txt`: **OK** (27 gói;
   `onnxruntime-directml==1.24.4` cung cấp `DmlExecutionProvider`). `pyserial==3.5` được thêm vào lock vì
   AI unittest có import Edge bridge (`http_relay_server`, `rfid_hardware_bridge`).
-- `python -m unittest test_alpr.py` trong venv: **Ran 127 tests — OK**.
+- `python -m unittest test_alpr.py` trong venv: **Ran 127 tests — OK** (2026-12-13).
+  Đo lại 2026-12-14 sau fix guard/log: **Ran 134 tests — OK**, `62.1s`.
 - Chạy `alpr_pipeline.py --video night_gate_highlight_v2.mp4` trong venv: **PASS**, 2 event
   (1 biển chốt + 1 UNVERIFIED candidate `79H16385`), weights SHA `9a0b63db…` đúng.
 - Lưu ý trung thực: FPS đo trong venv sạch ~5.1 FPS so với 14–18 FPS ở môi trường dev (cùng clip,
