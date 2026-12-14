@@ -822,7 +822,7 @@ class TestRtspStreamBridge(unittest.TestCase):
 
 class TestRoiAndTwoZoneGating(unittest.TestCase):
     def test_roi_zone_loading_and_polygon_membership(self):
-        from roi_zone import load_camera_zone
+        from roi_zone import GateZoneConfig, load_camera_zone
 
         in_zone = load_camera_zone("CAM_IN_01")
         out_zone = load_camera_zone("CAM_OUT_01")
@@ -847,16 +847,20 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         # Left wall/barrier-post strip on CAM_OUT_01 (anchor 0.15, 0.70) must be outside detection_roi
         self.assertFalse(out_zone.is_vehicle_in_detection_roi([100, 450, 200, 700], 1000, 1000))
 
-        # Farther pre-read zone vehicles must be in detection_roi only, not yet trigger_zone
+        # Farther pre-read zone vehicles must be in detection_roi only, not yet trigger_zone.
+        # Trigger_zone đã được nâng lên còn ~18% chiều cao ROI phía trên; các điểm
+        # dưới đây nằm trong dải Pre-Read 18% nên vẫn phải là detection-only.
         self.assertTrue(in_zone.is_vehicle_in_detection_roi([250, 140, 470, 320], 1000, 1000))
         self.assertFalse(in_zone.is_vehicle_in_trigger_zone([250, 140, 470, 320], 1000, 1000))
-        self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 160, 380, 360], 1000, 1000))
-        self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 160, 380, 360], 1000, 1000))
-        # CAM_OUT_01 sau khi mo rong trigger_zone (2026-12-13): vung Pre-Read phia tren thu hep
-        # con ~30% chieu cao detection_roi. Diem neo (0.25, 0.40) van la Pre-Read, con
-        # (0.25, 0.50) da vao trigger_zone (mo barie som hon); (0.60, 0.50) van trong trigger.
+        self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 200, 320, 300], 1000, 1000))
+        self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 200, 320, 300], 1000, 1000))
+        # Điểm mới đã vào trigger_zone sớm hơn hẳn baseline (trước đây anchor y=0.38/0.40
+        # còn nằm trong Pre-Read), nhưng vẫn nằm trong detection_roi.
+        self.assertTrue(in_zone.is_vehicle_in_detection_roi([250, 140, 470, 380], 1000, 1000))
+        self.assertTrue(in_zone.is_vehicle_in_trigger_zone([250, 140, 470, 380], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 300, 320, 400], 1000, 1000))
-        self.assertFalse(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 400], 1000, 1000))
+        self.assertTrue(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 400], 1000, 1000))
+        # (0.25, 0.50) và (0.60, 0.50) vẫn nằm sâu trong trigger_zone.
         self.assertTrue(out_zone.is_vehicle_in_detection_roi([180, 300, 320, 500], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_trigger_zone([180, 300, 320, 500], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_trigger_zone([500, 300, 700, 500], 1000, 1000))
@@ -870,6 +874,42 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertTrue(out_zone.is_vehicle_in_trigger_zone([720, 480, 1000, 880], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_detection_roi([350, 600, 650, 985], 1000, 1000))
         self.assertTrue(out_zone.is_vehicle_in_trigger_zone([350, 600, 650, 985], 1000, 1000))
+
+        # Kiểm chứng toán học hình học Two-Zone:
+        # 1) Mọi đỉnh trigger_zone nằm trên/bên trong detection_roi.
+        # 2) Diện tích trigger_zone mới tăng rõ rệt so với baseline.
+        # 3) Đệm Pre-Read phía trên còn lại đúng khoảng 18% chiều cao detection_roi.
+        def _polygon_area(poly):
+            total = 0.0
+            for i, (x1, y1) in enumerate(poly):
+                x2, y2 = poly[(i + 1) % len(poly)]
+                total += x1 * y2 - x2 * y1
+            return abs(total) / 2.0
+
+        baseline_trigger = {
+            "CAM_IN_01": [
+                [0.1982, 0.4258], [0.76, 0.41], [0.995, 0.62], [0.995, 0.88],
+                [0.86, 0.88], [0.86, 0.995], [0.31, 0.995],
+            ],
+            "CAM_OUT_01": [
+                [0.1893, 0.4603], [0.72, 0.43], [0.995, 0.66], [0.995, 0.88],
+                [0.86, 0.88], [0.86, 0.995], [0.21, 0.995],
+            ],
+        }
+        for zone in (in_zone, out_zone):
+            for x, y in zone.trigger_zone:
+                self.assertTrue(
+                    GateZoneConfig.point_in_polygon((x * 1000, y * 1000), zone.detection_roi, 1000, 1000),
+                    msg=f"{zone.camera_code} trigger vertex ({x},{y}) must be inside detection_roi",
+                )
+            area_old = _polygon_area(baseline_trigger[zone.camera_code])
+            area_new = _polygon_area(zone.trigger_zone)
+            self.assertGreater(area_new, area_old * 1.05)
+            roi_ys = [p[1] for p in zone.detection_roi]
+            roi_h = max(roi_ys) - min(roi_ys)
+            pre_read_ratio = (zone.trigger_zone[0][1] - zone.detection_roi[0][1]) / roi_h
+            self.assertGreaterEqual(pre_read_ratio, 0.15)
+            self.assertLessEqual(pre_read_ratio, 0.20)
 
     def test_detector_filters_vehicles_outside_roi_and_pads_plate_crop(self):
         from unittest.mock import MagicMock
@@ -1246,6 +1286,280 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
 
             self.assertEqual(len(pipeline.tracker.tracks), 1)
             self.assertEqual(pipeline.tracker.tracks[0].emitted_plate, "75C06314")
+
+    def test_pipeline_post_emit_refines_in_trigger_without_double_emit(self):
+        import tempfile
+        from unittest.mock import MagicMock, patch
+        from roi_zone import GateZoneConfig
+
+        zone = GateZoneConfig(
+            camera_code="CAM_POST_EMIT",
+            enabled=True,
+            detection_roi=[[0.10, 0.10], [0.90, 0.10], [0.90, 0.95], [0.10, 0.95]],
+            trigger_zone=[[0.10, 0.25], [0.90, 0.25], [0.90, 0.95], [0.10, 0.95]],
+            min_plate_width_ratio=0.03,
+            min_plate_height_ratio=0.02,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            require_forward_motion=True,
+            min_forward_ratio=0.025,
+        )
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+
+        def make_det(y2):
+            v = {
+                "bbox": [350, y2 - 250, 650, y2],
+                "class_name": "car",
+                "confidence": 0.92,
+                "crop": np.zeros((250, 300, 3), dtype=np.uint8),
+            }
+            scale = 1.0 + max(0, y2 - 300) / 300.0
+            plate_w = int(round(100 * scale))
+            plate_h = int(round(55 * scale))
+            p = {
+                "bbox": [450, y2 - 20 - plate_h, 450 + plate_w, y2 - 20],
+                "confidence": 0.90,
+                "crop": np.full((plate_h, plate_w, 3), 210, dtype=np.uint8),
+            }
+            return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+        initial_read = {
+            "plate_number": "75C06314", "plate_color": "white",
+            "is_valid": True, "confidence": 0.94,
+        }
+        refined_read = {
+            "plate_number": "75C06315", "plate_color": "white",
+            "is_valid": True, "confidence": 0.99,
+        }
+        dets = [make_det(y2) for y2 in (300, 330, 360, 390, 420, 450, 480, 510, 540)]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_POST_EMIT",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                dedup_seconds=20.0,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=True,
+                relay_direct=True,
+                relay_url="http://127.0.0.1:9/barrier",
+                overlay_url="http://127.0.0.1:9/overlay",
+                zone_config=zone,
+                post_emit_max_refines=3,
+            )
+            pipeline.detector.is_mock = False
+            events = []
+            with patch.object(pipeline.detector, "detect", side_effect=dets), \
+                 patch.object(pipeline.ocr_engine, "recognize", side_effect=[initial_read, initial_read, refined_read, refined_read, refined_read]) as mock_ocr, \
+                 patch.object(pipeline, "send_to_laravel", MagicMock()) as send_mock, \
+                 patch.object(pipeline, "trigger_relay_direct", MagicMock(return_value=True)) as relay_mock, \
+                 patch.object(pipeline, "push_live_overlay", MagicMock()) as overlay_mock:
+                for idx in range(len(dets)):
+                    events.extend(pipeline.process_frame(frame, frame_ts=1.0 + idx * 0.2))
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "75C06314")
+            # BẤT BIẾN: chỉ 1 event, 1 lần gọi Laravel, 1 xung relay cho cùng track.
+            self.assertEqual(send_mock.call_count, 1)
+            self.assertEqual(relay_mock.call_count, 1)
+
+            track = pipeline.tracker.tracks[0]
+            self.assertEqual(track.emitted_plate, "75C06314")
+            self.assertEqual(track.refined_plate, "75C06315")
+            self.assertGreaterEqual(track.refined_confidence, 0.65)
+            self.assertEqual(track.post_emit_refine_count, 3)
+            self.assertEqual(pipeline.post_emit_refine_total, 3)
+            self.assertEqual(mock_ocr.call_count, 5)  # 2 frame chốt + 3 lượt tinh chỉnh
+
+            last_overlay = overlay_mock.call_args_list[-1].args[2]
+            labels = [meta["label"] for meta in last_overlay.values()]
+            self.assertTrue(
+                any("TINH CHINH:" in label and "75C-063.15" in label for label in labels),
+                msg=f"overlay must show refined plate, got: {labels}",
+            )
+            self.assertTrue(any(row["changed"] for row in pipeline.post_emit_refine_log))
+
+    def test_post_emit_ocr_failure_preserves_existing_refined_plate(self):
+        import tempfile
+        from unittest.mock import patch
+        from roi_zone import GateZoneConfig
+
+        zone = GateZoneConfig(
+            camera_code="CAM_REFINE_PRESERVE",
+            enabled=True,
+            detection_roi=[[0.10, 0.10], [0.90, 0.10], [0.90, 0.95], [0.10, 0.95]],
+            trigger_zone=[[0.10, 0.25], [0.90, 0.25], [0.90, 0.95], [0.10, 0.95]],
+            min_plate_width_ratio=0.03,
+            min_plate_height_ratio=0.02,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            require_forward_motion=True,
+            min_forward_ratio=0.025,
+        )
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        vehicle = {
+            "bbox": [350, 200, 650, 450],
+            "class_name": "car",
+            "confidence": 0.92,
+            "crop": np.zeros((250, 300, 3), dtype=np.uint8),
+        }
+        plate = {
+            "bbox": [450, 300, 560, 360],
+            "confidence": 0.90,
+            "crop": np.full((60, 110, 3), 210, dtype=np.uint8),
+        }
+        invalid = {
+            "plate_number": "UNKNOWN", "plate_color": "white",
+            "is_valid": False, "confidence": 0.10,
+        }
+        pending = {
+            "plate_number": "75C06314", "plate_color": "white",
+            "is_valid": True, "confidence": 0.70,
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_REFINE_PRESERVE",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                post_emit_max_refines=5,
+            )
+            pipeline.detector.is_mock = False
+            self.assertEqual(pipeline.post_emit_refine_log.maxlen, 500)
+            track = TrackedVehicle(
+                track_id=7, bbox=vehicle["bbox"], class_name="car", confidence=0.92
+            )
+            track.emitted_plate = "75C06314"
+            track.refined_plate = "75C06315"
+            track.refined_confidence = 0.99
+            track.refined_votes = 3
+            track.post_emit_last_frame_seq = 0
+            track.post_emit_last_area = 1000.0
+            track.post_emit_last_sharpness = 100.0
+            pipeline._frame_seq = 10
+            pipeline.tracker.tracks = [track]
+            overlay = {}
+            banners = []
+
+            with patch.object(
+                pipeline.ocr_engine, "recognize", side_effect=[invalid, pending]
+            ):
+                pipeline._handle_emitted_track_refinement(
+                    frame, vehicle, plate, track, 1000, 1000, overlay,
+                    lambda *args: banners.append(args),
+                )
+                label_after_invalid = overlay[id(plate)]["label"]
+                self.assertEqual(track.refined_plate, "75C06315")
+                self.assertEqual(track.refined_confidence, 0.99)
+                self.assertIn("TINH CHINH: 75C-063.15", label_after_invalid)
+                self.assertNotIn("CHUA DOC DUOC", label_after_invalid)
+
+                # Frame valid nhưng chưa đủ consensus: không được xóa refined_plate cũ.
+                pipeline._frame_seq = 20
+                pipeline._handle_emitted_track_refinement(
+                    frame, vehicle, plate, track, 1000, 1000, overlay,
+                    lambda *args: banners.append(args),
+                )
+                label_after_pending = overlay[id(plate)]["label"]
+                self.assertEqual(track.refined_plate, "75C06315")
+                self.assertEqual(track.refined_confidence, 0.99)
+                self.assertIn("TINH CHINH: 75C-063.15", label_after_pending)
+
+    def test_pipeline_waits_for_ocr_sized_plate_before_unverified(self):
+        import tempfile
+        from unittest.mock import patch
+        from roi_zone import GateZoneConfig
+
+        zone = GateZoneConfig(
+            camera_code="CAM_FAR_EDGE",
+            enabled=True,
+            detection_roi=[[0.10, 0.10], [0.90, 0.10], [0.90, 0.95], [0.10, 0.95]],
+            trigger_zone=[[0.10, 0.25], [0.90, 0.25], [0.90, 0.95], [0.10, 0.95]],
+            min_plate_width_ratio=0.03,
+            min_plate_height_ratio=0.02,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            require_forward_motion=True,
+            min_forward_ratio=0.025,
+        )
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+
+        def make_det(y2, plate_w, plate_h):
+            v = {
+                "bbox": [350, y2 - 250, 650, y2],
+                "class_name": "car",
+                "confidence": 0.92,
+                "crop": np.zeros((250, 300, 3), dtype=np.uint8),
+            }
+            p = {
+                "bbox": [450, y2 - 20 - plate_h, 450 + plate_w, y2 - 20],
+                "confidence": 0.88,
+                "crop": np.full((plate_h, plate_w, 3), 210, dtype=np.uint8),
+            }
+            return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+        # 8 frame đầu ở mép xa: biển 30x10 (<42x14 va < min height) nên KHÔNG đủ điều kiện OCR.
+        # 2 frame sau tiến gần, biển 110x60 đọc được -> phải chốt biển thật, không UNVERIFIED.
+        far_dets = [make_det(y2, 30, 10) for y2 in range(300, 511, 30)]
+        near_dets = [make_det(y2, 110, 60) for y2 in (540, 570)]
+        ocr_ok = {"plate_number": "75H05705", "plate_color": "yellow", "is_valid": True, "confidence": 0.96}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = AlprPipeline(
+                camera_code="CAM_FAR_EDGE",
+                gate_type="out",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p.detector.is_mock = False
+            events = []
+            with patch.object(p.detector, "detect", side_effect=far_dets + near_dets), \
+                 patch.object(p.ocr_engine, "recognize", side_effect=[ocr_ok, ocr_ok]) as mock_ocr:
+                for idx in range(len(far_dets) + len(near_dets)):
+                    events.extend(p.process_frame(frame, frame_ts=10.0 + idx * 0.2))
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "75H05705")
+            self.assertNotIn("UNVERIFIED", [e["detected_plate"] for e in events])
+            self.assertEqual(mock_ocr.call_count, 2)  # chi OCR 2 frame du lon
+            track = p.tracker.tracks[0]
+            self.assertGreaterEqual(track.trigger_zone_hits, 8)
+            self.assertEqual(track.trigger_zone_ocr_hits, 2)
+
+        # Xe that su mo / khong doc duoc bien: van phai UNVERIFIED dung han sau 6 frame
+        # du dieu kien OCR, khong som hon.
+        blurry_dets = [make_det(y2, 110, 60) for y2 in (300, 330, 360, 390, 420, 450, 480)]
+        ocr_bad = {"plate_number": "UNKNOWN", "plate_color": "yellow", "is_valid": False, "confidence": 0.10}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p2 = AlprPipeline(
+                camera_code="CAM_FAR_EDGE_BLUR",
+                gate_type="out",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            p2.detector.is_mock = False
+            per_frame = []
+            with patch.object(p2.detector, "detect", side_effect=blurry_dets), \
+                 patch.object(p2.ocr_engine, "recognize", return_value=ocr_bad):
+                for idx in range(len(blurry_dets)):
+                    per_frame.append(p2.process_frame(frame, frame_ts=20.0 + idx * 0.2))
+
+            self.assertEqual([len(evs) for evs in per_frame[:5]], [0, 0, 0, 0, 0])
+            self.assertEqual(len(per_frame[5]), 1)
+            self.assertEqual(per_frame[5][0]["detected_plate"], "UNVERIFIED")
 
     def test_pipeline_requires_forward_motion_blocks_stationary_and_lateral_allows_advancing(self):
         import tempfile
@@ -2908,6 +3222,24 @@ class TestStationaryFallback(unittest.TestCase):
         self.assertEqual(emitted, [])
         self.assertEqual(pipeline.tracker.tracks[0].stationary_wait_hits, 0)
 
+    def test_stationary_fallback_logs_warning_once_instead_of_every_frame(self):
+        """Chống log flood: WARNING 'Xe đứng chờ barie' chỉ xuất hiện 1 lần khi thực sự phát event."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            with self.assertLogs("alpr.pipeline", level="WARNING") as captured:
+                results = self._process(pipeline, [[180, 150, 420, 360]] * 8)
+
+        emitted = [event for events in results for event in events]
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(emitted[0]["detected_plate"], "UNVERIFIED")
+
+        warning_lines = [line for line in captured.output if "Xe đứng chờ barie" in line]
+        self.assertEqual(
+            len(warning_lines),
+            1,
+            f"WARNING phải xuất hiện đúng 1 lần, thực tế {len(warning_lines)} lần: {warning_lines[:3]}",
+        )
+
     def test_retreating_vehicle_is_blocked_not_fallback(self):
         bboxes = [
             [180, 150, 420, 360],
@@ -2937,6 +3269,297 @@ class TestStationaryFallback(unittest.TestCase):
         self.assertEqual(len(emitted), 1)
         self.assertEqual(emitted[0]["detected_plate"], "75B01234")
         self.assertFalse(any(event["detected_plate"] == "UNVERIFIED" for event in emitted))
+
+
+class TestNoFakePlateCropAndExitRemnant(unittest.TestCase):
+    """Gói 1: chặn `plate_crop_path` giả từ bbox thân xe & chặn UNVERIFIED rác từ đuôi xe thoát mép.
+
+    - Lỗi A: track chưa từng detect được biển (`best_plate_bbox is None`) thì KHÔNG được
+      cắt `vehicle["bbox"]` thành ảnh `*_crop.jpg`; `plate_crop_path`/`raw_bbox` = None
+      nhưng `snapshot_path` (ảnh toàn cảnh) vẫn phải tồn tại để trực ban nhìn thấy xe.
+    - Lỗi B: phần đuôi/hông xe vừa chốt biển (`75H05705`) đang thoát mép khung hình
+      (x2 >= 0.98*frame_w) không được phát UNVERIFIED; xe không biển ở GIỮA làn vẫn phát.
+    """
+
+    FRAME_W = 1280
+    FRAME_H = 720
+    VALID_OCR = {
+        "plate_number": "75H05705",
+        "plate_color": "white",
+        "is_valid": True,
+        "confidence": 0.95,
+    }
+
+    @staticmethod
+    def _zone():
+        from roi_zone import GateZoneConfig
+
+        return GateZoneConfig(
+            camera_code="CAM_OUT_01",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]],
+            min_plate_width_ratio=0.02,
+            min_plate_height_ratio=0.01,
+            require_forward_motion=True,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            min_forward_ratio=0.03,
+        )
+
+    def _make_pipeline(self, tmpdir: str) -> AlprPipeline:
+        return AlprPipeline(
+            camera_code="CAM_OUT_01",
+            gate_type="out",
+            snapshots_dir=tmpdir,
+            enable_roi=False,
+            zone_config=self._zone(),
+            send_api=False,
+            min_votes=1,
+            min_ocr_conf=0.40,
+            unverified_trigger_hits=2,
+            stationary_fallback_hits=3,
+        )
+
+    def _frame(self) -> np.ndarray:
+        return np.full((self.FRAME_H, self.FRAME_W, 3), 120, dtype=np.uint8)
+
+    @staticmethod
+    def _vehicle(frame: np.ndarray, bbox) -> Dict:
+        return {
+            "bbox": list(bbox),
+            "class_name": "car",
+            "confidence": 0.92,
+            "crop": frame[bbox[1]:bbox[3], bbox[0]:bbox[2]],
+        }
+
+    def _matched_detection(self, frame: np.ndarray, vehicle_bbox, plate_bbox) -> Dict:
+        vehicle = self._vehicle(frame, vehicle_bbox)
+        plate = {
+            "bbox": list(plate_bbox),
+            "confidence": 0.90,
+            "crop": frame[plate_bbox[1]:plate_bbox[3], plate_bbox[0]:plate_bbox[2]],
+        }
+        return {"vehicles": [vehicle], "plates": [plate], "matches": [{"vehicle": vehicle, "plate": plate}]}
+
+    def _vehicle_only_detection(self, frame: np.ndarray, vehicle_bbox) -> Dict:
+        return {"vehicles": [self._vehicle(frame, vehicle_bbox)], "plates": [], "matches": []}
+
+    def _run_sequence(self, pipeline: AlprPipeline, steps) -> List[List[Dict]]:
+        """Chạy chuỗi frame [(kind, vehicle_bbox, frame_ts)] với detector/OCR được mock."""
+        events_per_step: List[List[Dict]] = []
+        for kind, bbox, frame_ts in steps:
+            frame = self._frame()
+            if kind == "named":
+                detection = self._matched_detection(frame, bbox, [280, 300, 380, 345])
+            else:
+                detection = self._vehicle_only_detection(frame, bbox)
+            with patch.object(pipeline.detector, "detect", return_value=detection), \
+                 patch.object(pipeline.ocr_engine, "recognize", return_value=self.VALID_OCR):
+                events_per_step.append(pipeline.process_frame(frame, frame_ts=frame_ts))
+        return events_per_step
+
+    # ------------------------------------------------------------------ Lỗi A
+    def test_unverified_without_plate_bbox_never_saves_vehicle_crop(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+            frame = self._frame()
+            # Đúng bbox thân/đuôi xe trong sự cố thật CAM_OUT_01 (744x602 px crop giả).
+            vehicle = self._vehicle(frame, [534, 107, 1265, 700])
+            bare_track = TrackedVehicle(
+                track_id=26, bbox=vehicle["bbox"], class_name="car", confidence=0.9
+            )
+
+            # `_is_trigger_ocr_eligible` phải an toàn khi không có bbox biển thật.
+            self.assertTrue(pipeline._is_trigger_ocr_eligible(bare_track, None, frame))
+            plate_track = TrackedVehicle(
+                track_id=27, bbox=vehicle["bbox"], class_name="car", confidence=0.9
+            )
+            plate_track.has_plate = True
+            self.assertTrue(pipeline._is_trigger_ocr_eligible(plate_track, None, frame))
+
+            ev = pipeline._emit_vehicle_event(
+                frame=frame,
+                vehicle=vehicle,
+                plate_bbox=None,
+                plate_number="UNVERIFIED",
+                plate_color="yellow",
+                confidence=0.0,
+                vote_count=0,
+                matching_track=bare_track,
+            )
+            self.assertEqual(ev["detected_plate"], "UNVERIFIED")
+            self.assertIsNone(ev["plate_crop_path"])
+            self.assertIsNone(ev["raw_bbox"])
+            snapshot_file = os.path.join(tmpdir, os.path.basename(ev["snapshot_path"]))
+            self.assertTrue(os.path.isfile(snapshot_file), "Ảnh toàn cảnh phải được lưu cho trực ban")
+            self.assertEqual(
+                [f for f in os.listdir(tmpdir) if f.endswith("_crop.jpg")],
+                [],
+                "KHÔNG được sinh file *_crop.jpg từ bbox thân xe",
+            )
+
+            # Biến thể nguy hiểm nhất của lỗi cũ: plate_bbox bị gán chính bbox thân xe.
+            ev_body = pipeline._emit_vehicle_event(
+                frame=frame,
+                vehicle=vehicle,
+                plate_bbox=list(vehicle["bbox"]),
+                plate_number="UNVERIFIED",
+                plate_color="yellow",
+                confidence=0.0,
+                vote_count=0,
+                matching_track=bare_track,
+            )
+            self.assertIsNone(ev_body["plate_crop_path"])
+            self.assertIsNone(ev_body["raw_bbox"])
+            self.assertEqual(
+                [f for f in os.listdir(tmpdir) if f.endswith("_crop.jpg")],
+                [],
+                "plate_bbox trùng vehicle bbox khi chưa có has_plate không được cắt ảnh",
+            )
+
+    # ------------------------------------------------------------------ Lỗi B
+    def test_departing_exit_remnant_after_named_plate_is_not_unverified(self):
+        # (kind, vehicle_bbox, frame_ts)
+        steps = [
+            # Xe 75H05705 tiến vào làn và chốt biển thật ở t=100.5s.
+            ("named", [180, 150, 480, 380], 100.0),
+            ("named", [180, 150, 480, 430], 100.5),
+            # 2s sau: chỉ còn thân/đuôi xe bị cắt sát mép phải + mép đáy (x2=0.988W, y2=0.972H).
+            ("bare", [534, 80, 1265, 640], 102.0),
+            ("bare", [534, 90, 1265, 665], 102.2),
+            ("bare", [534, 100, 1265, 690], 102.4),
+            ("bare", [534, 110, 1265, 700], 102.6),
+            # Xe thật KHÔNG có biển đi vào GIỮA làn, ngoài cửa sổ thoát làn => vẫn phải UNVERIFIED.
+            ("bare", [400, 200, 700, 420], 110.0),
+            ("bare", [400, 200, 700, 420], 110.2),
+            ("bare", [400, 200, 700, 420], 110.4),
+            # Xe không biển bị cắt mép SAU khi cửa sổ thoát làn (8s) đã hết => vẫn phải UNVERIFIED.
+            ("bare", [600, 120, 1268, 690], 120.0),
+            ("bare", [600, 120, 1268, 690], 120.2),
+            ("bare", [600, 120, 1268, 690], 120.4),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+
+            named_events = [
+                ev for step in self._run_sequence(pipeline, steps[:2]) for ev in step
+            ]
+            self.assertEqual([ev["detected_plate"] for ev in named_events], ["75H05705"])
+            self.assertAlmostEqual(pipeline._last_named_emit_ts, 100.5)
+
+            # 4 frame đuôi xe thoát mép: TUYỆT ĐỐI không có UNVERIFIED rác.
+            remnant_events = [
+                ev for step in self._run_sequence(pipeline, steps[2:6]) for ev in step
+            ]
+            self.assertEqual(remnant_events, [])
+            remnant_track = next(
+                t for t in pipeline.tracker.tracks
+                if t.track_id != 1 and t.bbox[2] >= 0.98 * self.FRAME_W
+            )
+            self.assertFalse(remnant_track.has_plate)
+            self.assertEqual(remnant_track.plate_votes, [])
+            self.assertEqual(remnant_track.stationary_wait_hits, 0)
+            self.assertIsNone(remnant_track.emitted_plate)
+
+            # Track tàn dư hết hạn cũng không được phát UNVERIFIED (đủ mọi tiền điều kiện khác).
+            self.assertTrue(remnant_track.is_advancing(self.FRAME_H, 0.03))
+            self.assertTrue(remnant_track.is_bbox_stable(min_hits=3))
+            self.assertGreaterEqual(remnant_track.trigger_zone_hits, 2)
+            self.assertTrue(
+                pipeline._is_departing_exit_remnant(
+                    remnant_track, remnant_track.bbox, self.FRAME_W, self.FRAME_H, 102.8
+                )
+            )
+            self.assertIsNone(pipeline._emit_unverified_for_finished_track(remnant_track, now_ts=102.8))
+
+            # Đối chứng an toàn: hết cửa sổ thoát làn => helper KHÔNG còn chặn tàn dư.
+            self.assertFalse(
+                pipeline._is_departing_exit_remnant(
+                    remnant_track, remnant_track.bbox, self.FRAME_W, self.FRAME_H, 120.0
+                )
+            )
+            # Track đã từng thấy biển => không phải tàn dư.
+            self.assertFalse(
+                pipeline._is_departing_exit_remnant(
+                    pipeline.tracker.tracks[0], remnant_track.bbox, self.FRAME_W, self.FRAME_H, 102.8
+                )
+            )
+
+            # Xe không biển ở GIỮA làn: vẫn phát UNVERIFIED bình thường (bất biến an toàn).
+            middle_events = [
+                ev for step in self._run_sequence(pipeline, steps[6:9]) for ev in step
+            ]
+            self.assertEqual(len(middle_events), 1)
+            unverified = middle_events[0]
+            self.assertEqual(unverified["detected_plate"], "UNVERIFIED")
+            self.assertIsNone(unverified["plate_crop_path"])
+            self.assertIsNone(unverified["raw_bbox"])
+            self.assertEqual(
+                [f for f in os.listdir(tmpdir) if f.endswith("_UNVERIFIED_crop.jpg")],
+                [],
+                "UNVERIFIED không có plate_bbox không được sinh ảnh crop thân xe",
+            )
+            self.assertTrue(
+                os.path.isfile(os.path.join(tmpdir, os.path.basename(unverified["snapshot_path"])))
+            )
+
+            # Xe không biển bị cắt mép nhưng ĐÃ HẾT cửa sổ thoát làn: KHÔNG được chặn oan.
+            late_edge_events = [
+                ev for step in self._run_sequence(pipeline, steps[9:]) for ev in step
+            ]
+            self.assertEqual(len(late_edge_events), 1)
+            self.assertEqual(late_edge_events[0]["detected_plate"], "UNVERIFIED")
+            self.assertIsNone(late_edge_events[0]["plate_crop_path"])
+            self.assertIsNone(late_edge_events[0]["raw_bbox"])
+
+    def test_different_vehicle_class_at_edge_is_not_remnant(self):
+        """Hồi quy CAM_IN_01 t=80.4s: xe TẢI khác class không được coi là tàn dư của xe con vừa chốt biển.
+
+        HEAD từng phát UNVERIFIED cho xe tải thật này; guard cũ chỉ dựa vào cửa sổ 8s + chạm mép
+        nên chặn oan (mất sự kiện của xe thật). Guard mới yêu cầu cùng class phương tiện.
+        """
+        truck_bbox = [534, 80, 1265, 640]  # cắt sát mép phải/đáy khung hình
+        named_steps = [
+            ("named", [180, 150, 480, 380], 100.0),
+            ("named", [180, 150, 480, 430], 100.5),
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_pipeline(tmpdir)
+
+            named_events = [ev for step in self._run_sequence(pipeline, named_steps) for ev in step]
+            self.assertEqual([ev["detected_plate"] for ev in named_events], ["75H05705"])
+            self.assertEqual(pipeline._last_named_emit_ts, 100.5)
+            self.assertEqual(pipeline._last_named_emit_class, "car")
+
+            def run_truck_frames(timestamps):
+                produced = []
+                for frame_ts in timestamps:
+                    frame = self._frame()
+                    vehicle = self._vehicle(frame, truck_bbox)
+                    vehicle["class_name"] = "truck"
+                    detection = {"vehicles": [vehicle], "plates": [], "matches": []}
+                    with patch.object(pipeline.detector, "detect", return_value=detection):
+                        produced.extend(pipeline.process_frame(frame, frame_ts=frame_ts))
+                return produced
+
+            events = run_truck_frames([102.0, 102.2])
+            truck_track = next(
+                t for t in pipeline.tracker.tracks if t.bbox[2] >= 0.98 * self.FRAME_W
+            )
+            self.assertEqual(truck_track.class_name, "truck")
+            self.assertFalse(
+                pipeline._is_departing_exit_remnant(
+                    truck_track, truck_track.bbox, self.FRAME_W, self.FRAME_H, 102.2
+                ),
+                "Xe khác class trong cửa sổ 8s không được coi là tàn dư",
+            )
+            self.assertIsNone(truck_track.emitted_plate)
+
+            events.extend(run_truck_frames([102.4, 102.6, 102.8]))
+            self.assertEqual([ev["detected_plate"] for ev in events], ["UNVERIFIED"])
+            self.assertEqual(events[0]["vehicle_type"], "truck")
 
 
 class TestDirectionalTailgating(unittest.TestCase):
@@ -3639,4 +4262,3 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -41,6 +41,17 @@ class TrackedVehicle:
         self.plate_vote_sharpnesses: List[float] = []
         self.raw_ocr_candidates: List[Tuple[str, float]] = []
         self.emitted_plate: Optional[str] = None
+        # Post-emit refinement: sau khi da chot bien & mo barie, van doc them cac frame
+        # gan hon trong trigger_zone de nang chat luong hien thi/doi soat. Tuyet doi
+        # khong dung cac field nay de phat sinh event thu 2.
+        self.post_emit_refine_count: int = 0
+        self.post_emit_last_area: float = 0.0
+        self.post_emit_last_sharpness: float = 0.0
+        self.post_emit_last_frame_seq: int = -1
+        self.refined_plate: Optional[str] = None
+        self.refined_confidence: float = 0.0
+        self.refined_votes: int = 0
+        self.refined_sharpness: float = 0.0
         self.first_anchor_y: float = float(bbox[3])
         self.last_anchor_y: float = float(bbox[3])
         # Tiến độ tiến vào barie ổn định: giữ mốc sâu nhất đã đạt (y tăng về phía barie),
@@ -50,6 +61,9 @@ class TrackedVehicle:
         self.pre_read_plate_area: float = 0.0
         self.has_entered_trigger: bool = False
         self.trigger_zone_hits: int = 0
+        # Chi dem cac frame ma bien da du lon/de OCR. Nho vay cac frame o mep xa
+        # (bien con nho) khong day track cham nguong UNVERIFIED qua som.
+        self.trigger_zone_ocr_hits: int = 0
         self.last_trigger_frame_seq: int = -1
         # Đếm số lần đứng chờ trong trigger_zone (fallback UNVERIFIED cho trực ban).
         self.stationary_wait_hits: int = 0

@@ -14,6 +14,7 @@ configure_console_encoding()
 
 import argparse
 import base64
+from collections import deque
 from contextlib import closing
 from datetime import datetime
 import hashlib
@@ -97,6 +98,18 @@ DEFAULT_OFFLINE_MAX_EVENT_AGE_SEC = 300.0
 # Ngưỡng xe đứng chờ trong trigger_zone (không lùi) trước khi phát UNVERIFIED cho trực ban.
 ALPR_STATIONARY_FALLBACK_HITS_ENV = "ALPR_STATIONARY_FALLBACK_HITS"
 DEFAULT_STATIONARY_FALLBACK_HITS = 6
+
+# --- Chặn UNVERIFIED rác từ phần đuôi/hông xe vừa chốt biển đang thoát mép khung hình ---
+# Cửa sổ (giây) kể từ lần chốt biển THẬT gần nhất mà một track mới (chưa từng thấy biển,
+# bbox bị cắt sát mép khung hình) được coi là tàn dư của chính xe vừa mở barie.
+DEPARTING_EXIT_WINDOW_SEC = 8.0
+# Tỷ lệ mép khung hình để coi bbox xe đã bị cắt sát mép thoát (mũi xe đã ra khỏi tầm nhìn).
+DEPARTING_EXIT_EDGE_RATIO = 0.96
+# Mép trái: xe đi ngang/rẽ trái bị cắt sát mép trái khung hình.
+DEPARTING_EXIT_NEAR_EDGE_RATIO = 0.02
+# Ngưỡng IoU/tỷ lệ chồng lấn để coi track mới là "trùng/sát" một track đã chốt biển.
+DEPARTING_EXIT_OVERLAP_IOU = 0.15
+DEPARTING_EXIT_OVERLAP_RATIO = 0.60
 
 logger = logging.getLogger("alpr.pipeline")
 
@@ -216,6 +229,7 @@ class AlprPipeline:
         enable_sharp_filter: bool = False,
         sharp_filter_ratio: float = 0.55,
         sharp_filter_min_frames: int = 3,
+        post_emit_max_refines: int = 3,
     ):
         self.camera_code = camera_code
         self.gate_type = gate_type
@@ -228,6 +242,12 @@ class AlprPipeline:
         self.enable_sharp_filter = bool(enable_sharp_filter)
         self.sharp_filter_ratio = max(0.05, min(float(sharp_filter_ratio), 0.95))
         self.sharp_filter_min_frames = max(1, int(sharp_filter_min_frames))
+        # Ngân sách OCR tinh chỉnh sau khi đã chốt biển (không tạo event thứ 2).
+        # 3 lượt/track là đủ cho các frame gần & nét hơn mà không tụt FPS.
+        self.post_emit_max_refines = max(0, int(post_emit_max_refines))
+        self.post_emit_refine_total = 0
+        # Dịch vụ chạy 24/7: giữ tối đa 500 dòng gần nhất, tránh phình RAM.
+        self.post_emit_refine_log = deque(maxlen=500)
         self._frame_seq = 0
         self.stationary_fallback_hits = (
             max(1, int(stationary_fallback_hits))
@@ -325,6 +345,13 @@ class AlprPipeline:
         # Cache chống gửi trùng sự kiện gần nhau (plate -> last_sent_time, track_id -> last_sent_time)
         self.recent_events = {}
         self.recent_track_ids = {}
+        # Mốc thời gian lần chốt biển số THẬT gần nhất (payload có biển, không phải
+        # UNVERIFIED/UNKNOWN). Dùng để chặn UNVERIFIED rác phát ra từ phần đuôi/hông
+        # xe vừa mở barie đang thoát mép khung hình (`_is_departing_exit_remnant`).
+        self._last_named_emit_ts = 0.0
+        # Loại phương tiện của lần chốt biển thật gần nhất: tàn dư đuôi/hông của CÙNG xe
+        # phải cùng class (car/truck/bus...); xe KHÁC class ở mép khung hình không bị chặn.
+        self._last_named_emit_class: Optional[str] = None
 
         if self._is_mock_mode():
             logger.warning(
@@ -555,12 +582,138 @@ class AlprPipeline:
             sharp_filter_min_frames=self.sharp_filter_min_frames,
         )
 
+    @staticmethod
+    def _is_real_plate_bbox(plate_bbox, vehicle_bbox=None, track=None) -> bool:
+        """True nếu ``plate_bbox`` là bbox BIỂN SỐ thật, không phải bbox thân xe bị gán nhầm.
+
+        Chặn tận gốc lỗi cắt ``vehicle["bbox"]`` thành ảnh crop biển số giả: bbox phải
+        đủ 4 số, có diện tích dương, và KHÔNG được trùng khít bbox thân xe khi track
+        chưa từng detect được biển (``has_plate=False``).
+        """
+        if plate_bbox is None:
+            return False
+        try:
+            if len(plate_bbox) != 4:
+                return False
+            px1, py1, px2, py2 = [float(c) for c in plate_bbox]
+        except (TypeError, ValueError):
+            return False
+        if px2 <= px1 or py2 <= py1:
+            return False
+        if vehicle_bbox is not None and not getattr(track, "has_plate", False):
+            try:
+                vx1, vy1, vx2, vy2 = [float(c) for c in vehicle_bbox]
+            except (TypeError, ValueError):
+                return True
+            if (
+                abs(px1 - vx1) <= 1.0
+                and abs(py1 - vy1) <= 1.0
+                and abs(px2 - vx2) <= 1.0
+                and abs(py2 - vy2) <= 1.0
+            ):
+                # Bbox "biển" trùng khít bbox thân xe => đây chính là bbox thân xe.
+                return False
+        return True
+
+    @staticmethod
+    def _bbox_overlap_ratio(boxA, boxB) -> float:
+        """Tỷ lệ giao / diện tích bbox nhỏ hơn — đo mức "trùng/sát" khi 1 bbox bị cắt mép."""
+        try:
+            xA = max(float(boxA[0]), float(boxB[0]))
+            yA = max(float(boxA[1]), float(boxB[1]))
+            xB = min(float(boxA[2]), float(boxB[2]))
+            yB = min(float(boxA[3]), float(boxB[3]))
+        except (TypeError, ValueError, IndexError):
+            return 0.0
+        inter = max(0.0, xB - xA) * max(0.0, yB - yA)
+        area_a = max(0.0, float(boxA[2]) - float(boxA[0])) * max(0.0, float(boxA[3]) - float(boxA[1]))
+        area_b = max(0.0, float(boxB[2]) - float(boxB[0])) * max(0.0, float(boxB[3]) - float(boxB[1]))
+        min_area = max(1.0, min(area_a, area_b))
+        return inter / min_area
+
+    def _is_departing_exit_remnant(
+        self,
+        track,
+        vehicle_bbox,
+        frame_w: int,
+        frame_h: int,
+        now_ts: Optional[float] = None,
+    ) -> bool:
+        """True nếu track chỉ là phần đuôi/hông xe vừa chốt biển đang thoát mép khung hình.
+
+        Sự cố CAM_OUT_01 22:03:49: xe `75H-057.05` đã chốt biển & mở barie, khi rẽ phải
+        thoát khung hình thì tracker mất IoU và tạo track mới chỉ còn thân/đuôi xe bị cắt
+        sát mép. Track mới không có biển nên sau vài frame bắn UNVERIFIED rác đè lên sự
+        kiện đúng trên Gate Monitor.
+
+        CHỈ trả True khi hội đủ 3 điều kiện an toàn:
+        1. Track chưa từng thấy biển (``has_plate=False`` và 0 phiếu OCR).
+        2. Bbox bị cắt sát mép thoát của khung hình (mũi xe đã ra khỏi tầm nhìn).
+        3. Có xe đã chốt biển THẬT ngay trước đó (trong ``DEPARTING_EXIT_WINDOW_SEC``)
+           hoặc trùng/sát một track đã ``emitted_plate`` đang còn hoạt động.
+
+        BẤT BIẾN: xe thật không biển/biển mờ đang tiến vào GIỮA làn (không cắt mép và
+        không phải đuôi xe vừa mở barie) KHÔNG khớp helper này => vẫn phát UNVERIFIED.
+        """
+        if track is None or vehicle_bbox is None:
+            return False
+        try:
+            frame_w = int(frame_w)
+            frame_h = int(frame_h)
+        except (TypeError, ValueError):
+            return False
+        if frame_w <= 0 or frame_h <= 0:
+            return False
+
+        # Điều kiện 1: chưa từng detect/ghi nhận biển số nào trên track này.
+        if getattr(track, "has_plate", False):
+            return False
+        if len(getattr(track, "plate_votes", None) or []) > 0:
+            return False
+
+        # Điều kiện 2: bbox xe bị cắt sát mép thoát (phải/đáy/trái) của khung hình.
+        try:
+            x1, _y1, x2, y2 = [float(c) for c in vehicle_bbox]
+        except (TypeError, ValueError):
+            return False
+        touches_exit_edge = (
+            x2 >= float(frame_w) * DEPARTING_EXIT_EDGE_RATIO
+            or y2 >= float(frame_h) * DEPARTING_EXIT_EDGE_RATIO
+            or x1 <= float(frame_w) * DEPARTING_EXIT_NEAR_EDGE_RATIO
+        )
+        if not touches_exit_edge:
+            return False
+
+        # Điều kiện 3a: vừa có xe chốt biển thật trong cửa sổ thoát làn.
+        now = float(now_ts) if now_ts is not None else time.time()
+        if (
+            self._last_named_emit_ts > 0.0
+            and (now - self._last_named_emit_ts) <= DEPARTING_EXIT_WINDOW_SEC
+        ):
+            # Tàn dư đuôi/hông phải là CÙNG loại xe vừa chốt biển. Xe khác class (VD xe tải
+            # đang chờ/đi qua ở mép khung hình sau khi xe con vừa chốt biển) KHÔNG phải
+            # tàn dư — nếu chặn sẽ mất sự kiện UNVERIFIED của xe thật (hồi quy 2026-12-14).
+            last_class = getattr(self, "_last_named_emit_class", None)
+            current_class = getattr(track, "class_name", None)
+            if not last_class or not current_class or str(last_class) == str(current_class):
+                return True
+
+        # Điều kiện 3b: trùng/sát một track đã chốt biển thật đang còn hoạt động.
+        for other in getattr(self.tracker, "tracks", []):
+            if other is track or other.emitted_plate in (None, "", "UNKNOWN", "UNVERIFIED"):
+                continue
+            if self.tracker.compute_iou(other.bbox, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_IOU:
+                return True
+            if self._bbox_overlap_ratio(other.bbox, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_RATIO:
+                return True
+        return False
+
     def _record_trigger_presence(
         self,
         track,
         frame: np.ndarray,
         vehicle: Dict,
-        plate_bbox: List[int],
+        plate_bbox: Optional[List[int]],
         frame_ts: Optional[float],
     ) -> None:
         """Ghi nhận track hiện diện trong trigger_zone (chỉ tăng tối đa 1 lần/frame)."""
@@ -570,12 +723,43 @@ class AlprPipeline:
         if track.last_trigger_frame_seq != self._frame_seq:
             track.trigger_zone_hits += 1
             track.last_trigger_frame_seq = self._frame_seq
+            if self._is_trigger_ocr_eligible(track, plate_bbox, frame):
+                track.trigger_zone_ocr_hits += 1
         track.last_trigger_snapshot = {
             "frame": frame,
             "vehicle": dict(vehicle),
-            "plate_bbox": [int(x) for x in plate_bbox],
+            # Giữ None khi track chưa từng có biển: KHÔNG được lưu bbox thân xe làm
+            # bbox biển (nguồn gốc sinh file *_UNVERIFIED_crop.jpg giả 744x602 px).
+            "plate_bbox": [int(x) for x in plate_bbox] if plate_bbox is not None else None,
             "frame_ts": frame_ts,
         }
+
+    def _is_trigger_ocr_eligible(
+        self,
+        track,
+        plate_bbox: Optional[List[int]],
+        frame: np.ndarray,
+    ) -> bool:
+        """True nếu frame trigger hiện tại đủ điều kiện để OCR/fallback đáng tin cậy.
+
+        Xe không có biển (hoặc chưa từng có phiếu) vẫn được đếm để fallback UNVERIFIED
+        hoạt động. Xe có biển nhưng bbox còn quá nhỏ ở mép xa của trigger_zone mở rộng
+        thì KHÔNG được đếm, tránh bắn UNVERIFIED trước khi xe kịp tiến gần.
+        """
+        if self.zone_config is None or not self.zone_config.enabled:
+            return True
+        if not getattr(track, "has_plate", False) and not getattr(track, "plate_votes", None):
+            return True
+        if plate_bbox is None or len(plate_bbox) != 4:
+            # Không có bbox biển thật (track chỉ được ghép xe từ all_vehicles): không thể
+            # kết luận "biển còn quá nhỏ". Xe thật vẫn phải được đếm để fallback hoạt động.
+            return True
+        frame_h, frame_w = frame.shape[:2]
+        if not self.zone_config.is_plate_large_enough(plate_bbox, frame_w, frame_h):
+            return False
+        pw = float(plate_bbox[2]) - float(plate_bbox[0])
+        ph = float(plate_bbox[3]) - float(plate_bbox[1])
+        return pw >= 42.0 and ph >= 14.0
 
     def _emit_unverified_for_finished_track(
         self,
@@ -596,6 +780,19 @@ class AlprPipeline:
             return None
 
         frame_h = int(snap_frame.shape[0])
+        frame_w = int(snap_frame.shape[1])
+        # Bất biến Lỗi B: track hết hạn chỉ còn phần đuôi/hông xe vừa chốt biển thoát
+        # mép khung hình KHÔNG được phát UNVERIFIED rác.
+        if self._is_departing_exit_remnant(
+            track,
+            (snap.get("vehicle") or {}).get("bbox"),
+            frame_w,
+            frame_h,
+            now_ts if now_ts is not None else snap.get("frame_ts"),
+        ):
+            # Giữ snapshot: nếu cửa sổ thoát làn hết hạn mà track vẫn còn thì vòng đời
+            # sau vẫn có thể quyết định phát UNVERIFIED trên dữ liệu mới nhất.
+            return None
         if self.zone_config is not None and self.zone_config.enabled:
             if self.zone_config.reject_retreating and track.is_retreating(frame_h, self.zone_config.retreat_margin_ratio):
                 track.last_trigger_snapshot = None
@@ -623,12 +820,13 @@ class AlprPipeline:
         ev = self._emit_vehicle_event(
             snap_frame,
             snap["vehicle"],
-            snap["plate_bbox"],
+            snap.get("plate_bbox"),
             "UNVERIFIED",
             plate_color,
             0.0,
             len(track.plate_votes),
             track,
+            frame_ts=emit_ts,
         )
         track.last_trigger_snapshot = None
         return ev
@@ -648,7 +846,7 @@ class AlprPipeline:
         self,
         frame: np.ndarray,
         vehicle: Dict,
-        plate_bbox: List[int],
+        plate_bbox: Optional[List[int]],
         track,
         frame_ts: Optional[float],
         plate_overlay_map: Optional[Dict[int, Dict]] = None,
@@ -659,13 +857,23 @@ class AlprPipeline:
         """Fallback: gửi UNVERIFIED kèm ảnh cắt và biển ứng viên tốt nhất khi xe chờ barie quá lâu mà chưa chốt được biển chuẩn.
 
         force=True dùng cho nhánh xe đứng chờ (stationary) đã chạm stationary_fallback_hits,
-        kể cả khi chưa đủ unverified_trigger_hits thông thường.
+         kể cả khi chưa đủ unverified_trigger_hits thông thường.
         """
         if track is None or track.emitted_plate is not None:
             return None
+        # Bất biến Lỗi B: tàn dư đuôi/hông xe vừa chốt biển đang thoát mép khung hình
+        # KHÔNG được phát UNVERIFIED (đặt trước mọi bước ghi dedup/mark emitted).
+        if self._is_departing_exit_remnant(
+            track,
+            (vehicle or {}).get("bbox") if isinstance(vehicle, dict) else None,
+            frame.shape[1] if frame is not None else 0,
+            frame.shape[0] if frame is not None else 0,
+            frame_ts,
+        ):
+            return None
         if not force and (
             self.unverified_trigger_hits <= 0
-            or track.trigger_zone_hits < self.unverified_trigger_hits
+            or getattr(track, "trigger_zone_ocr_hits", 0) < self.unverified_trigger_hits
         ):
             return None
         if self.is_recently_sent("UNVERIFIED", now_ts=frame_ts, track_id=track.track_id):
@@ -693,6 +901,7 @@ class AlprPipeline:
             0.0,
             len(track.plate_votes),
             track,
+            frame_ts=frame_ts,
         )
         track.last_trigger_snapshot = None
         return ev
@@ -701,7 +910,7 @@ class AlprPipeline:
         self,
         frame: np.ndarray,
         vehicle: Dict,
-        plate_bbox: List[int],
+        plate_bbox: Optional[List[int]],
         track,
         frame_ts: Optional[float],
         block_reason: Optional[str],
@@ -724,16 +933,27 @@ class AlprPipeline:
             and track.is_retreating(frame_h, self.zone_config.retreat_margin_ratio)
         ):
             return None
+        # Bất biến Lỗi B: KHÔNG cộng stationary_wait_hits và KHÔNG phát UNVERIFIED cho
+        # phần đuôi/hông xe vừa chốt biển đang thoát mép khung hình.
+        if self._is_departing_exit_remnant(
+            track,
+            (vehicle or {}).get("bbox") if isinstance(vehicle, dict) else None,
+            frame.shape[1] if frame is not None else 0,
+            frame_h,
+            frame_ts,
+        ):
+            return None
+        # Xe đứng chờ ở mép xa với biển còn quá nhỏ: chưa đủ căn cứ để kết luận
+        # "biển mờ/không đọc được". Chờ tới khi biển đủ kích thước OCR hoặc track
+        # hết hạn (fallback expiry) mới phát UNVERIFIED.
+        if not self._is_trigger_ocr_eligible(track, plate_bbox, frame):
+            return None
         if track.last_stationary_frame_seq != self._frame_seq:
             track.stationary_wait_hits += 1
             track.last_stationary_frame_seq = self._frame_seq
         if track.stationary_wait_hits < self.stationary_fallback_hits:
             return None
-        logger.warning(
-            "[ALPR] Xe đứng chờ barie %d lần liên tiếp [camera=%s, track=%s] — phát UNVERIFIED cho trực ban.",
-            track.stationary_wait_hits, self.camera_code, getattr(track, "track_id", "?"),
-        )
-        return self._emit_unverified_if_stuck(
+        ev = self._emit_unverified_if_stuck(
             frame,
             vehicle,
             plate_bbox,
@@ -744,23 +964,296 @@ class AlprPipeline:
             consider_banner=consider_banner,
             force=True,
         )
+        # Chỉ log khi THỰC SỰ phát sự kiện: trước đây log mỗi frame sau khi chạm ngưỡng
+        # (~10 dòng/giây) dù dedup chỉ cho phát 1 event/track — log 24/7 sẽ phình rất nhanh.
+        if ev is not None:
+            logger.warning(
+                "[ALPR] Xe đứng chờ barie %d lần liên tiếp [camera=%s, track=%s] — phát UNVERIFIED cho trực ban.",
+                track.stationary_wait_hits, self.camera_code, getattr(track, "track_id", "?"),
+            )
+        return ev
+
+    def _should_refine_emitted(
+        self,
+        track,
+        plate_area: float,
+        sharpness: float,
+        frame_seq: int,
+    ) -> bool:
+        """Quyết định có chạy OCR tinh chỉnh sau emit hay không.
+
+        Ưu tiên frame gần hơn (diện tích biển tăng) hoặc nét hơn; nếu không có cải
+        thiện rõ thì giãn cách tối thiểu 4 frame đã xử lý để bảo vệ FPS. Tổng số
+        lượt bị chặn cứng bởi ``post_emit_max_refines``.
+        """
+        if self.post_emit_max_refines <= 0:
+            return False
+        if int(getattr(track, "post_emit_refine_count", 0)) >= self.post_emit_max_refines:
+            return False
+        gap = int(frame_seq) - int(getattr(track, "post_emit_last_frame_seq", -1))
+        if gap < 2:
+            return False
+        last_area = float(getattr(track, "post_emit_last_area", 0.0) or 0.0)
+        last_sharp = float(getattr(track, "post_emit_last_sharpness", 0.0) or 0.0)
+        if last_area <= 0.0:
+            return True
+        area_gain = float(plate_area) >= last_area * 1.15
+        sharp_gain = last_sharp > 0.0 and float(sharpness) >= last_sharp * 1.10
+        return area_gain or sharp_gain or gap >= 4
+
+    def _recognize_plate_with_padded_fallback(self, plate_crop: np.ndarray, plate: Dict) -> Dict:
+        """OCR 1 crop biển + thử padded_crop 6% khi kết quả yếu (dùng cho post-emit)."""
+        result = self.ocr_engine.recognize(plate_crop)
+        orig_conf = float(result.get("confidence", 0.0))
+        orig_valid = bool(result.get("is_valid", False) and result.get("plate_number") != "UNKNOWN")
+        if orig_valid and orig_conf >= 0.85:
+            return result
+        padded_crop = plate.get("padded_crop")
+        if (
+            padded_crop is not None
+            and getattr(padded_crop, "size", 0) > 0
+            and plate_crop is not None
+            and padded_crop.shape != plate_crop.shape
+        ):
+            padded_res = self.ocr_engine.recognize(padded_crop)
+            pad_conf = float(padded_res.get("confidence", 0.0))
+            pad_valid = bool(
+                padded_res.get("is_valid", False) and padded_res.get("plate_number") != "UNKNOWN"
+            )
+            if pad_valid and pad_conf >= self.min_ocr_conf and (not orig_valid or pad_conf > orig_conf):
+                return padded_res
+        return result
+
+    def _emit_refine_log(
+        self,
+        track,
+        emitted_plate: str,
+        refined_plate: Optional[str],
+        confidence: float,
+        votes: int,
+        sharpness: float,
+        plate_area: float,
+        status: str,
+    ) -> None:
+        """Ghi log/counter post-emit refinement (không bao giờ phát event)."""
+        changed = bool(refined_plate and refined_plate != emitted_plate)
+        row = {
+            "track_id": int(getattr(track, "track_id", -1)),
+            "emitted_plate": emitted_plate,
+            "refined_plate": refined_plate,
+            "confidence": round(float(confidence), 3),
+            "votes": int(votes),
+            "sharpness": round(float(sharpness), 3),
+            "plate_area": round(float(plate_area), 3),
+            "changed": changed,
+            "status": status,
+        }
+        self.post_emit_refine_total += 1
+        self.post_emit_refine_log.append(row)
+        if changed:
+            print(
+                "[ALPR REFINE] track=%s emitted=%s -> refined=%s conf=%.3f votes=%d "
+                "sharp=%.1f area=%.0f [camera=%s]" % (
+                    row["track_id"], emitted_plate, refined_plate, float(confidence),
+                    int(votes), float(sharpness), float(plate_area), self.camera_code,
+                ),
+                flush=True,
+            )
+        else:
+            print(
+                "[ALPR REFINE] track=%s plate=%s conf=%.3f votes=%d sharp=%.1f "
+                "area=%.0f status=%s [camera=%s]" % (
+                    row["track_id"], emitted_plate, float(confidence), int(votes),
+                    float(sharpness), float(plate_area), status, self.camera_code,
+                ),
+                flush=True,
+            )
+
+    def _handle_emitted_track_refinement(
+        self,
+        frame: np.ndarray,
+        vehicle: Dict,
+        plate: Dict,
+        track,
+        frame_w: int,
+        frame_h: int,
+        plate_overlay_map: Dict[int, Dict],
+        consider_banner,
+    ) -> None:
+        """Tiếp tục OCR tinh chỉnh cho track đã chốt biển thật trong trigger_zone.
+
+        BẤT BIẾN: hàm này TUYỆT ĐỐI không gọi ``_emit_vehicle_event``,
+        ``send_to_laravel`` hay ``trigger_relay_direct`` — chỉ cập nhật phiếu,
+        consensus, best crop và overlay. Nhờ vậy không double-billing/double-session.
+        """
+        emitted = str(track.emitted_plate)
+        disp_emit = self._format_display_plate(emitted)
+        in_trigger = (
+            self.zone_config is None
+            or not self.zone_config.enabled
+            or self.zone_config.is_vehicle_in_trigger_zone(vehicle["bbox"], frame_w, frame_h)
+        )
+
+        def _locked_label() -> str:
+            current_refined = getattr(track, "refined_plate", None)
+            refined_disp = (
+                self._format_display_plate(current_refined) if current_refined else None
+            )
+            if current_refined and current_refined != emitted:
+                return (
+                    f"{disp_emit} | TINH CHINH: {refined_disp} "
+                    f"({float(track.refined_confidence):.2f})"
+                )
+            if current_refined:
+                return (
+                    f"{disp_emit} | TINH CHINH OK "
+                    f"({float(track.refined_confidence):.2f}, {int(track.refined_votes)} phieu)"
+                )
+            return f"{disp_emit} | CHOT BIEN"
+
+        plate_overlay_map[id(plate)] = {
+            "label": _locked_label(),
+            "locked": True,
+            "stage": "locked",
+        }
+        current_refined = getattr(track, "refined_plate", None)
+        if current_refined and current_refined != emitted:
+            consider_banner(
+                5, "locked",
+                f"DA MO BARIE: {disp_emit} | TINH CHINH -> {self._format_display_plate(current_refined)}",
+            )
+        else:
+            consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp_emit}")
+
+        if not in_trigger:
+            return
+
+        plate_crop = plate.get("crop")
+        if (plate_crop is None or getattr(plate_crop, "size", 0) == 0) and getattr(track, "best_plate_crop", None) is not None:
+            plate_crop = track.best_plate_crop
+        if plate_crop is None or getattr(plate_crop, "size", 0) == 0:
+            return
+        crop_h, crop_w = plate_crop.shape[:2]
+        if crop_w < 42 or crop_h < 14:
+            return
+        if self.zone_config is not None and self.zone_config.enabled:
+            if not self.zone_config.is_plate_large_enough(plate["bbox"], frame_w, frame_h):
+                return
+
+        crop_sharpness = TrackedVehicle.calculate_sharpness(plate_crop)
+        if 0.0 < crop_sharpness < 18.0:
+            return
+        cur_plate_area = float(
+            max(0, plate["bbox"][2] - plate["bbox"][0])
+            * max(0, plate["bbox"][3] - plate["bbox"][1])
+        )
+        if not self._should_refine_emitted(
+            track, cur_plate_area, crop_sharpness, self._frame_seq
+        ):
+            return
+
+        track.post_emit_refine_count += 1
+        track.post_emit_last_frame_seq = self._frame_seq
+        track.post_emit_last_area = cur_plate_area
+        track.post_emit_last_sharpness = crop_sharpness
+
+        ocr_result = self._recognize_plate_with_padded_fallback(plate_crop, plate)
+        plate_number = str(ocr_result.get("plate_number") or "UNKNOWN").strip().upper()
+        plate_color = ocr_result.get("plate_color") or "yellow"
+        confidence = float(ocr_result.get("confidence", 0.0) or 0.0)
+        is_valid = bool(ocr_result.get("is_valid", False))
+
+        if not is_valid or plate_number in ("", "UNKNOWN") or confidence < self.min_ocr_conf:
+            self._emit_refine_log(
+                track, emitted, None, confidence, 0, crop_sharpness,
+                cur_plate_area, "ocr_invalid",
+            )
+            label = (
+                _locked_label()
+                if getattr(track, "refined_plate", None)
+                else f"{disp_emit} | CHOT BIEN (TINH CHINH CHUA DOC DUOC)"
+            )
+            plate_overlay_map[id(plate)] = {
+                "label": label,
+                "locked": True,
+                "stage": "locked",
+            }
+            return
+
+        track.record_raw_ocr_candidate(plate_number, confidence)
+        track.record_plate_vote(plate_number, confidence, plate_color, sharpness=crop_sharpness)
+        track.evaluate_and_update_plate(plate_crop, plate["bbox"], float(plate.get("confidence", 0.0)))
+        consensus = self._consensus_for_track(track, allow_char_consensus=True)
+        if (
+            consensus is not None
+            and int(consensus.get("votes", 0)) >= max(2, self.min_votes)
+            and float(consensus.get("confidence", 0.0)) >= max(0.65, self.min_ocr_conf)
+        ):
+            track.refined_plate = str(consensus["plate_number"])
+            track.refined_confidence = float(consensus["confidence"])
+            track.refined_votes = int(consensus["votes"])
+            track.refined_sharpness = crop_sharpness
+            self._emit_refine_log(
+                track,
+                emitted,
+                track.refined_plate,
+                track.refined_confidence,
+                track.refined_votes,
+                crop_sharpness,
+                cur_plate_area,
+                "refined",
+            )
+        else:
+            # Không xóa kết quả tinh chỉnh tốt nhất đã có chỉ vì một frame
+            # chưa đủ consensus. Chỉ cập nhật metadata khi track chưa từng refine.
+            if not getattr(track, "refined_plate", None):
+                track.refined_confidence = confidence
+                track.refined_votes = 1
+                track.refined_sharpness = crop_sharpness
+            self._emit_refine_log(
+                track, emitted, None, confidence, 1, crop_sharpness,
+                cur_plate_area, "refine_pending_consensus",
+            )
+
+        plate_overlay_map[id(plate)] = {
+            "label": _locked_label(),
+            "locked": True,
+            "stage": "locked",
+        }
+        current_refined = getattr(track, "refined_plate", None)
+        if current_refined and current_refined != emitted:
+            consider_banner(
+                5, "locked",
+                f"DA MO BARIE: {disp_emit} | TINH CHINH -> {self._format_display_plate(current_refined)}",
+            )
 
     def _emit_vehicle_event(
         self,
         frame: np.ndarray,
         vehicle: Dict,
-        plate_bbox: List[int],
+        plate_bbox: Optional[List[int]],
         plate_number: str,
         plate_color: str,
         confidence: float,
         vote_count: int,
         matching_track,
+        frame_ts: Optional[float] = None,
     ) -> Dict:
         """Lưu snapshot, đóng gói JSON sự kiện và đẩy sang Laravel API."""
         vehicle_crop = vehicle["crop"]
         color_res = self.color_classifier.classify(vehicle_crop)
         vehicle_color = color_res["dominant_color"]
         vehicle_type = vehicle["class_name"]
+
+        # Mốc chốt biển THẬT gần nhất (không tính UNVERIFIED/UNKNOWN) để chặn tàn dư
+        # đuôi xe đang thoát mép khung hình bắn UNVERIFIED rác.
+        if plate_number not in (None, "", "UNKNOWN", "UNVERIFIED"):
+            self._last_named_emit_ts = float(frame_ts) if frame_ts is not None else time.time()
+            vehicle_class = (vehicle or {}).get("class_name")
+            self._last_named_emit_class = str(vehicle_class).strip() if vehicle_class else None
+
+        # Bbox biển chỉ hợp lệ khi thật sự có biển; TUYỆT ĐỐI không dùng bbox thân xe.
+        plate_bbox_valid = self._is_real_plate_bbox(plate_bbox, vehicle.get("bbox"), matching_track)
 
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:19]
         snapshot_filename = f"{timestamp_str}_{plate_number}.jpg"
@@ -777,7 +1270,9 @@ class AlprPipeline:
                 if ok_enc:
                     buf.tofile(snapshot_path)
                 crop_img = getattr(matching_track, "best_plate_crop", None) if matching_track is not None else None
-                if (crop_img is None or getattr(crop_img, "size", 0) == 0) and len(plate_bbox) == 4:
+                # Chỉ cắt từ frame khi có bbox BIỂN SỐ thật. Khi `plate_bbox` là None
+                # (track chưa từng thấy biển): KHÔNG cắt bbox thân xe thành *_crop.jpg.
+                if (crop_img is None or getattr(crop_img, "size", 0) == 0) and plate_bbox_valid:
                     fh, fw = frame.shape[:2]
                     px1, py1, px2, py2 = [int(c) for c in plate_bbox]
                     px1, py1 = max(0, px1), max(0, py1)
@@ -804,7 +1299,9 @@ class AlprPipeline:
             "snapshot_path": self.normalize_snapshot_path(snapshot_path),
             "plate_crop_path": saved_plate_crop,
             "event_time": datetime.now().isoformat(),
-            "raw_bbox": [int(x) for x in plate_bbox],
+            # raw_bbox nullable (CameraEventRequest 'raw_bbox' => nullable|array):
+            # None khi chưa có biển thật, KHÔNG gửi bbox thân xe giả.
+            "raw_bbox": [int(x) for x in plate_bbox] if plate_bbox_valid else None,
             "track_id": int(matching_track.track_id) if matching_track else None,
             "tailgating": bool(matching_track.is_tailgating) if matching_track else False,
             "tailgating_target_id": int(matching_track.tailgating_target_id) if (matching_track and matching_track.tailgating_target_id is not None) else None,
@@ -943,13 +1440,19 @@ class AlprPipeline:
                     break
 
             if not is_mock and matching_track is not None and matching_track.emitted_plate not in (None, "UNVERIFIED"):
-                disp = self._format_display_plate(matching_track.emitted_plate)
-                plate_overlay_map[id(plate)] = {
-                    "label": f"{disp} | CHOT BIEN",
-                    "locked": True,
-                    "stage": "locked",
-                }
-                _consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp}")
+                # Đã chốt biển thật & mở barie sớm: KHÔNG emit lại. Nếu xe còn tiến
+                # trong trigger_zone, tiếp tục OCR tinh chỉnh (có ngân sách + throttle)
+                # để cập nhật phiếu/consensus/overlay, tuyệt đối không double-billing.
+                self._handle_emitted_track_refinement(
+                    frame,
+                    vehicle,
+                    plate,
+                    matching_track,
+                    frame_w,
+                    frame_h,
+                    plate_overlay_map,
+                    _consider_banner,
+                )
                 continue
 
             cur_plate_area = float(
@@ -1011,6 +1514,9 @@ class AlprPipeline:
                         ):
                             continue
                         matching_track.emitted_plate = plate_number
+                        matching_track.post_emit_last_frame_seq = self._frame_seq
+                        matching_track.post_emit_last_area = cur_plate_area
+                        matching_track.post_emit_last_sharpness = 0.0
                         plate_overlay_map[id(plate)] = {
                             "label": f"{disp} | MO BARIE (PRE-READ)",
                             "locked": True,
@@ -1019,7 +1525,8 @@ class AlprPipeline:
                         _consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp}")
                         events.append(
                             self._emit_vehicle_event(
-                                frame, vehicle, plate["bbox"], plate_number, plate_color, confidence, vote_count, matching_track
+                                frame, vehicle, plate["bbox"], plate_number, plate_color, confidence, vote_count,
+                                matching_track, frame_ts=frame_ts,
                             )
                         )
                         continue
@@ -1242,6 +1749,9 @@ class AlprPipeline:
                     continue
                 if matching_track is not None:
                     matching_track.emitted_plate = plate_number
+                    matching_track.post_emit_last_frame_seq = self._frame_seq
+                    matching_track.post_emit_last_area = cur_plate_area
+                    matching_track.post_emit_last_sharpness = crop_sharpness
                     disp_lock = self._format_display_plate(plate_number)
                     plate_overlay_map[id(plate)] = {
                         "label": f"{disp_lock} | CHOT BIEN",
@@ -1252,7 +1762,8 @@ class AlprPipeline:
 
             events.append(
                 self._emit_vehicle_event(
-                    frame, vehicle, plate["bbox"], plate_number, plate_color, confidence, vote_count, matching_track
+                    frame, vehicle, plate["bbox"], plate_number, plate_color, confidence, vote_count,
+                    matching_track, frame_ts=frame_ts,
                 )
             )
 
@@ -1280,6 +1791,7 @@ class AlprPipeline:
                 if emitted_t is not None:
                     if emitted_t.time_since_update > 0:
                         emitted_t.update(v["bbox"], v["class_name"], float(v["confidence"]))
+                    # CHỈ phục vụ vẽ khung overlay live (không đụng plate_crop_path/raw_bbox).
                     plate_bbox = emitted_t.best_plate_bbox or v["bbox"]
                     if emitted_t.emitted_plate == "UNVERIFIED":
                         extra_overlay_plates.append({
@@ -1318,7 +1830,12 @@ class AlprPipeline:
 
                 if best_t.time_since_update > 0:
                     best_t.update(v["bbox"], v["class_name"], float(v["confidence"]))
-                plate_bbox = best_t.best_plate_bbox or v["bbox"]
+                # Tách bạch tuyệt đối: `plate_bbox` là bbox BIỂN SỐ thật, None nếu track
+                # chưa từng detect được biển — KHÔNG gán bbox thân xe vào đây (nguồn gốc
+                # sinh file *_UNVERIFIED_crop.jpg giả 744x602 px thân/cửa xe).
+                # Overlay live MJPEG vẫn fallback bbox thân xe qua `overlay_plate_bbox`.
+                plate_bbox = best_t.best_plate_bbox
+                overlay_plate_bbox = plate_bbox if plate_bbox is not None else v["bbox"]
                 if in_trigger_v:
                     self._record_trigger_presence(best_t, frame, v, plate_bbox, frame_ts)
 
@@ -1360,7 +1877,7 @@ class AlprPipeline:
                 if block_reason is not None:
                     stage, lbl, b_prio, b_text = self._format_block_overlay(block_reason, disp)
                     extra_overlay_plates.append({
-                        "bbox": [int(x) for x in plate_bbox],
+                        "bbox": [int(x) for x in overlay_plate_bbox],
                         "label": lbl,
                         "locked": False,
                         "stage": stage,
@@ -1376,8 +1893,15 @@ class AlprPipeline:
                 if self.is_recently_sent(plate_number, now_ts=frame_ts, track_id=best_t.track_id):
                     continue
                 best_t.emitted_plate = plate_number
+                best_t.post_emit_last_frame_seq = self._frame_seq
+                best_t.post_emit_last_area = (
+                    float(max(0, plate_bbox[2] - plate_bbox[0]) * max(0, plate_bbox[3] - plate_bbox[1]))
+                    if plate_bbox is not None
+                    else 0.0
+                )
+                best_t.post_emit_last_sharpness = 0.0
                 extra_overlay_plates.append({
-                    "bbox": [int(x) for x in plate_bbox],
+                    "bbox": [int(x) for x in overlay_plate_bbox],
                     "label": f"{disp} | MO BARIE (PRE-READ)",
                     "locked": True,
                     "stage": "locked",
@@ -1385,7 +1909,8 @@ class AlprPipeline:
                 _consider_banner(4, "locked", f"TRIGGERED - MO BARIE: {disp}")
                 events.append(
                     self._emit_vehicle_event(
-                        frame, v, plate_bbox, plate_number, plate_color, confidence, vote_count, best_t
+                        frame, v, plate_bbox, plate_number, plate_color, confidence, vote_count,
+                        best_t, frame_ts=frame_ts,
                     )
                 )
 
