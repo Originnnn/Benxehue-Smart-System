@@ -1,6 +1,6 @@
 # PROJECT STATUS — HIỆN TRẠNG THẬT DỰ ÁN `Kiosk_Rental_System`
 
-> **Ngày cập nhật:** 2026-12-14 | **Repo gốc:** `main` @ `ab3e90b` (dev-checkpoint) | **Submodule `kiosk_rental/`:** `9466965`  
+> **Ngày cập nhật:** 2026-12-14 | **Repo gốc:** `main` @ tag `dev-checkpoint-2026-12-14` | **Submodule `kiosk_rental/`:** `9466965`  
 > **Working tree:** AI + backend gate fix đã commit; còn thay đổi UI/views & seeder demo chưa commit *(nguồn: `git status --short`)*.  
 > **AI Service hiện tại:** 134/134 unittest PASS, weights production **v3_nightboost/seed_42**; số liệu & giới hạn: [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md).
 
@@ -23,7 +23,7 @@ Xem mục **2. Trọng tâm hiện tại (do chủ dự án viết)** trong [PRO
 | **Mobile Tests** | `flutter test` (trong `mobile_app/`) | **PASS** — `57/57 passed`, ~12s | 12:41 |
 | **AI Service** | `python -m unittest test_alpr` (trong `ai_service/`) | **PASS** — `134/134 OK`, `62.1s` (GPU DirectML; 0 failed/errors) | 2026-12-14 10:29 |
 | **Edge RFID** | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance` | **PASS** — `41/41 OK`, `16.4s` (đo lại) | 2026-12-14 10:38 |
-| **Full chain dev (ALPR → API → DB → Gate Monitor → relay)** | `dev_chain_run.py` + `php artisan serve` + `RELAY_DRY_RUN=1 http_relay_server.py` | **PASS** — 4 event POST đều `HTTP 201`; event `75A38201` ghi DB (`vehicle_events` id 808), tạo phiên VÀO id 298; Gate Monitor `plate_status=verified`, `detected_plate=75A38201`, `barrier_ack={driver:http_relay, ack:true}`; relay log `POST /barrier 200` | 2026-12-14 10:33 |
+| **Full chain dev (ALPR → API → DB → Gate Monitor → relay)** | `php artisan serve` :8000 + `RELAY_DRY_RUN=1 http_relay_server.py` :8787 + `stream_server.py` :8554 + pipeline `CAM_IN_01` gửi API (1590 frame) | **PASS** — 4 event POST đều `HTTP 201`; event `75A38201` ghi DB (`vehicle_events` id 808), tạo phiên VÀO id 298; Gate Monitor `plate_status=verified`, `detected_plate=75A38201`, `barrier_ack={driver:http_relay, ack:true}`; relay log `POST /barrier 200` | 2026-12-14 10:33 |
 
 ## 3. Bảng Số liệu Nền (Baseline)
 
