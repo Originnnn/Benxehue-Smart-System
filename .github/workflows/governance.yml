@@ -73,7 +73,7 @@ jobs:
 
       - name: Harness All (Backend + Mobile + AI + Edge + Archify) with counts and logs
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service All -LogPath logs/harness/all
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service All -LogPath logs/harness/all -AllowCleanCloneSkips
 
       - name: Upload harness evidence (always)
         if: always()

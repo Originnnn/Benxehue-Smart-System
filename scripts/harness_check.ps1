@@ -34,7 +34,11 @@ param(
     [ValidateSet("All", "Backend", "Mobile", "AI", "Edge", "Archify")]
     [string]$Service = "All",
     [string]$LogPath = "",
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    # CI clean clone không có datasets/GPU: AI unittest có tối đa 3 test skip có ghi chú
+    # (GPU parity + holdout data.yaml + dataset manifest disk). Cờ này chỉ cho phép
+    # đúng skip đã biết của AI (<=3, exit 0, OK); không nới suite-level SKIPPED.
+    [switch]$AllowCleanCloneSkips
 )
 
 $ErrorActionPreference = "Continue"
@@ -119,6 +123,16 @@ function Get-FlutterTestCounts {
             if ($null -ne $r.Tests) { $r.Tests = $r.Tests + $r.Failed }
         }
     }
+    # GitHub Actions/CI reporter in dạng expanded (emoji): "🎉 216 tests passed."
+    if ($null -eq $r.Tests) {
+        $expanded = [regex]::Match($clean, '(?m)(\d+)\s+tests?\s+passed\.?')
+        if ($expanded.Success) {
+            $r.Passed = [int]$expanded.Groups[1].Value
+            $r.Tests = $r.Passed
+            $failedMatch = [regex]::Match($clean, '(?m)(\d+)\s+tests?\s+failed')
+            if ($failedMatch.Success) { $r.Failed = [int]$failedMatch.Groups[1].Value; $r.Tests = $r.Tests + $r.Failed }
+        }
+    }
     return $r
 }
 
@@ -187,6 +201,9 @@ function Invoke-HarnessSelfTest {
     $checks++
     $r = Get-FlutterTestCounts '00:23 +216: All tests passed!'
     if ($r.Tests -ne 216 -or $r.Passed -ne 216 -or $null -ne $r.Failed) { [void]$failures.Add('flutter pass counts') }
+    $checks++
+    $r = Get-FlutterTestCounts "$([char]0x1F389) 216 tests passed.`n"
+    if ($r.Tests -ne 216 -or $r.Passed -ne 216) { [void]$failures.Add('flutter expanded/CI reporter counts') }
     $checks++
     $r = Get-FlutterTestCounts '00:23 +215 -1: Some tests failed.'
     if ($r.Tests -ne 216 -or $r.Passed -ne 215 -or $r.Failed -ne 1) { [void]$failures.Add('flutter fail counts') }
@@ -395,6 +412,10 @@ if ($Service -eq "All" -or $Service -eq "AI") {
             $aiLog = Save-ServiceLog -FileName 'ai.log' -CommandLine 'python -m unittest test_alpr.py (cwd: ai_service)' -ExitCode $aiExit -Text $aiText
             $countsOk = ($null -ne $ac.Tests -and $ac.Tests -gt 0 -and $ac.Status -eq 'OK')
             $skipBad = ($null -ne $ac.Skipped -and $ac.Skipped -gt 0)
+            if ($skipBad -and $AllowCleanCloneSkips -and $aiExit -eq 0 -and $countsOk -and $ac.Skipped -le 3) {
+                Write-Harness "  [WARN] AI có $($ac.Skipped) test skipped do clean clone (GPU parity + datasets vắng) — chấp nhận bởi -AllowCleanCloneSkips." Yellow
+                $skipBad = $false
+            }
             if ($aiExit -eq 0 -and $countsOk -and -not $skipBad) {
                 Write-Harness "  [PASS] AI Service unit tests passed ($($ac.Tests) tests, exit=0)." Green
                 $results['AI Service'] = 'PASS'
