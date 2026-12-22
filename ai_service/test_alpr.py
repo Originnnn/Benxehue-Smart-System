@@ -5176,7 +5176,9 @@ class TestPhase2AiSafety(unittest.TestCase):
         from contextlib import closing
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            pipeline = self._make_offline_pipeline(tmpdir)
+            # Truyền api_key tường minh: CI/clean clone không có .env nên GATE_DEVICE_API_KEY rỗng
+            # (nếu phụ thuộc env, HMAC headers không được sinh và test sẽ flaky theo môi trường).
+            pipeline = self._make_offline_pipeline(tmpdir, api_key="test-dlq-hmac-key")
             payload = {"camera_code": "CAM_SAFETY_DLQ", "gate_type": "in", "detected_plate": "75B01234"}
             captured = {}
 
