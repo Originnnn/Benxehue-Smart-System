@@ -178,10 +178,10 @@ if ($Service -eq "All" -or $Service -eq "Edge") {
     if (Test-Path $bridgeTest) {
         Push-Location $projectRoot
         try {
-            Write-Host "  -> Running python unittest on 5 Edge IoT test suites..." -ForegroundColor Gray
+            Write-Host "  -> Running python unittest on 6 Edge IoT test suites..." -ForegroundColor Gray
             $prevErrPref = $ErrorActionPreference
             $ErrorActionPreference = "Continue"
-            $bridgeOutput = cmd /c "python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters 2>&1"
+            $bridgeOutput = cmd /c "python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters scripts.test_edge_preflight_check 2>&1"
             $bridgeExit = $LASTEXITCODE
             $ErrorActionPreference = $prevErrPref
 

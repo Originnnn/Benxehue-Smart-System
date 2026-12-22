@@ -6,6 +6,11 @@ import sys
 import threading
 import time
 import unittest
+import contextlib
+import io
+import json
+import signal
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -34,6 +39,52 @@ class _RecordingSerial:
 
     def flush(self):
         pass
+
+
+class _ScriptedSerial:
+    """Fake pyserial ghi lại mọi byte; `fail_write(data, call_index)` mô phỏng lỗi USB/COM."""
+
+    def __init__(self, writes, fail_write=None):
+        self.writes = writes
+        self.fail_write = fail_write
+        self.write_count = 0
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def write(self, data):
+        data = bytes(data)
+        self.writes.append(data)
+        self.write_count += 1
+        if self.fail_write is not None and self.fail_write(data, self.write_count):
+            raise OSError(f"scripted write failure #{self.write_count}")
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+    @property
+    def in_waiting(self):
+        return 0
+
+
+def _scripted_serial(writes, fail_write=None):
+    def factory(*args, **kwargs):
+        return _ScriptedSerial(writes, fail_write=fail_write)
+
+    return factory
+
+
+ON_CH1 = srv.build_lcus_command(1, True)
+OFF_CH1 = srv.build_lcus_command(1, False)
+ON_CH2 = srv.build_lcus_command(2, True)
+OFF_CH2 = srv.build_lcus_command(2, False)
 
 
 class Lcus2HttpRelayServerTest(unittest.TestCase):
@@ -354,6 +405,398 @@ class Lcus2HttpRelayServerTest(unittest.TestCase):
             self.assertFalse(b3["closed"])
             self.assertEqual(b3["reason"], "clear_too_short")
             self.assertEqual(ex2.call_count, 1)
+
+
+class RelayOffGuaranteeTest(unittest.TestCase):
+    """FR-P2-01 (C-05): ON luôn có OFF bảo đảm, cờ energized, /health, safe-deenergize."""
+
+    def setUp(self):
+        reset = getattr(srv, "_reset_energized_state", None)
+        if reset is not None:
+            reset()
+
+    def tearDown(self):
+        reset = getattr(srv, "_reset_energized_state", None)
+        if reset is not None:
+            reset()
+
+    def _controller(self, **overrides):
+        params = dict(
+            token="secret",
+            in_port="COM13",
+            out_port="COM13",
+            out_channel=1,
+            pulse_sec=0.05,
+        )
+        params.update(overrides)
+        return srv.RelayController(**params)
+
+    def _get_health(self, controller):
+        server = srv._ReusableThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(controller))
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/health"
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(url, timeout=5) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+    def test_open_sleep_failure_still_sends_off_and_reports_failure(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes)), \
+             patch.object(srv.time, "sleep", side_effect=RuntimeError("sleep interrupted")):
+            code, body = ctrl.handle_command({"gate_type": "out", "action": "open"})
+
+        self.assertEqual(code, 503)
+        self.assertFalse(body["ack"])
+        self.assertFalse(body["energized"])
+        self.assertEqual(writes[0], ON_CH1)
+        self.assertIn(OFF_CH1, writes[1:])
+        self.assertEqual(srv.energized_snapshot(), [])
+
+    def test_open_write_on_failure_still_attempts_off(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index == 1)), \
+             patch.object(srv.time, "sleep"):
+            code, body = ctrl.handle_command({"gate_type": "out", "action": "open"})
+
+        self.assertEqual(code, 503)
+        self.assertFalse(body["ack"])
+        self.assertEqual(writes[0], ON_CH1)
+        self.assertGreaterEqual(writes.count(OFF_CH1), 1)
+        self.assertFalse(body["energized"])
+        self.assertEqual(srv.energized_snapshot(), [])
+
+    def test_open_off_failure_retries_keeps_energized_and_logs_critical(self):
+        writes = []
+        ctrl = self._controller()
+        log = io.StringIO()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index >= 2)), \
+             patch.object(srv.time, "sleep"), contextlib.redirect_stdout(log):
+            code, body = ctrl.handle_command({"gate_type": "out", "action": "open"})
+
+        self.assertEqual(code, 503)
+        self.assertFalse(body["ack"])
+        self.assertTrue(body["energized"])
+        self.assertEqual(writes[0], ON_CH1)
+        self.assertGreaterEqual(writes.count(OFF_CH1), 3)
+        snap = srv.energized_snapshot()
+        self.assertEqual([(e["port"], e["channel"]) for e in snap], [("COM13", 1)])
+        self.assertIn("CRITICAL", log.getvalue())
+
+        # Lần sau (shutdown/start) safe_deenergize_all vẫn thử OFF và xoá cờ khi thành công.
+        writes2 = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes2)), \
+             patch.object(srv.time, "sleep"):
+            result = srv.safe_deenergize_all(baudrate=9600)
+
+        self.assertEqual(writes2, [OFF_CH1])
+        self.assertEqual(srv.energized_snapshot(), [])
+        self.assertTrue(result["cleared"])
+        self.assertFalse(result["failed"])
+
+    def test_open_off_retry_succeeds_then_acks_and_clears_energized(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index == 2)), \
+             patch.object(srv.time, "sleep"):
+            code, body = ctrl.handle_command({"gate_type": "out", "action": "open"})
+
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ack"])
+        self.assertFalse(body["energized"])
+        self.assertEqual(writes, [ON_CH1, OFF_CH1, OFF_CH1])
+        self.assertEqual(srv.energized_snapshot(), [])
+
+    def test_health_endpoint_exposes_energized_state(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index >= 2)), \
+             patch.object(srv.time, "sleep"):
+            code, _ = ctrl.handle_command({"gate_type": "out", "action": "open"})
+        self.assertEqual(code, 503)
+
+        payload = self._get_health(ctrl)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(len(payload["energized"]), 1)
+        entry = payload["energized"][0]
+        self.assertEqual(entry["port"], "COM13")
+        self.assertEqual(entry["channel"], 1)
+        self.assertIn("since", entry)
+
+        with patch.object(srv.serial, "Serial", side_effect=_scripted_serial([])), \
+             patch.object(srv.time, "sleep"):
+            srv.safe_deenergize_all(baudrate=9600)
+        self.assertEqual(self._get_health(ctrl)["energized"], [])
+
+    def test_dry_run_succeeds_without_energizing(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "1"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes)):
+            code, body = ctrl.handle_command({"gate_type": "out", "action": "open"})
+
+        self.assertEqual(code, 200)
+        self.assertTrue(body["ack"])
+        self.assertIn("DRY_RUN", body["port"])
+        self.assertEqual(writes, [])
+        self.assertEqual(srv.energized_snapshot(), [])
+
+    def test_safe_deenergize_all_dry_run_does_not_touch_serial(self):
+        writes = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "1"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes)):
+            result = srv.safe_deenergize_all(baudrate=9600, extra_channels=[("COM13", 1)])
+
+        self.assertEqual(writes, [])
+        self.assertTrue(result["cleared"])
+        self.assertEqual(result["failed"], [])
+
+    def test_main_dry_run_does_not_touch_serial(self):
+        writes = []
+        events = []
+
+        class _FakeServer:
+            def __init__(self, address, handler):
+                pass
+
+            def serve_forever(self):
+                events.append("serve_forever")
+                raise KeyboardInterrupt()
+
+            def server_close(self):
+                events.append("server_close")
+
+        env = {
+            "RELAY_DRY_RUN": "1",
+            "RELAY_HTTP_HOST": "127.0.0.1",
+            "RELAY_HTTP_PORT": "0",
+            "RELAY_IN_PORT": "COM13",
+            "RELAY_OUT_PORT": "COM13",
+            "RELAY_IN_CHANNEL": "1",
+            "RELAY_OUT_CHANNEL": "1",
+            "RELAY_OUT_CLOSE_CHANNEL": "2",
+            "RELAY_ALLOWED_GATE_TYPES": "out",
+            "GATE_BARRIER_RELAY_TOKEN": "secret",
+            "RELAY_ALLOW_CLOSE_ACTIONS": "0",
+            "RELAY_ALLOW_AUTODETECT": "0",
+            "RELAY_ALLOW_UNAUTHENTICATED": "0",
+            "RELAY_AUTO_CLOSE_ENABLED": "0",
+            "RELAY_AUTO_CLOSE_CLEAR_SEC": "3.0",
+            "RELAY_BAUDRATE": "9600",
+        }
+        with patch.dict(os.environ, env), \
+             patch.object(srv, "load_dotenv", lambda *a, **k: None), \
+             patch.object(srv, "_ReusableThreadingHTTPServer", _FakeServer), \
+             patch.object(srv, "_install_shutdown_signal_handlers", lambda: None), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes)):
+            srv.main()
+
+        self.assertEqual(writes, [])
+        self.assertEqual(events, ["serve_forever", "server_close"])
+
+    def test_safe_deenergize_all_without_serial_does_not_crash(self):
+        writes = []
+        ctrl = self._controller()
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index >= 2)), \
+             patch.object(srv.time, "sleep"):
+            ctrl.handle_command({"gate_type": "out", "action": "open"})
+        self.assertEqual(len(srv.energized_snapshot()), 1)
+
+        with patch.object(srv, "serial", None):
+            result = srv.safe_deenergize_all(baudrate=9600)
+
+        # Không crash; giữ cờ energized để lần shutdown/start sau còn thử lại.
+        self.assertEqual(len(srv.energized_snapshot()), 1)
+        self.assertTrue(result["failed"])
+        self.assertFalse(result["cleared"])
+
+    def test_main_deenergizes_on_start_and_stop(self):
+        writes = []
+        events = []
+        writes_at_server_creation = []
+
+        class _FakeServer:
+            def __init__(self, address, handler):
+                writes_at_server_creation.append(len(writes))
+                events.append("server_created")
+                self.address = address
+
+            def serve_forever(self):
+                events.append("serve_forever")
+                raise KeyboardInterrupt()
+
+            def server_close(self):
+                events.append("server_close")
+
+        env = {
+            "RELAY_DRY_RUN": "0",
+            "RELAY_HTTP_HOST": "127.0.0.1",
+            "RELAY_HTTP_PORT": "0",
+            "RELAY_IN_PORT": "COM13",
+            "RELAY_OUT_PORT": "COM13",
+            "RELAY_IN_CHANNEL": "1",
+            "RELAY_OUT_CHANNEL": "1",
+            "RELAY_OUT_CLOSE_CHANNEL": "2",
+            "RELAY_ALLOWED_GATE_TYPES": "out",
+            "GATE_BARRIER_RELAY_TOKEN": "secret",
+            "RELAY_ALLOW_CLOSE_ACTIONS": "0",
+            "RELAY_ALLOW_AUTODETECT": "0",
+            "RELAY_ALLOW_UNAUTHENTICATED": "0",
+            "RELAY_AUTO_CLOSE_ENABLED": "0",
+            "RELAY_AUTO_CLOSE_CLEAR_SEC": "3.0",
+            "RELAY_BAUDRATE": "9600",
+        }
+        with patch.dict(os.environ, env), \
+             patch.object(srv, "load_dotenv", lambda *a, **k: None), \
+             patch.object(srv, "_ReusableThreadingHTTPServer", _FakeServer), \
+             patch.object(srv, "_install_shutdown_signal_handlers", lambda: None), \
+             patch.object(srv.serial, "Serial", side_effect=_scripted_serial(writes)), \
+             patch.object(srv.time, "sleep"):
+            srv.main()
+
+        # Kênh cấu hình COM13 CH1 (mở) + COM13 CH2 (đóng): OFF trước khi serve và OFF lần nữa khi dừng.
+        self.assertEqual(writes, [OFF_CH1, OFF_CH2, OFF_CH1, OFF_CH2])
+        self.assertEqual(writes_at_server_creation, [2])
+        self.assertEqual(events[0], "server_created")
+        self.assertIn("serve_forever", events)
+        self.assertEqual(events[-1], "server_close")
+
+    def test_main_without_serial_still_starts_and_stops(self):
+        events = []
+
+        class _FakeServer:
+            def __init__(self, address, handler):
+                events.append("server_created")
+
+            def serve_forever(self):
+                events.append("serve_forever")
+                raise KeyboardInterrupt()
+
+            def server_close(self):
+                events.append("server_close")
+
+        env = {
+            "RELAY_DRY_RUN": "0",
+            "RELAY_HTTP_PORT": "0",
+            "RELAY_IN_PORT": "COM13",
+            "RELAY_OUT_PORT": "COM13",
+            "GATE_BARRIER_RELAY_TOKEN": "secret",
+            "RELAY_ALLOW_CLOSE_ACTIONS": "0",
+            "RELAY_ALLOW_AUTODETECT": "0",
+            "RELAY_ALLOW_UNAUTHENTICATED": "0",
+            "RELAY_AUTO_CLOSE_ENABLED": "0",
+            "RELAY_AUTO_CLOSE_CLEAR_SEC": "3.0",
+            "RELAY_BAUDRATE": "9600",
+        }
+        with patch.dict(os.environ, env), \
+             patch.object(srv, "load_dotenv", lambda *a, **k: None), \
+             patch.object(srv, "_ReusableThreadingHTTPServer", _FakeServer), \
+             patch.object(srv, "_install_shutdown_signal_handlers", lambda: None), \
+             patch.object(srv, "serial", None):
+            srv.main()  # không được ném exception khi thiếu pyserial
+
+        self.assertEqual(events, ["server_created", "serve_forever", "server_close"])
+
+    def test_sigterm_handler_raises_keyboard_interrupt_for_cleanup(self):
+        previous = signal.getsignal(signal.SIGTERM)
+        try:
+            srv._install_shutdown_signal_handlers()
+            handler = signal.getsignal(signal.SIGTERM)
+            self.assertTrue(callable(handler))
+            with self.assertRaises(KeyboardInterrupt):
+                handler(signal.SIGTERM, None)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
+class DirectRelayPulseFallbackTest(unittest.TestCase):
+    """FR-01.4: trigger_pulse trong scripts/test_relay.py cũng phải bảo đảm OFF."""
+
+    def setUp(self):
+        import test_relay
+
+        self.relay = test_relay
+
+    def test_trigger_pulse_normal_writes_on_then_off(self):
+        writes = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(self.relay.serial, "Serial", side_effect=_scripted_serial(writes)), \
+             patch.object(self.relay.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+            ok = self.relay.trigger_pulse("COM13", channel=1, duration=0.05)
+
+        self.assertTrue(ok)
+        self.assertEqual(writes, [ON_CH1, OFF_CH1])
+
+    def test_trigger_pulse_sleep_failure_still_writes_off(self):
+        writes = []
+        sleep_calls = {"n": 0}
+
+        def flaky_sleep(_seconds):
+            sleep_calls["n"] += 1
+            if sleep_calls["n"] == 2:
+                raise RuntimeError("sleep interrupted")
+
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(self.relay.serial, "Serial", side_effect=_scripted_serial(writes)), \
+             patch.object(self.relay.time, "sleep", side_effect=flaky_sleep), \
+             contextlib.redirect_stdout(io.StringIO()):
+            ok = self.relay.trigger_pulse("COM13", channel=1, duration=0.05)
+
+        self.assertFalse(ok)
+        self.assertEqual(writes[0], ON_CH1)
+        self.assertIn(OFF_CH1, writes[1:])
+
+    def test_trigger_pulse_off_failure_retries_and_returns_false(self):
+        writes = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(self.relay.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index >= 2)), \
+             patch.object(self.relay.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+            ok = self.relay.trigger_pulse("COM13", channel=1, duration=0.05)
+
+        self.assertFalse(ok)
+        self.assertEqual(writes[0], ON_CH1)
+        self.assertGreaterEqual(writes.count(OFF_CH1), 3)
+
+    def test_trigger_pulse_off_retry_succeeds(self):
+        writes = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "0"}), \
+             patch.object(self.relay.serial, "Serial", side_effect=_scripted_serial(
+                 writes, fail_write=lambda data, call_index: call_index == 2)), \
+             patch.object(self.relay.time, "sleep"), contextlib.redirect_stdout(io.StringIO()):
+            ok = self.relay.trigger_pulse("COM13", channel=1, duration=0.05)
+
+        self.assertTrue(ok)
+        self.assertEqual(writes, [ON_CH1, OFF_CH1, OFF_CH1])
+
+    def test_trigger_pulse_dry_run_does_not_touch_serial(self):
+        writes = []
+        with patch.dict(os.environ, {"RELAY_DRY_RUN": "1"}), \
+             patch.object(self.relay.serial, "Serial", side_effect=_scripted_serial(writes)), \
+             contextlib.redirect_stdout(io.StringIO()):
+            ok = self.relay.trigger_pulse("COM13", channel=1, duration=0.05)
+
+        self.assertTrue(ok)
+        self.assertEqual(writes, [])
 
 if __name__ == "__main__":
     unittest.main()

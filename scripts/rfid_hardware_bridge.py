@@ -792,6 +792,61 @@ RELAY_BAUDRATE = _CFG["relay_baudrate"]
 # Lệnh bật/tắt Relay USB (LCUS-1 tiêu chuẩn)
 RELAY_CMD_ON = b"\xA0\x01\x01\xA2"
 RELAY_CMD_OFF = b"\xA0\x01\x00\xA1"
+RELAY_OFF_RETRIES = 3
+RELAY_OFF_RETRY_DELAY_SEC = 0.05
+# Cờ "energized" theo cổng: chỉ thêm sau khi ON thành công, chỉ xoá khi OFF được xác nhận.
+_RELAY_ENERGIZED_PORTS = set()
+
+
+def get_energized_relays():
+    """Các cổng Relay đang được đánh dấu energized (đã ON nhưng chưa xác nhận OFF)."""
+    return sorted(_RELAY_ENERGIZED_PORTS)
+
+
+def _deenergize_relay_port(ser, target_port, max_attempts=RELAY_OFF_RETRIES,
+                          retry_delay=RELAY_OFF_RETRY_DELAY_SEC) -> bool:
+    """Gửi lệnh OFF qua serial đang mở, retry tối thiểu 3 lần; xoá cờ energized khi thành công."""
+    for attempt in range(1, max_attempts + 1):
+        try:
+            ser.write(RELAY_CMD_OFF)
+            ser.flush()
+            _RELAY_ENERGIZED_PORTS.discard(target_port)
+            return True
+        except Exception as exc:
+            print(
+                f"[RELAY ERROR] Gửi lệnh OFF thất bại lần {attempt}/{max_attempts} "
+                f"trên {target_port}: {exc}"
+            )
+            if attempt < max_attempts:
+                try:
+                    time.sleep(retry_delay)
+                except Exception:
+                    pass
+    _RELAY_ENERGIZED_PORTS.add(target_port)
+    print(
+        f"[RELAY CRITICAL] Không xác nhận được lệnh OFF trên {target_port} — "
+        "tiếp điểm có thể còn ON! Sẽ thử lại ở lần sau / lúc shutdown."
+    )
+    return False
+
+
+def safe_deenergize_all() -> bool:
+    """Thử gửi OFF an toàn tới mọi cổng còn energized (gọi lúc shutdown / lần sau)."""
+    for port in list(_RELAY_ENERGIZED_PORTS):
+        ser = None
+        try:
+            ser = serial.Serial(port, RELAY_BAUDRATE, timeout=1)
+            if _deenergize_relay_port(ser, port):
+                print(f"[RELAY] Đã gửi OFF an toàn cho cổng {port}.")
+        except Exception as exc:
+            print(f"[RELAY CRITICAL] Không thể de-energize cổng {port}: {exc}")
+        finally:
+            if ser is not None:
+                try:
+                    ser.close()
+                except Exception:
+                    pass
+    return not _RELAY_ENERGIZED_PORTS
 
 
 def auto_detect_relay_port():
@@ -806,26 +861,57 @@ def auto_detect_relay_port():
 
 
 def trigger_barrier_relay(port_name=None, settle_sec=0.05):
-    """Kích mở Barie trực tiếp qua đúng cổng COM chỉ định (không nhảy chéo sang cổng làn đối diện)."""
+    """Kích mở Barie trực tiếp qua đúng cổng COM chỉ định (không nhảy chéo sang cổng làn đối diện).
+
+    An toàn (FR-P2-01.4): sau ON, OFF LUÔN được gửi trong finally + retry (3 lần).
+    Nếu OFF thất bại, cổng được giữ trong _RELAY_ENERGIZED_PORTS để
+    safe_deenergize_all() thử lại; trả False (ack=false) thay vì giả thành công.
+    RELAY_DRY_RUN=1 không mở cổng COM thật.
+    """
     target_port = (port_name or RELAY_COM_PORT or "").strip()
     if not target_port:
         print("[RELAY ERROR] Chưa cấu hình cổng COM Relay.")
         return False
+    if os.getenv("RELAY_DRY_RUN", "0") == "1":
+        print(
+            f"[RELAY][DRY_RUN] Mô phỏng bật/tắt Relay trên {target_port} — không mở cổng COM thật."
+        )
+        return True
+
+    ser = None
+    on_ok = False
+    off_confirmed = True
     try:
         print(f"[RELAY] Đang kích mở Barie qua cổng {target_port}...")
-        with serial.Serial(target_port, RELAY_BAUDRATE, timeout=1) as ser_relay:
-            ser_relay.write(RELAY_CMD_ON)
-            ser_relay.flush()
+        ser = serial.Serial(target_port, RELAY_BAUDRATE, timeout=1)
+        try:
+            ser.write(RELAY_CMD_ON)
+            ser.flush()
+            _RELAY_ENERGIZED_PORTS.add(target_port)
+            on_ok = True
             time.sleep(0.5)
-            ser_relay.write(RELAY_CMD_OFF)
-            ser_relay.flush()
-            if settle_sec > 0:
-                time.sleep(settle_sec)
+        finally:
+            # Mọi đường (sleep lỗi, write lỗi, exception) đều phải gửi OFF.
+            off_confirmed = _deenergize_relay_port(ser, target_port)
+            try:
+                ser.close()
+            except Exception:
+                pass
+        if on_ok and off_confirmed and settle_sec > 0:
+            time.sleep(settle_sec)
+    except Exception as exc:
+        print(f"[RELAY ERROR] Không thể kích Relay trên {target_port}: {exc}")
+        return False
+
+    if on_ok and off_confirmed:
         print("[RELAY] -> ĐÃ MỞ BARIE THÀNH CÔNG (Cần tự nâng 90 độ)!")
         return True
-    except Exception as e:
-        print(f"[RELAY ERROR] Không thể kích Relay trên {target_port}: {e}")
-        return False
+    if on_ok and not off_confirmed:
+        print(
+            f"[RELAY ERROR] Đã bật ON nhưng KHÔNG xác nhận được OFF trên {target_port} — "
+            "tiếp điểm có thể còn ON!"
+        )
+    return False
 
 
 def trigger_via_http_relay(
@@ -989,6 +1075,7 @@ def handle_rfid_scan(
             epc_code=epc_code,
             gate_type=gate_type,
             device_code=reader_code,
+            rssi=rssi,
         )
         print(f"-> {offline_res.get('message')}")
         if offline_res.get("action") == "OPEN_BARRIER":
@@ -1204,6 +1291,7 @@ def main():
         except Exception:
             pass
     transport.close()
+    safe_deenergize_all()
 
 
 if __name__ == "__main__":

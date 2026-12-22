@@ -33,6 +33,7 @@ _configure_console_encoding()
 import sys
 import time
 import argparse
+import os
 import serial
 import serial.tools.list_ports
 
@@ -47,6 +48,27 @@ RELAY_COMMANDS = {
         "OFF": b"\xA0\x02\x00\xA2"
     }
 }
+
+RELAY_OFF_RETRIES = 3
+
+
+def _send_off_with_retry(ser, cmd_off, retries=RELAY_OFF_RETRIES):
+    """Ghi lệnh OFF có thử lại; trả (ok, lỗi cuối). Dùng trong finally của trigger_pulse."""
+    last_err = ""
+    for attempt in range(max(1, retries)):
+        try:
+            ser.write(cmd_off)
+            ser.flush()
+            return True, ""
+        except Exception as exc:
+            last_err = str(exc)
+            if attempt + 1 < retries:
+                try:
+                    time.sleep(0.05)
+                except Exception:
+                    pass
+    return False, last_err
+
 
 def list_serial_ports():
     """Liệt kê toàn bộ các cổng COM đang kết nối trên máy tính."""
@@ -77,7 +99,11 @@ def auto_detect_relay_port():
     return None
 
 def trigger_pulse(port, baudrate=9600, channel=1, duration=0.5):
-    """Phát xung kích mở Relay trong duration giây (mô phỏng nâng Barie)."""
+    """Phát xung kích mở Relay trong duration giây (mô phỏng nâng Barie).
+
+    FR-P2-01: dù sleep/ghi ON/ghi OFF lỗi, LUÔN thử ghi OFF (retry) trước khi
+    trả về để không để tiếp điểm ở trạng thái ON (kẹt barie).
+    """
     cmds = RELAY_COMMANDS.get(channel, RELAY_COMMANDS[1])
     cmd_on = cmds["ON"]
     cmd_off = cmds["OFF"]
@@ -91,29 +117,53 @@ def trigger_pulse(port, baudrate=9600, channel=1, duration=0.5):
     print(f"• Mã HEX TẮT   : {cmd_off.hex().upper()}")
     print("-" * 65)
 
+    if os.getenv("RELAY_DRY_RUN", "0") == "1":
+        print(f"[DRY_RUN] trigger_pulse {port} CH{channel} duration={duration}s (không mở cổng serial).")
+        return True
+
+    ser = None
+    pulse_error = ""
+    off_ok = False
+    off_err = ""
     try:
         ser = serial.Serial(port=port, baudrate=baudrate, timeout=1.0)
-        time.sleep(0.1)
+        try:
+            time.sleep(0.1)
 
-        # 1. Bật Relay
-        print(f"[{time.strftime('%H:%M:%S')}] -> GỬI LỆNH ĐÓNG TIẾP ĐIỂM (BẬT RELAY)...")
-        ser.write(cmd_on)
-        ser.flush()
-        print(f"[{time.strftime('%H:%M:%S')}] -> Tiếp điểm đã ĐÓNG (Nghe tiếng 'tạch' tại Relay). Đang giữ {duration}s...")
-        time.sleep(duration)
+            # 1. Bật Relay
+            print(f"[{time.strftime('%H:%M:%S')}] -> GỬI LỆNH ĐÓNG TIẾP ĐIỂM (BẬT RELAY)...")
+            ser.write(cmd_on)
+            ser.flush()
+            print(f"[{time.strftime('%H:%M:%S')}] -> Tiếp điểm đã ĐÓNG (Nghe tiếng 'tạch' tại Relay). Đang giữ {duration}s...")
+            time.sleep(duration)
+        except Exception as exc:
+            pulse_error = str(exc)
+        finally:
+            # 2. Tắt Relay — LUÔN chạy, kể cả khi sleep/ghi ON lỗi (try/finally).
+            print(f"[{time.strftime('%H:%M:%S')}] -> GỬI LỆNH NGẮT TIẾP ĐIỂM (TẮT RELAY)...")
+            if ser is not None:
+                off_ok, off_err = _send_off_with_retry(ser, cmd_off)
+            if not off_ok:
+                print(f"[{time.strftime('%H:%M:%S')}] [CRITICAL] Không gửi được lệnh TẮT relay: {off_err}")
+            else:
+                try:
+                    time.sleep(0.1)
+                except Exception:
+                    pass
 
-        # 2. Tắt Relay
-        print(f"[{time.strftime('%H:%M:%S')}] -> GỬI LỆNH NGẮT TIẾP ĐIỂM (TẮT RELAY)...")
-        ser.write(cmd_off)
-        ser.flush()
-        time.sleep(0.1)
+        if not off_ok:
+            raise RuntimeError(f"Gửi lệnh TẮT relay thất bại sau khi BẬT: {off_err}")
+        if pulse_error:
+            raise RuntimeError(pulse_error)
 
         # Đọc dữ liệu phản hồi nếu có
-        if ser.in_waiting > 0:
-            resp = ser.read(ser.in_waiting)
-            print(f"[{time.strftime('%H:%M:%S')}] <- Phản hồi từ mạch: {resp.hex().upper()}")
+        try:
+            if getattr(ser, "in_waiting", 0) > 0:
+                resp = ser.read(ser.in_waiting)
+                print(f"[{time.strftime('%H:%M:%S')}] <- Phản hồi từ mạch: {resp.hex().upper()}")
+        except Exception:
+            pass
 
-        ser.close()
         print(f"[{time.strftime('%H:%M:%S')}] [THÀNH CÔNG] Hoàn tất chu kỳ kích mở Barie an toàn!")
         return True
 
@@ -129,19 +179,29 @@ def trigger_pulse(port, baudrate=9600, channel=1, duration=0.5):
             print("  v3.4 WHQL ổn định, hoặc chạy 'scripts/ch341_pilinux/CH341SER-master/SETUP.EXE'.")
             print("=" * 65 + "\n")
         return False
+    finally:
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
 
 def set_state(port, baudrate=9600, channel=1, state="on"):
     """Bật hoặc tắt trạng thái tiếp điểm liên tục."""
     cmds = RELAY_COMMANDS.get(channel, RELAY_COMMANDS[1])
     cmd = cmds["ON"] if state.lower() == "on" else cmds["OFF"]
     
+    if os.getenv("RELAY_DRY_RUN", "0") == "1":
+        print(f"[DRY_RUN] set_state {port} CH{channel} -> {state.upper()} (không mở cổng serial).")
+        return True
+
+    ser = None
     try:
         ser = serial.Serial(port=port, baudrate=baudrate, timeout=1.0)
         time.sleep(0.1)
         print(f"[{time.strftime('%H:%M:%S')}] -> Gửi lệnh chuyển trạng thái sang [{state.upper()}] (Hex: {cmd.hex().upper()}) trên {port}...")
         ser.write(cmd)
         ser.flush()
-        ser.close()
         print(f"[{time.strftime('%H:%M:%S')}] [THÀNH CÔNG] Đã xác lập trạng thái {state.upper()}!")
         return True
     except Exception as e:
@@ -156,6 +216,12 @@ def set_state(port, baudrate=9600, channel=1, state="on"):
             print("  v3.4 WHQL ổn định, hoặc chạy 'scripts/ch341_pilinux/CH341SER-master/SETUP.EXE'.")
             print("=" * 65 + "\n")
         return False
+    finally:
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
 
 def main():
     parser = argparse.ArgumentParser(description="Công cụ kiểm tra Module USB Relay Bến xe Huế")

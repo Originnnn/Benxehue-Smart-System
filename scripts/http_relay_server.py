@@ -11,6 +11,7 @@ và cấu hình cũ 2 mạch LCUS-1 rời (2 cổng COM riêng).
 import hmac
 import json
 import os
+import signal
 import threading
 import time
 from datetime import datetime, timezone
@@ -38,6 +39,10 @@ RELAY_CMD_ON = build_lcus_command(1, True)
 RELAY_CMD_OFF = build_lcus_command(1, False)
 MAX_REQUEST_BODY_BYTES = 16384
 
+# FR-P2-01: số lần thử ghi OFF trước khi bỏ cuộc (tối thiểu 2-3 lần theo yêu cầu).
+RELAY_OFF_RETRIES = 3
+RELAY_OFF_RETRY_DELAY_SEC = 0.05
+
 _PORT_LOCKS_GUARD = threading.Lock()
 _PORT_LOCKS: dict[str, threading.Lock] = {}
 
@@ -50,6 +55,210 @@ def _get_port_lock(port_name: str) -> threading.Lock:
             lock = threading.Lock()
             _PORT_LOCKS[key] = lock
         return lock
+
+
+_ENERGIZED_GUARD = threading.Lock()
+# key = (PORT, channel) -> {"port", "channel", "since"}; "energized" = ON đã gửi và chưa xác nhận OFF.
+_ENERGIZED: dict[tuple[str, int], dict] = {}
+
+
+def _energized_key(port_name: str, channel: int) -> tuple[str, int]:
+    return ((port_name or "").strip().upper(), int(channel))
+
+
+def _mark_energized(port_name: str, channel: int) -> None:
+    key = _energized_key(port_name, channel)
+    with _ENERGIZED_GUARD:
+        if key not in _ENERGIZED:
+            _ENERGIZED[key] = {
+                "port": (port_name or "").strip(),
+                "channel": int(channel),
+                "since": time.time(),
+            }
+
+
+def _mark_deenergized(port_name: str, channel: int) -> None:
+    key = _energized_key(port_name, channel)
+    with _ENERGIZED_GUARD:
+        _ENERGIZED.pop(key, None)
+
+
+def _is_energized(port_name: str, channel: int) -> bool:
+    with _ENERGIZED_GUARD:
+        return _energized_key(port_name, channel) in _ENERGIZED
+
+
+def energized_snapshot() -> list[dict]:
+    """Danh sách kênh relay còn đánh dấu energized (ON chưa được xác nhận OFF)."""
+    with _ENERGIZED_GUARD:
+        entries = [dict(entry) for entry in _ENERGIZED.values()]
+    return sorted(entries, key=lambda e: (e["port"].upper(), e["channel"]))
+
+
+def _reset_energized_state() -> None:
+    """Xoá cờ energized trong bộ nhớ (dùng cho test; KHÔNG gửi lệnh tới phần cứng)."""
+    with _ENERGIZED_GUARD:
+        _ENERGIZED.clear()
+
+
+def _format_exception(exc: Exception) -> str:
+    text = str(exc).strip()
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+def _write_off_with_retry(
+    ser,
+    cmd_off: bytes,
+    *,
+    retries: int = RELAY_OFF_RETRIES,
+    retry_delay_sec: float = RELAY_OFF_RETRY_DELAY_SEC,
+) -> tuple[bool, str]:
+    """Ghi lệnh OFF, thử lại tối thiểu `retries` lần trước khi bỏ cuộc."""
+    attempts = max(1, int(retries))
+    last_err = "OFF chưa được gửi"
+    for attempt in range(attempts):
+        try:
+            ser.write(cmd_off)
+            ser.flush()
+            return True, ""
+        except Exception as exc:
+            last_err = _format_exception(exc)
+            if attempt + 1 < attempts and retry_delay_sec > 0:
+                try:
+                    time.sleep(retry_delay_sec)
+                except Exception:
+                    pass
+    return False, last_err
+
+
+def _execute_open_pulse(
+    ser,
+    port_name: str,
+    channel: int,
+    cmd_on: bytes,
+    cmd_off: bytes,
+    *,
+    pulse_sec: float,
+    off_retries: int,
+    off_retry_delay_sec: float,
+) -> tuple[bool, str]:
+    """Ghi ON, giữ xung, rồi LUÔN thử OFF kể cả khi sleep/ghi ON/ghi OFF lỗi (FR-P2-01)."""
+    on_error = ""
+    pulse_error = ""
+    off_ok = False
+    off_err = ""
+    try:
+        try:
+            ser.write(cmd_on)
+            ser.flush()
+            _mark_energized(port_name, channel)
+        except Exception as exc:
+            on_error = _format_exception(exc)
+            # Ghi ON lỗi giữa chừng vẫn có thể đã đóng tiếp điểm -> buộc phải OFF.
+            _mark_energized(port_name, channel)
+        else:
+            try:
+                time.sleep(pulse_sec)
+            except Exception as exc:
+                pulse_error = _format_exception(exc)
+    finally:
+        # try/finally: kể cả BaseException (KeyboardInterrupt/SystemExit) vẫn thử OFF.
+        off_ok, off_err = _write_off_with_retry(
+            ser, cmd_off, retries=off_retries, retry_delay_sec=off_retry_delay_sec
+        )
+        if off_ok:
+            _mark_deenergized(port_name, channel)
+        else:
+            _mark_energized(port_name, channel)
+            print(
+                f"[HTTP_RELAY][CRITICAL] OFF thất bại sau {max(1, int(off_retries))} lần "
+                f"trên {port_name}#CH{channel}: {off_err}. Tiếp điểm CÓ THỂ CÒN ON — "
+                f"sẽ thử lại trong safe_deenergize_all() lúc shutdown/start.",
+                flush=True,
+            )
+
+    if not off_ok:
+        details = [f"OFF thất bại sau {max(1, int(off_retries))} lần: {off_err}"]
+        if on_error:
+            details.append(f"ON lỗi: {on_error}")
+        if pulse_error:
+            details.append(f"sleep lỗi: {pulse_error}")
+        return False, "; ".join(details)
+    if on_error:
+        return False, f"Ghi ON thất bại: {on_error}"
+    if pulse_error:
+        return False, f"Xung mở lỗi: {pulse_error}"
+    return True, port_name
+
+
+def safe_deenergize_all(
+    *,
+    baudrate: int = 9600,
+    extra_channels: Optional[list[tuple[str, int]]] = None,
+    retries: int = RELAY_OFF_RETRIES,
+    retry_delay_sec: float = RELAY_OFF_RETRY_DELAY_SEC,
+) -> dict:
+    """Gửi OFF an toàn tới mọi kênh đang energized (và kênh cấu hình nếu truyền extra_channels).
+
+    Dùng khi service start/stop để không để tiếp điểm ON sau lỗi/restart. Không bao giờ
+    ném exception: thiếu pyserial/cổng lỗi được ghi vào `failed` và cờ energized được
+    giữ lại để lần sau thử tiếp.
+    """
+    targets: list[tuple[str, int]] = []
+    seen: set[tuple[str, int]] = set()
+    for entry in energized_snapshot():
+        key = _energized_key(entry["port"], entry["channel"])
+        if key not in seen:
+            seen.add(key)
+            targets.append((entry["port"], entry["channel"]))
+    for port, channel in extra_channels or []:
+        port_clean = (port or "").strip()
+        if not port_clean:
+            continue
+        key = _energized_key(port_clean, channel)
+        if key not in seen:
+            seen.add(key)
+            targets.append((port_clean, int(channel)))
+
+    result: dict = {"attempted": [], "cleared": [], "failed": []}
+    dry_run = os.getenv("RELAY_DRY_RUN", "0") == "1"
+    for port, channel in targets:
+        item = {"port": port, "channel": int(channel)}
+        result["attempted"].append(dict(item))
+        if dry_run:
+            # Dry-run TUYỆT ĐỐI không được mở cổng COM thật (kể cả lúc start/stop).
+            _mark_deenergized(port, channel)
+            result["cleared"].append(dict(item))
+            continue
+        try:
+            cmd_off = build_lcus_command(channel, False)
+        except ValueError as exc:
+            result["failed"].append({**item, "error": str(exc)})
+            continue
+        if serial is None:
+            result["failed"].append({**item, "error": "Thư viện pyserial chưa được cài đặt."})
+            continue
+        ok = False
+        err = ""
+        try:
+            with _get_port_lock(port):
+                with serial.Serial(port, baudrate, timeout=1) as ser:
+                    ok, err = _write_off_with_retry(
+                        ser, cmd_off, retries=retries, retry_delay_sec=retry_delay_sec
+                    )
+        except Exception as exc:
+            ok, err = False, _format_exception(exc)
+        if ok:
+            _mark_deenergized(port, channel)
+            result["cleared"].append(dict(item))
+        else:
+            result["failed"].append({**item, "error": err})
+            print(
+                f"[HTTP_RELAY][CRITICAL] safe_deenergize_all: OFF thất bại trên "
+                f"{port}#CH{channel}: {err}",
+                flush=True,
+            )
+    return result
 
 
 def detect_ch340_port(exclude_ports: Optional[set[str]] = None) -> Optional[str]:
@@ -77,8 +286,16 @@ def execute_serial_relay(
     allow_autodetect: bool = False,
     exclude_ports: Optional[set[str]] = None,
     settle_sec: float = 0.05,
+    off_retries: int = RELAY_OFF_RETRIES,
+    off_retry_delay_sec: float = RELAY_OFF_RETRY_DELAY_SEC,
 ) -> tuple[bool, str]:
-    """Thực thi đóng/mở tiếp điểm Relay USB LCUS-1/LCUS-2 qua đúng cổng COM và kênh chỉ định."""
+    """Thực thi đóng/mở tiếp điểm Relay USB LCUS-1/LCUS-2 qua đúng cổng COM và kênh chỉ định.
+
+    Bất biến an toàn (FR-P2-01): lệnh `open` ghi ON rồi LUÔN thử ghi OFF (try/finally +
+    retry) trước khi trả kết quả, kể cả khi sleep/ghi ON/ghi OFF lỗi. Cờ `energized`
+    được bật khi ON thành công và chỉ tắt khi OFF thành công; nếu OFF thất bại thì
+    cờ còn bật để `safe_deenergize_all()` thử lại lúc shutdown/start.
+    """
     try:
         cmd_on = build_lcus_command(channel, True)
         cmd_off = build_lcus_command(channel, False)
@@ -110,19 +327,44 @@ def execute_serial_relay(
             with _get_port_lock(attempt_port):
                 with serial.Serial(attempt_port, baudrate, timeout=1) as ser:
                     if action == "open":
-                        ser.write(cmd_on)
-                        ser.flush()
-                        time.sleep(pulse_sec)
-                        ser.write(cmd_off)
-                        ser.flush()
+                        ok, detail = _execute_open_pulse(
+                            ser,
+                            attempt_port,
+                            int(channel),
+                            cmd_on,
+                            cmd_off,
+                            pulse_sec=pulse_sec,
+                            off_retries=off_retries,
+                            off_retry_delay_sec=off_retry_delay_sec,
+                        )
                     else:
-                        ser.write(cmd_off)
-                        ser.flush()
-                    if settle_sec > 0:
-                        time.sleep(settle_sec)
-            return True, attempt_port
+                        ok, off_err = _write_off_with_retry(
+                            ser,
+                            cmd_off,
+                            retries=off_retries,
+                            retry_delay_sec=off_retry_delay_sec,
+                        )
+                        if ok:
+                            _mark_deenergized(attempt_port, int(channel))
+                            detail = attempt_port
+                        else:
+                            detail = (
+                                f"OFF thất bại sau {max(1, int(off_retries))} lần: {off_err}"
+                            )
+                    if ok and settle_sec > 0:
+                        try:
+                            time.sleep(settle_sec)
+                        except Exception:
+                            pass
+            if ok:
+                return True, attempt_port
+            last_err = detail
+            if _is_energized(attempt_port, int(channel)):
+                # OFF thất bại: không thử sang cổng khác khi tiếp điểm có thể còn ON.
+                return False, detail
+            continue
         except Exception as exc:
-            last_err = str(exc)
+            last_err = _format_exception(exc)
             continue
     return False, last_err
 
@@ -202,6 +444,25 @@ class RelayController:
             "out_close_channel": self.out_close_channel,
         })
         return st
+
+    def configured_channels(self) -> list[tuple[str, int]]:
+        """Các kênh relay cần gửi OFF an toàn khi service start/stop."""
+        channels: list[tuple[str, int]] = []
+        seen: set[tuple[str, int]] = set()
+        for port, channel in (
+            (self.in_port, self.in_channel),
+            (self.out_port, self.out_channel),
+            (self.out_port, self.out_close_channel),
+        ):
+            port_clean = (port or "").strip()
+            if not port_clean or channel is None:
+                continue
+            key = (port_clean.upper(), int(channel))
+            if key in seen:
+                continue
+            seen.add(key)
+            channels.append((port_clean, int(channel)))
+        return channels
 
     def _pulse_channel(self, gate_type: str, channel: int) -> tuple[bool, str]:
         """Phát xung OPEN (CH bất kỳ: kênh mở hoặc kênh đóng) qua cổng của làn."""
@@ -411,6 +672,7 @@ class RelayController:
                     "channel": channel,
                     "port": detail,
                     "ack_at": now_iso,
+                    "energized": _is_energized(port, channel),
                 }
                 if gate_type == "out" and action == "open":
                     response["auto_close_armed"] = self._auto_close_state["armed"]
@@ -424,6 +686,7 @@ class RelayController:
                 "channel": channel,
                 "error": detail,
                 "ack_at": now_iso,
+                "energized": _is_energized(port, channel),
             }
 
 
@@ -439,6 +702,7 @@ def make_handler(controller: RelayController):
 
         def do_GET(self):
             if self.path == "/health":
+                energized = energized_snapshot()
                 self._send_json(200, {
                     "status": "ok",
                     "in_port": controller.in_port,
@@ -449,6 +713,8 @@ def make_handler(controller: RelayController):
                     "allow_close_actions": controller.allow_close_actions,
                     "allowed_gate_types": sorted(controller.allowed_gate_types),
                     "auto_close": controller.auto_close_snapshot(),
+                    "energized": energized,
+                    "energized_count": len(energized),
                 })
                 return
             self._send_json(404, {"error": "Not found"})
@@ -502,6 +768,23 @@ class _ReusableThreadingHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
 
+def _install_shutdown_signal_handlers() -> None:
+    """Ép SIGINT/SIGTERM đi qua finally của main để gửi OFF an toàn trước khi thoát."""
+
+    def _raise_keyboard_interrupt(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signum}")
+
+    for sig_name in ("SIGINT", "SIGTERM"):
+        sig = getattr(signal, sig_name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, _raise_keyboard_interrupt)
+        except (ValueError, OSError):
+            # Không phải main thread (hoặc nền tảng không hỗ trợ) -> bỏ qua an toàn.
+            pass
+
+
 def main():
     load_dotenv()
     host = os.getenv("RELAY_HTTP_HOST", "127.0.0.1")
@@ -534,6 +817,20 @@ def main():
         auto_close_clear_sec=float(os.getenv("RELAY_AUTO_CLOSE_CLEAR_SEC", "3.0")),
         allowed_gate_types=allowed_gate_types,
     )
+    safety_channels = controller.configured_channels()
+    # FR-P2-01: start an toàn — gửi OFF tới mọi kênh cấu hình + kênh còn energized.
+    try:
+        startup = safe_deenergize_all(
+            baudrate=controller.baudrate, extra_channels=safety_channels
+        )
+        if startup["failed"]:
+            print(
+                f"[HTTP_RELAY] CANH BAO: safe-deenergize lúc start lỗi "
+                f"{len(startup['failed'])} kênh (sẽ thử lại khi stop).",
+                flush=True,
+            )
+    except Exception as exc:
+        print(f"[HTTP_RELAY] CANH BAO: safe-deenergize lúc start lỗi: {exc}", flush=True)
     server = _ReusableThreadingHTTPServer((host, port), make_handler(controller))
     print(
         f"[HTTP_RELAY] Listening on http://{host}:{port} "
@@ -545,12 +842,21 @@ def main():
     )
     if os.getenv("RELAY_AUTO_CLOSE_ENABLED", "0") == "1" and not controller.auto_close_enabled:
         print("[HTTP_RELAY] CANH BAO: RELAY_AUTO_CLOSE_ENABLED=1 nhung RELAY_OUT_CLOSE_CHANNEL chua hop le -> TAT auto-close.", flush=True)
+    _install_shutdown_signal_handlers()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\n[HTTP_RELAY] Stopped.")
+        print("\n[HTTP_RELAY] Stopped.", flush=True)
     finally:
-        server.server_close()
+        try:
+            # FR-P2-01: stop an toàn — OFF mọi kênh cấu hình + kênh còn energized.
+            safe_deenergize_all(
+                baudrate=controller.baudrate, extra_channels=safety_channels
+            )
+        except Exception as exc:
+            print(f"[HTTP_RELAY] CANH BAO: safe-deenergize lúc stop lỗi: {exc}", flush=True)
+        finally:
+            server.server_close()
 
 
 if __name__ == "__main__":
