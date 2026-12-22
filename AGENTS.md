@@ -14,7 +14,7 @@
 > Mục tiêu tối thượng của dự án là **ĐƯA SẢN PHẨM VÀO ỨNG DỤNG VÀ VẬN HÀNH THỰC TẾ TẠI DOANH NGHIỆP BẾN XE HUẾ**.  
 > Toàn bộ AI Agent khi tham gia dự án bắt buộc phải tuân thủ:
 > 1. **Chắc chắn, tin cậy tuyệt đối (Production-Grade Architecture)**: Nghiêm cấm sử dụng các giải pháp chắp vá, mô hình generic "đồ chơi" (như thư viện EasyOCR tiếng Anh tổng quát chưa qua huấn luyện trên biển số Việt Nam), hay chèn dữ liệu giả lập (mock fallback) để qua mặt test suite.
-> 2. **Chuẩn mực Thương mại cho AI ALPR**: Độ chính xác nhận diện biển số phải hướng đến tiêu chuẩn công nghiệp (**≥ 98% – 99.5%**). Phải áp dụng mô hình chuyên biệt được huấn luyện trên biển số xe Việt Nam (LPRNet/CRNN/YOLO-LPR), có cơ chế chọn frame nét nhất, chống bám đuôi (Tailgating), xử lý đa khung hình (Temporal Majority Voting).
+> 2. **Chuẩn mực Thương mại cho AI ALPR**: Độ chính xác nhận diện biển số hướng đến mục tiêu công nghiệp (**≥ 98% – 99.5%**) — đây là **MỤC TIÊU, chưa phải kết quả đã đạt**. Kết quả đo hiện hành: holdout 93.50% mAP / 93.62% recall (47 ảnh / 17 xe), 3-seed 87.80% ± 6.65 — nguồn: [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md) + [docs/reports/PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md); chưa có số đo thực địa 200 lượt/24/7. Phải áp dụng mô hình chuyên biệt được huấn luyện trên biển số xe Việt Nam (LPRNet/CRNN/YOLO-LPR), có cơ chế chọn frame nét nhất, chống bám đuôi (Tailgating), xử lý đa khung hình (Temporal Majority Voting).
 > 3. **Cơ chế Dự phòng Đa tầng (Multi-modal Fail-Safe)**: Thiết kế hệ thống luôn tính đến các tình huống ngoại lệ tại bến bãi (biển số mờ bùn đất, lóa đèn pha ban đêm) thông qua đối soát chéo thẻ RFID, tra cứu CSDL lốt xe hợp đồng và giao diện can thiệp nhanh cho trực ban bốt barie.
 > 4. **Trách nhiệm kiểm thử thực địa**: Mọi tính năng phải được test-drive trong điều kiện thực tế khắt khe, có bằng chứng log/output trước khi bàn giao.
 
@@ -131,8 +131,8 @@ Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng p
 * **Nếu tool báo chưa có `.codegraph/`**: dừng gọi CodeGraph trong phiên đó, quay về `Read`/`Grep`; chỉ gợi ý người dùng chạy `codegraph init`, **không tự chạy**.
 
 ### ⑦ Nguyên tắc "Số liệu Báo cáo phải Đo được" (Measured-Facts-Only)
-* **Cấm viết tay số liệu** vào báo cáo/luận văn: số LOC, số test, số bảng CSDL, metrics mô hình, số ảnh dataset, phiên bản toolchain — tất cả phải lấy từ `docs/reports/PROJECT_FACTS.md` do `scripts/generate_report.ps1` sinh ra.
-* **Quy trình**: chạy `powershell ./scripts/generate_report.ps1 -RunTests` → trích số từ tệp sinh ra → ghi kèm mốc thời gian, `HEAD lúc đo` và `Working tree` (số thay đổi). Nếu working tree dirty, số liệu chỉ đại diện trạng thái đó — **không được ghi “khớp commit HEAD”**; sau khi commit hoặc sửa tiếp phải sinh lại.
+* **Cấm viết tay số liệu** vào báo cáo/luận văn: số LOC, số test, số bảng CSDL, metrics mô hình, số ảnh dataset, phiên bản toolchain — tất cả phải lấy từ [docs/reports/PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) do [scripts/generate_report.ps1](scripts/generate_report.ps1) sinh ra. Số AI chỉ lấy từ [docs/AI_SERVICE_EVAL.md](docs/AI_SERVICE_EVAL.md) (holdout + raw JSON + SHA weights).
+* **Quy trình**: chạy `powershell ./scripts/generate_report.ps1 -RunTests` → trích số từ tệp sinh ra → ghi kèm mốc thời gian, `HEAD lúc đo` và `Working tree` (số thay đổi, đếm cả root + submodule `kiosk_rental`). Nếu working tree dirty, số liệu chỉ đại diện trạng thái đó — **không được ghi “khớp commit HEAD”**; sau khi commit hoặc sửa tiếp phải sinh lại.
 * **Không sửa tay** tệp trong `docs/reports/` — mọi chỉnh sửa sẽ bị ghi đè ở lần sinh kế tiếp. Nếu cần thêm chỉ số, sửa script.
 * **Phân biệt rõ hai loại tài liệu**: `docs/reports/` là **số đo máy sinh** (tự cập nhật); `PROJECT_STATUS.md` / `ARCHITECTURE.md` là **phân tích do người/agent viết** (có chủ kiến, cần cập nhật thủ công). Không trộn lẫn.
 

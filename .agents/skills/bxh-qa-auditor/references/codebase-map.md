@@ -13,7 +13,7 @@ Tham số: `-Service { All | Backend | Mobile | AI | Edge | Archify }`, mặc đ
 | `Backend` | `php artisan --version` → `php artisan test` | exit code `0` |
 | `Mobile` | `dart analyze` → `flutter test` | cả hai exit code `0` (`dart analyze` phải **0 issue**) |
 | `AI` | `python -m unittest test_alpr.py` (trong `ai_service/`) | exit code `0` |
-| `Edge` | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters` | exit code `0` |
+| `Edge` | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters scripts.test_edge_preflight_check` | exit code `0` |
 | `Archify` | `node C:\Users\vohun\.gemini\config\skills\archify\bin\archify.mjs doctor` | exit code `0` |
 
 Ghi chú hành vi (từ 2026-12-22): nhánh nào thiếu tệp đầu vào sẽ ghi `[FAIL]` + `SKIPPED` và **đặt `$hasFailure`**; `WARN` cũng đổi thành `FAIL`. Cuối script kiểm `$results.Values` — chỉ cần một giá trị khác `PASS` là `exit 1`. Muốn biết chi tiết vẫn đọc bảng summary.
@@ -28,18 +28,25 @@ Ghi chú hành vi (từ 2026-12-22): nhánh nào thiếu tệp đầu vào sẽ 
 
 Ghi tệp bằng `UTF8Encoding($false)` (UTF-8 không BOM). `PROJECT_FACTS.md` không được sửa tay — lần sinh sau sẽ ghi đè.
 
-**Các mục của báo cáo** (đánh số tự động): (1) Quy mô mã nguồn theo LOC · (2) Số lượng thành phần · (3) Chỉ mục CodeGraph · (4) Metrics mô hình AI đọc từ JSON gốc · (5) Kiểm kê dataset · (6) Phiên bản toolchain · (7) Kết quả kiểm thử (chỉ khi `-RunTests`) · (8) Kiểm kê tài liệu & độ tươi · (9) Cảnh báo tài liệu quá `StaleDays`. Đầu báo cáo có `HEAD lúc đo` và `Working tree` (số thay đổi/untracked).
+**Các mục của báo cáo** (đánh số tự động): (1) Quy mô mã nguồn — **LOC thô tách production / test / benchmark** (tổng hợp theo loại + chi tiết từng phân hệ; ghi chú đếm dòng thô, không phải SLOC) · (2) Số lượng thành phần (Controllers đã loại base `Controller.php`; có Test files (Mobile)) · (3) Chỉ mục CodeGraph · (4) Metrics mô hình AI đọc từ JSON gốc · (5) Kiểm kê dataset đọc `dataset_manifest.json` + đếm thực tế trên đĩa · (6) Phiên bản toolchain · (7) Kết quả kiểm thử (chỉ khi `-RunTests`) · (8) Kiểm kê tài liệu & độ tươi · (9) Cảnh báo tự động phát hiện.
 
-Số liệu hiện hành: đọc trực tiếp đầu tệp `docs/reports/PROJECT_FACTS.md` (thời điểm sinh, HEAD lúc đo, Working tree). Không chép tay các con số vào đây.
+**Quy tắc mới (từ 2026-12-22, Phase 3):**
+- **Working tree đếm cả root + submodule** (`git status --porcelain` + `git -C kiosk_rental status --porcelain`): bảng riêng root/submodule/tổng, tracked/untracked, chi tiết tối đa 25 mục mỗi kho; chỉ ghi `sạch (clean)` khi cả hai sạch. Tệp tracked tách root/submodule/tổng (bỏ gitlink).
+- **LOC tách production / test / benchmark** — Backend: `app`+`migrations` production vs `tests`; AI: service production vs `test_*.py` vs `benchmark_detector.py`/`evaluate.py`/`prepare_benchmark_dataset.py`; Edge: `scripts/*.py` production vs `test_*.py` vs `benchmark_edge_load.py`/`scripts/ai_experiments/**`; Mobile: `lib` production vs `test`. Có tổng từng loại; không cộng test/bench vào LOC production.
+- **Controllers** không đếm base `Controller.php`; **Edge** đủ **6 module** (thêm `scripts.test_edge_preflight_check`); **timestamp** lấy cuối script (`Thời điểm sinh (cuối script)`), có `Thời điểm bắt đầu chạy` riêng.
+- **Cảnh báo skipped**: đọc `skipped` PHPUnit / `~N` Flutter / `skipped=N` unittest; ghi rõ ở bảng kết quả + mục cảnh báo (không tuyên bố phủ đầy đủ nếu >0); cảnh báo khi không đọc được tóm tắt.
+- **Dataset**: kiểm kê từ `dataset_manifest.json` + đối chiếu đĩa cho từng split (ảnh/label/chưa label, trạng thái OK/lệch); holdout `yolo_plate_crop_night_holdout` 47 ảnh/47 label/17 xe (EVAL ONLY); `hue_gate_night_eval` là video/JSON benchmark — **không phải dataset YOLO** (trước đây bị đếm nhầm thành dataset rỗng); đọc `leakage_audit` từ manifest và cảnh báo nếu thiếu/chưa pass.
+
+Số liệu hiện hành: đọc trực tiếp đầu tệp [docs/reports/PROJECT_FACTS.md](../../../../docs/reports/PROJECT_FACTS.md) (thời điểm sinh, `HEAD lúc đo`, `Working tree`). Không chép tay các con số vào đây.
 
 ## 3. Kiểm kê Test Suites (số đo thật)
 
-Số case hiện hành: xem `docs/reports/PROJECT_FACTS.md` mục 7 (chỉ có khi sinh bằng `-RunTests`). Không chép lại số ở đây.
+Số case hiện hành: xem mục "Kết quả kiểm thử" trong [docs/reports/PROJECT_FACTS.md](../../../../docs/reports/PROJECT_FACTS.md) (chỉ có khi sinh bằng `-RunTests`). Không chép lại số ở đây.
 
 - Backend: `php artisan test` (PHPUnit); đếm case: `php artisan test --list-tests`.
-- Mobile: `dart analyze` + `flutter test`.
+- Mobile: `dart analyze` + `flutter test` — 24 tệp `test/*.dart` / 151 test tại 2026-12-22 (xem `PROJECT_FACTS.md` mục "Số lượng thành phần" → Test files (Mobile)).
 - AI Service: `python -m unittest test_alpr` (trong `ai_service/`).
-- Edge: 5 module — `scripts.test_rfid_driver_transport`, `scripts.test_rfid_bridge_characterization`, `scripts.test_rfid_acceptance`, `scripts.test_http_relay_server`, `scripts.test_review_alpr_dead_letters`.
+- Edge: 6 module — `scripts.test_rfid_driver_transport`, `scripts.test_rfid_bridge_characterization`, `scripts.test_rfid_acceptance`, `scripts.test_http_relay_server`, `scripts.test_review_alpr_dead_letters`, `scripts.test_edge_preflight_check`.
 
 ## 4. Load test & Benchmark
 
@@ -58,7 +65,10 @@ Số case hiện hành: xem `docs/reports/PROJECT_FACTS.md` mục 7 (chỉ có k
 | `python -m unittest` (AI + Edge) | toàn bộ PASS |
 | CodeGraph | `codegraph status` báo `[OK] Index is up to date` |
 | Tài liệu | tuổi ≤ `-StaleDays` (mặc định 30) |
-| Số liệu báo cáo | phải ghi rõ `HEAD lúc đo` + `Working tree`; dirty thì không được coi là "khớp HEAD" |
+| Số liệu báo cáo | phải ghi rõ `HEAD lúc đo` + `Working tree` (root + submodule); dirty thì không được coi là "khớp HEAD" |
+| Nguồn số | [PROJECT_FACTS.md](../../../../docs/reports/PROJECT_FACTS.md) là nguồn máy sinh; số AI chỉ từ [AI_SERVICE_EVAL.md](../../../../docs/AI_SERVICE_EVAL.md) + raw JSON |
+
+Ghi chú `scripts/verify_governance.ps1` (cập nhật 2026-12-22): mục [3b] quét 19 tài liệu hiện hành theo các pattern số cũ khai báo trong `$currentStalePatterns` (xem script). **bare `148` là hợp lệ vì Edge = 148 test** — không bị coi là stale; audit checkpoint / delivery lịch sử / archive / scratch được miễn check. Mục [3] cấm pattern stale đã biết trong văn bản quy định; mục [4] kiểm link tương đối của 6 file quy định.
 
 ## 6. Trạng thái đo
 
@@ -69,8 +79,8 @@ Không lưu snapshot số liệu ở đây (sẽ lệch ngay sau lần đo kế 
 1. **Không pipe output harness qua `Out-String`.** Lần chạy `-Service All` đầu tiên bị treo >25 phút ở bước `dart analyze` (tiến trình `cmd.exe` quay CPU, **không** sinh `dart.exe` con) khi output bị bọc `| Out-String`. Chạy trực tiếp (để output stream) thì PASS bình thường. Khuyến nghị: chạy `harness_check.ps1` không pipe, hoặc redirect ra file.
 2. **`pwsh` không có trên máy này** — chỉ có Windows PowerShell 5.1. Mọi lệnh trong `AGENTS.md` dùng `powershell`, đừng đổi sang `pwsh`.
 3. **`generate_report.ps1` quét động mọi thư mục `.agents/skills/bxh-*`** (SKILL.md + references/*.md) và thêm `docs/05`, `docs/06` vào bảng độ tươi (cập nhật 2026-12-22). Chuyên gia mới chỉ cần đúng khuôn 3 tệp là tự được theo dõi.
-4. **Dataset đánh giá ban đêm đang rỗng**: `datasets/hue_gate_night_eval` có **0 ảnh** theo `PROJECT_FACTS.md`. Mọi tuyên bố về độ chính xác ban đêm hiện **không có dữ liệu đo** — không được trích như đã kiểm chứng.
-5. **Danh sách tài liệu quá hạn** đọc từ mục 8 `PROJECT_FACTS.md` sau khi sinh lại; không dùng tài liệu bị đánh dấu CŨ để trích schema/metrics.
+4. **Dataset đánh giá ban đêm — đọc đúng manifest**: holdout đêm hợp lệ là `datasets/hue_bus_station_field/yolo_plate_crop_night_holdout` — **47 ảnh / 47 label / 17 xe** (EVAL ONLY; `leakage_audit.passed=true` — 0 cặp chéo split, xem `dataset_manifest.json`). `datasets/hue_gate_night_eval` **không phải dataset YOLO** — chỉ là video clip + JSON benchmark, nên facts không còn ghi nhầm nó là dataset rỗng. Số AI hiện hành (holdout, 3-seed) chỉ trích từ [AI_SERVICE_EVAL.md](../../../../docs/AI_SERVICE_EVAL.md), không dùng val train-run cũ (lạc quan do leakage).
+5. **Danh sách tài liệu quá hạn** đọc từ mục "Kiểm kê tài liệu & độ tươi" của `PROJECT_FACTS.md` sau khi sinh lại; không dùng tài liệu bị đánh dấu CŨ để trích schema/metrics.
 
 ## 7. Lệnh Kiểm chứng
 

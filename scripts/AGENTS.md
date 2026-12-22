@@ -12,6 +12,9 @@
 4. **Đồng bộ Auth với Backend**: Giữ khớp Bearer token `GATE_BARRIER_RELAY_TOKEN` và HMAC `VerifyGateDevice` (`GATE_DEVICE_API_KEY`) với `kiosk_rental/`.
 5. **Nhất quán CLI với NSSM**: Mọi thay đổi tham số dòng lệnh của `alpr_pipeline.py`, `stream_server.py`, `http_relay_server.py`, `rfid_hardware_bridge.py` phải đối chiếu lại `install_edge_services_nssm.ps1`.
 
+## Nguồn số liệu đo
+- Số liệu đo hiện hành (số test Edge, LOC, …) đọc từ [docs/reports/PROJECT_FACTS.md](../docs/reports/PROJECT_FACTS.md) — máy sinh; không chép số cứng vào quy định. Harness Edge chạy 6 suite unittest theo `scripts/harness_check.ps1`.
+
 ## Lệnh kiểm chứng nhanh (chạy từ thư mục gốc)
 - `python scripts/test_relay.py --action scan`
 - `powershell ./scripts/install_edge_services_nssm.ps1 -DryRun`

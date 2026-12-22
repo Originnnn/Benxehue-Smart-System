@@ -27,4 +27,4 @@ Mỗi mục ghi theo cấu trúc 7 dòng cố định:
 
 ## Nhật ký Lỗi Thực địa (Đã ghi nhận)
 
-- **Trạng thái thực địa (2026-12-12)**: Harness đã chạy xanh 5/5 thành phần (Backend, Mobile Analyze, Mobile Tests, AI, Edge) và Archify PASS. **Chưa** có lần chạy nào trên PC bốt cổng thật với phần cứng đang hoạt động; toàn bộ kết quả hiện tại đến từ máy phát triển. Chuyên gia không được tuyên bố "đã kiểm chứng thực địa" chỉ dựa trên các lần chạy này.
+- **Trạng thái thực địa (cập nhật 2026-12-22)**: Lần chạy harness gần nhất (Phase 2, 2026-12-22) xanh ở máy phát triển với **5 nhánh** (Backend, Mobile — gồm `dart analyze` + `flutter test`, AI, Edge — **6 suite**, Archify). Số case hiện hành đọc từ [PROJECT_FACTS.md](../../../../docs/reports/PROJECT_FACTS.md); không chép tay vào đây. **Chưa** có lần chạy nào trên PC bốt cổng thật với phần cứng đang hoạt động; toàn bộ kết quả hiện tại đến từ máy phát triển. Chuyên gia không được tuyên bố "đã kiểm chứng thực địa" chỉ dựa trên các lần chạy này.

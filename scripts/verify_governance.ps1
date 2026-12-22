@@ -112,10 +112,23 @@ Check ($harness -notmatch '\[SKIP\]') 'harness: không còn nhánh SKIP không t
 $reportScript = [System.IO.File]::ReadAllText((Resolve-Path 'scripts/generate_report.ps1'))
 Check ($reportScript -match 'Working tree') 'generate_report: ghi trạng thái Working tree'
 Check ($reportScript -match "Filter 'bxh-\*'") 'generate_report: quét động chuyên gia bxh-*'
+Check ($reportScript -match 'git -C kiosk_rental status --porcelain') 'generate_report: đếm dirty cả submodule (root + kiosk_rental)'
+Check ($reportScript -match 'test_edge_preflight_check') 'generate_report: Edge đủ 6 module (gồm test_edge_preflight_check)'
+Check ($reportScript -match 'skipped') 'generate_report: đọc + cảnh báo test bị skipped'
+Check ($reportScript -match 'holdout') 'generate_report: kiểm kê holdout 47 ảnh/17 xe từ manifest'
+Check ($reportScript -match 'Controller\.php') 'generate_report: loại base Controller khỏi đếm Controllers'
+Check ($reportScript -match 'Tổng hợp theo loại') 'generate_report: LOC tách production/test/benchmark'
+Check ($reportScript -match '__GENERATED_AT__') 'generate_report: timestamp thay ở cuối script (end time)'
 
 $facts = [System.IO.File]::ReadAllText((Resolve-Path 'docs/reports/PROJECT_FACTS.md'))
 Check ($facts -match 'HEAD lúc đo') 'PROJECT_FACTS: có HEAD lúc đo'
 Check ($facts -match 'Working tree') 'PROJECT_FACTS: có Working tree'
+Check ($facts -match 'Thời điểm sinh \(cuối script\)') 'PROJECT_FACTS: timestamp lấy cuối script'
+Check ($facts -match 'Production \(app') 'PROJECT_FACTS: có LOC tách production/test'
+Check ($facts -match 'yolo_plate_crop_night_holdout') 'PROJECT_FACTS: kiểm kê holdout 47 ảnh/47 label'
+Check ($facts -notmatch 'hue_gate_night_eval[^\n]{0,20}\b0\b') 'PROJECT_FACTS: không còn hiểu nhầm hue_gate_night_eval 0'
+Check ($facts -match 'Dirty theo kho') 'PROJECT_FACTS: dirty tách root + submodule'
+Check ($facts -match 'Controllers \(Laravel, không gồm base Controller\)') 'PROJECT_FACTS: Controllers không gồm base'
 
 # ---------------------------------------------------------------------------
 # 3. Số liệu stale không được quay lại trong tài liệu quy định.
@@ -144,6 +157,60 @@ foreach ($doc in $governanceDocs) {
 }
 Check ($staleHits.Count -eq 0) 'không còn số liệu stale đã biết trong tài liệu quy định'
 if ($staleHits.Count -gt 0) { foreach ($s in $staleHits) { Write-Host "    [STALE] $s" -ForegroundColor Red } }
+
+# ---------------------------------------------------------------------------
+# 3b. Số liệu baseline CŨ không được quay lại trong tài liệu HIỆN HÀNH.
+#     (audit checkpoint / delivery lịch sử / archive / scratch KHÔNG bị check —
+#      giữ nguyên bằng chứng lịch sử.)
+#     LƯU Ý: Edge = 148 tests là số HỢP LỆ hiện hành → KHÔNG cấm bare '\b148\b';
+#     chỉ bắt cặp 'Mobile ... 148' / '148 ... Mobile'.
+# ---------------------------------------------------------------------------
+Write-Host ""
+Write-Host "[3b] Số liệu cũ (609 / 119.692 / 668 / 5.239 / 1.035) trong tài liệu hiện hành..." -ForegroundColor Yellow
+
+$currentDocs = @(
+    'PROJECT_STATUS.md', 'README.md', 'ARCHITECTURE.md', 'PROJECT_CHARTER.md',
+    'docs/TOAN_VAN_LUAN_VAN_TOT_NGHIEP_VKU_VO_VAN_HUNG.md',
+    'docs/LUAN_VAN_CHUONG_1_CO_SO_LY_THUYET_VA_TONG_QUAN.md',
+    'docs/LUAN_VAN_CHUONG_2_THIET_KE_HE_THONG.md',
+    'docs/LUAN_VAN_CHUONG_3_THUC_NGHIEM_VA_DANH_GIA_KET_QUA.md',
+    'docs/KICH_BAN_DEMO_BAO_VE_DATN_VKU.md',
+    'docs/QA_HOI_DONG_VA_DEMO_2026-12-19.md',
+    'docs/Bao_Cao_Tien_Do_DATN_Tuan_4.md',
+    'docs/Bao_Cao_Tien_Do_DATN_Tuan_6_va_7.md',
+    'docs/KHUNG_SUON_TOAN_DIEN_LUAN_VAN_VKU.md',
+    'docs/PLAN_PHAN_HE_IV_DATASET_AND_AI_FINETUNE.md',
+    'docs/HUONG_DAN_MO_CAC_CUOC_HOI_THOAI.md',
+    'docs/AI_SERVICE_EVAL.md',
+    'docs/04_API_Contract.md',
+    'docs/02_Architecture_and_Stack.md',
+    'docs/superpowers/reports/2026-12-22-phase3-delivery.md'
+)
+$currentStalePatterns = @(
+    '119[.,]692',
+    'Backend\s*668',
+    '668\s*/',
+    '5[.,]239',
+    '\b609\b',
+    '1[.,]035',
+    'Mobile(?:(?!\b151\b|\bEdge\b|\bAI\b)[^\n]){0,40}\b148\b',
+    'hue_gate_night_eval[^\n]{0,20}\b0\b',
+    'khớp commit HEAD hiện tại'
+)
+$currentStaleHits = @()
+foreach ($doc in $currentDocs) {
+    if (-not (Test-Path -LiteralPath $doc)) { continue }
+    foreach ($pat in $currentStalePatterns) {
+        $hits = Select-String -LiteralPath $doc -Pattern $pat -AllMatches -ErrorAction SilentlyContinue
+        foreach ($h in $hits) {
+            $snip = $h.Line.Trim()
+            if ($snip.Length -gt 140) { $snip = $snip.Substring(0, 140) + '…' }
+            $currentStaleHits += "${doc}:$($h.LineNumber) ~ $pat — $snip"
+        }
+    }
+}
+Check ($currentStaleHits.Count -eq 0) 'không còn số liệu cũ (609/119.692/668/5.239/1.035) trong tài liệu hiện hành (không cấm bare 148 — Edge=148 hợp lệ)'
+if ($currentStaleHits.Count -gt 0) { foreach ($s in $currentStaleHits) { Write-Host "    [STALE] $s" -ForegroundColor Red } }
 
 # ---------------------------------------------------------------------------
 # 4. Liên kết tương đối trong các file quy định phải trỏ tới file tồn tại.

@@ -20,7 +20,7 @@ Phụ trách **năng lực kiểm chứng** của dự án: `scripts/harness_che
 ## Quy trình làm việc bắt buộc
 1. **Nạp tri thức**: Đọc [codebase-map.md](./references/codebase-map.md) và [known-pitfalls.md](./references/known-pitfalls.md).
 2. **Chạy trước, kết luận sau**: luôn lấy output thật (`harness_check.ps1`, `php artisan test`, `dart analyze`, `flutter test`, `python -m unittest`) — không suy đoán trạng thái test.
-3. **Số liệu phải đo, không viết tay** (mục ⑦ `AGENTS.md`): mọi con số trong báo cáo/luận văn lấy từ `docs/reports/PROJECT_FACTS.md`, kèm mốc thời gian sinh, `HEAD lúc đo` và trạng thái `Working tree`.
+3. **Số liệu phải đo, không viết tay** (mục ⑦ `AGENTS.md`): mọi con số trong báo cáo/luận văn lấy từ [docs/reports/PROJECT_FACTS.md](../../../docs/reports/PROJECT_FACTS.md) (máy sinh), kèm mốc thời gian sinh, `HEAD lúc đo` và trạng thái `Working tree`; số AI lấy từ [docs/AI_SERVICE_EVAL.md](../../../docs/AI_SERVICE_EVAL.md).
 4. **Định dạng đầu ra khi audit**:
    - **Critical**: Harness đỏ, test fail, `dart analyze` có issue, exit code bị nuốt.
    - **Important**: Số liệu báo cáo lệch/cũ, tài liệu quá `StaleDays`, test thiếu cho tính năng mới, index CodeGraph lỗi thời.
@@ -29,9 +29,11 @@ Phụ trách **năng lực kiểm chứng** của dự án: `scripts/harness_che
 ## Checklist Rà soát Trọng yếu
 - **Cổng chất lượng tối thiểu**: `harness_check.ps1` exit `0`; `dart analyze` **0 issue**; `php artisan test` toàn bộ PASS; `python -m unittest` PASS.
 - **Trung thực của exit code**: harness chỉ trả `0` khi **mọi** nhánh được chọn đều `PASS`; `SKIPPED`/`WARN`/`FAIL`/`ERROR` đều phải là exit `1` (từ 2026-12-22 script đã sửa; nếu thấy vi phạm → báo lỗi governance).
-- **Số liệu đo**: đọc `HEAD lúc đo` + `Working tree` trong `PROJECT_FACTS.md`; nếu HEAD hoặc working tree đã đổi thì sinh lại trước khi trích số. Working tree dirty thì không được ghi "khớp commit HEAD".
-- **Số liệu đo (dirty tree)**: đọc thêm dòng `Working tree` trong `PROJECT_FACTS.md`. Nếu working tree dirty, số liệu chỉ đại diện trạng thái đó — không được ghi "khớp commit HEAD".
-- **Độ tươi tài liệu**: mục 8 của `PROJECT_FACTS.md` tự cảnh báo tài liệu quá `-StaleDays` (mặc định 30). Danh sách cụ thể đọc từ báo cáo; không chép tay số ở đây.
+- **Governance [3b]**: `verify_governance.ps1` cấm số cũ trong 19 tài liệu hiện hành — **bare `148` hợp lệ** (Edge = 148 test); audit/delivery lịch sử/archive không bị check. Pattern đầy đủ: `$currentStalePatterns` trong script.
+- **Số liệu đo**: đọc `HEAD lúc đo` + `Working tree` (đếm cả root + submodule) trong [PROJECT_FACTS.md](../../../docs/reports/PROJECT_FACTS.md); nếu HEAD hoặc working tree đã đổi thì sinh lại trước khi trích số. Working tree dirty thì số liệu chỉ đại diện trạng thái đó — không được ghi "khớp commit HEAD".
+- **Dataset & AI**: holdout đêm hợp lệ là `datasets/hue_bus_station_field/yolo_plate_crop_night_holdout` — **47 ảnh / 17 xe** (theo `dataset_manifest.json`); `datasets/hue_gate_night_eval` chỉ là video clip + JSON benchmark, không phải dataset YOLO. Số AI chỉ trích từ [AI_SERVICE_EVAL.md](../../../docs/AI_SERVICE_EVAL.md) + raw JSON.
+- **Edge suite**: harness chạy đủ **6 module** unittest (gồm `scripts.test_edge_preflight_check`); thiếu 1 module là fail.
+- **Độ tươi tài liệu**: mục "Kiểm kê tài liệu & độ tươi" của `PROJECT_FACTS.md` tự cảnh báo tài liệu quá `-StaleDays` (mặc định 30). Danh sách cụ thể đọc từ báo cáo; không chép tay số ở đây.
 - **Index CodeGraph**: `codegraph status` phải báo `[OK] Index is up to date`; nếu stale thì nhắc build lại, **không** tự chạy `codegraph init`.
 - **Load test**: chỉ chạy `benchmark_edge_load.py` khi đã xác nhận không ảnh hưởng barie thật (`RELAY_DRY_RUN=1` / `--no-relay`).
 
@@ -42,6 +44,6 @@ Phụ trách **năng lực kiểm chứng** của dự án: `scripts/harness_che
 - Backend: `cd kiosk_rental && php artisan test` · đếm case: `php artisan test --list-tests`
 - Mobile: `cd mobile_app && dart analyze && flutter test`
 - AI: `cd ai_service && python -m unittest test_alpr.py`
-- Edge: `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance`
+- Edge (6 suite): `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters scripts.test_edge_preflight_check`
 - Index: `codegraph status`
 - Governance: `powershell ./scripts/verify_governance.ps1`

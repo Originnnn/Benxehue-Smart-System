@@ -21,7 +21,10 @@ Bộ chuyên gia nắm bản đồ codebase thật, quy tắc bất biến và s
 * **`bxh-ui-ux`** ([SKILL.md](./skills/bxh-ui-ux/SKILL.md) | [codebase-map](./skills/bxh-ui-ux/references/codebase-map.md) | [known-pitfalls](./skills/bxh-ui-ux/references/known-pitfalls.md)): Token `app.css` (Emerald `#006C53`), `design-system/`, toàn bộ view Blade + 4 component dùng chung, parity `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y.
 
 ### Quy chuẩn Cục bộ Tự động Kích hoạt (`AGENTS.md`)
-* [kiosk_rental/AGENTS.md](../kiosk_rental/AGENTS.md) · [ai_service/AGENTS.md](../ai_service/AGENTS.md) · [scripts/AGENTS.md](../scripts/AGENTS.md)
+* [kiosk_rental/AGENTS.md](../kiosk_rental/AGENTS.md) · [ai_service/AGENTS.md](../ai_service/AGENTS.md) · [scripts/AGENTS.md](../scripts/AGENTS.md) · [mobile_app/AGENTS.md](../mobile_app/AGENTS.md)
+
+### 📏 Nguồn số liệu đo
+* Mọi số liệu (số test, LOC, dataset, metrics) luôn đọc từ [docs/reports/PROJECT_FACTS.md](../docs/reports/PROJECT_FACTS.md) — máy sinh, không chép số cứng vào skill/quy định. Số AI: [docs/AI_SERVICE_EVAL.md](../docs/AI_SERVICE_EVAL.md).
 
 ### 🔎 CodeGraph — Đồ thị Tri thức Codebase (Bắt buộc ưu tiên)
 Index đã dựng sẵn tại `.codegraph/` (không commit — mỗi máy tự build). **Trước khi `Read`/`Grep`, gọi CodeGraph một lần** để lấy source + call path + blast radius:

@@ -27,10 +27,10 @@ Phụ trách toàn bộ ứng dụng di động `mobile_app/` (package `benxehue
 ## Checklist Rà soát Trọng yếu
 - **RBAC & Điều hướng động**: Tab phải bám `AuthCapabilities` (`canAccessVetcFleet`, `canAccessStaffOps`, `canAccessMerchant`), **không** hard-code theo `role` string. Bất biến đã khoá bằng test: `admin` = 5 tab; `customer` = 4 tab (Trang chủ/Kiosk/Lịch sử/Cá nhân, không có "Vận hành"); `staff` có "Vận hành", không có "Kiosk"; `fleet` ẩn cả Kiosk và Staff Ops.
 - **Token & phiên**: `TokenStore` dùng `flutter_secure_storage`; 401 phải `clearToken()` + gọi `onUnauthorized`. Không log token, không đưa token vào query string.
-- **API contract**: Mọi response đi qua `ApiClient.unwrapDataMap/unwrapDataList` (yêu cầu `success == true`) — trừ endpoint trả top-level (xem watchout `wallet-status`). Lỗi phải được `ApiClient.parseError` thành thông điệp tiếng Việt.
-- **VietQR/VETC**: Tạo `topup-qr` → poll `wallet-status` (endpoint bị `throttle:40,1`, không poll dày hơn 40 req/phút); tuyệt đối không gọi `simulate-transfer` trong luồng production.
-- **Offline (chỉ `staff_ops`)**: `OfflineAutoSyncService` chống tái nhập bằng cờ `_isSyncing`; bản nháp lỗi phải giữ `errorMessage` và không bị xoá khỏi hàng đợi; không tự ý bật đồng bộ cho `merchant`/`vetc_portal`.
-- **Cấu hình máy chủ**: `EnvConfig.visibleServerPresets` chỉ giữ preset `https://` khi không bật `ENABLE_DEV_TOOLS`/debug — không nới lỏng để lộ preset LAN/ADB ra bản phát hành.
+- **API contract**: Mọi response chuẩn đi qua `ApiClient.unwrapDataMap/unwrapDataList` (yêu cầu `success == true`) — trừ endpoint top-level: `GET /v1/payment/wallet-status` trả `{success, wallet, latest_transaction}` không có `data` (`pollWalletStatus` parse thẳng `response.data`, nhưng vòng nạp tiền không dùng endpoint này nữa). Lỗi phải được `ApiClient.parseError` thành thông điệp tiếng Việt.
+- **VietQR/VETC**: Tạo `topup-qr` → poll `GET /v1/fleet/topup-orders/{topupCode}` (`VetcRepository.pollTopupOrder`, 2,5 giây/lần; `paid`/`expired`/`review` do server quyết định) — chỉ `order.status == paid` mới báo thành công; **không** dùng `payment/wallet-status` (lookup top-level, `throttle:40,1`) cho vòng nạp. Tuyệt đối không gọi `simulate-transfer` trong luồng production (chỉ render khi `EnvConfig.showDevTools` — release luôn tắt).
+- **Offline (chỉ `staff_ops`)**: `OfflineAutoSyncService` chống tái nhập bằng cờ `_isSyncing`; chạy khi connectivity online / có session staff (kể cả lúc start); nháp AES-GCM at-rest (khoá 256-bit trong secure storage), scope theo user; bản nháp lỗi phải giữ `errorMessage` và không bị xoá khỏi hàng đợi; không tự ý bật đồng bộ cho `merchant`/`vetc_portal`.
+- **Cấu hình máy chủ**: `EnvConfig.requireHttps = !kDebugMode` (release/profile bắt buộc HTTPS; debug có thể HTTP LAN qua `API_BASE_URL`/`API_ALLOWED_HOSTS` lúc build); `serverPresets`/`visibleServerPresets` sinh từ allowlist build-time (không hard-code IP LAN/ADB); `showDevTools = !kReleaseMode && ENABLE_DEV_TOOLS`; `ApiClient.isAllowedBaseUrl` chỉ nhận host trong allowlist.
 
 ## Lệnh kiểm chứng nhanh
 - Harness Mobile: `powershell ./scripts/harness_check.ps1 -Service Mobile`
@@ -38,3 +38,7 @@ Phụ trách toàn bộ ứng dụng di động `mobile_app/` (package `benxehue
 - Toàn bộ test: `flutter test`
 - Test mục tiêu: `flutter test test/dynamic_navigation_rbac_test.dart`
 - Build thử: `flutter build apk --debug`
+
+## Số liệu đo & bản đồ test
+- Số liệu hiện hành: đọc [docs/reports/PROJECT_FACTS.md](../../../docs/reports/PROJECT_FACTS.md) (máy sinh) — không chép số cứng vào skill.
+- Test hiện hành: **24 tệp · 151 test** tại 2026-12-22 (theo `PROJECT_FACTS.md` + `flutter test`) → xem [references/codebase-map.md](./references/codebase-map.md).

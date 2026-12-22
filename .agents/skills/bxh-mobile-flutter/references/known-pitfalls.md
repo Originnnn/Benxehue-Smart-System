@@ -27,4 +27,4 @@ Mỗi mục ghi theo cấu trúc 7 dòng cố định:
 
 ## Nhật ký Lỗi Thực địa (Đã ghi nhận)
 
-- **Trạng thái thực địa (2026-12-12)**: Chưa có dữ liệu chạy thử trên thiết bị thật tại bến; hiện mới kiểm thử bằng `flutter test` (57 test) trên môi trường phát triển. Chuyên gia phải lưu ý hành vi mạng thật (4G chập chờn, Wi-Fi bến quá tải), thời lượng pin/khởi động nguội và luồng push notification trên thiết bị thật **chưa được kiểm chứng thực tế**.
+- **Trạng thái thực địa (cập nhật 2026-12-22)**: Chưa có dữ liệu chạy thử trên thiết bị thật tại bến; hiện mới kiểm thử bằng `flutter test` (**24 tệp · 151 test** tại 2026-12-22 — xem [PROJECT_FACTS.md](../../../../docs/reports/PROJECT_FACTS.md)) trên môi trường phát triển. Chuyên gia phải lưu ý hành vi mạng thật (4G chập chờn, Wi-Fi bến quá tải), thời lượng pin/khởi động nguội và luồng push notification trên thiết bị thật **chưa được kiểm chứng thực tế**.

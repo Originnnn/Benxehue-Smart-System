@@ -57,18 +57,49 @@ function Get-Count([string]$path, [string]$filter) {
         Where-Object { $_.FullName -notmatch '\\vendor\\|\\node_modules\\|\\build\\|\\.dart_tool\\' }).Count
 }
 
-$now = Get-Date
+function Get-LocFromFiles([object[]]$files) {
+    $n = 0
+    foreach ($f in @($files)) {
+        if ($f -and (Test-Path -LiteralPath $f.FullName)) {
+            $n += @(Get-Content -LiteralPath $f.FullName -ErrorAction SilentlyContinue).Count
+        }
+    }
+    return $n
+}
+
+function Get-DirtyStats([string[]]$lines) {
+    $items = @($lines | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+    $tracked = @($items | Where-Object { -not $_.StartsWith('??') }).Count
+    $untracked = @($items | Where-Object { $_.StartsWith('??') }).Count
+    return [pscustomobject]@{ Total = $items.Count; Tracked = $tracked; Untracked = $untracked; Items = $items }
+}
+
+$startTime = Get-Date
+$now = $startTime
 $headHash = (& git rev-parse --short HEAD 2>$null)
 $branch = (& git rev-parse --abbrev-ref HEAD 2>$null)
 $commitCount = (& git rev-list --count HEAD 2>$null)
 $firstCommit = (& git log --reverse --format='%ad' --date=short 2>$null | Select-Object -First 1)
 $lastCommit = (& git log -1 --format='%ad' --date=short 2>$null)
-$trackedFiles = @(& git ls-files 2>$null).Count
-$porcelain = @(& git status --porcelain 2>$null)
-$dirtyTotal = @($porcelain | Where-Object { $_ }).Count
-$dirtyTracked = @($porcelain | Where-Object { $_ -and $_ -notmatch '^\?\?' }).Count
-$dirtyUntracked = @($porcelain | Where-Object { $_ -match '^\?\?' }).Count
-$dirtyLabel = if ($dirtyTotal -eq 0) { 'sạch (clean)' } else { "DIRTY — $dirtyTotal mục ($dirtyTracked tracked, $dirtyUntracked untracked)" }
+
+# Tệp tracked: đếm riêng root (bỏ gitlink kiosk_rental) và submodule kiosk_rental.
+$rootTrackedItems = @(& git ls-files 2>$null)
+$trackedRoot = @($rootTrackedItems | Where-Object { $_ -and $_ -ne 'kiosk_rental' }).Count
+$trackedSub = @(& git -C kiosk_rental ls-files 2>$null | Where-Object { $_ }).Count
+$trackedTotal = $trackedRoot + $trackedSub
+
+# Working tree: đếm CẢ root + submodule (audit 12-22: trước đây chỉ đếm root nên bỏ sót 408 mục submodule).
+$rootDirty = Get-DirtyStats @(& git status --porcelain 2>$null)
+$subDirty = Get-DirtyStats @(& git -C kiosk_rental status --porcelain 2>$null)
+$dirtyTotal = $rootDirty.Total + $subDirty.Total
+$dirtyTracked = $rootDirty.Tracked + $subDirty.Tracked
+$dirtyUntracked = $rootDirty.Untracked + $subDirty.Untracked
+$dirtyLabel = if ($dirtyTotal -eq 0) { 'sạch (clean)' } else { "DIRTY — $dirtyTotal mục (root $($rootDirty.Total), submodule $($subDirty.Total))" }
+
+# Cảnh báo thu thập trong lúc chạy (ghi ở mục Cảnh báo tự động phát hiện).
+$skipWarnings = @()
+$testWarnings = @()
+$datasetWarnings = @()
 
 W "# BÁO CÁO SỐ LIỆU ĐO ĐƯỢC — Kiosk Rental System"
 W ""
@@ -78,49 +109,116 @@ W "> ``powershell ./scripts/generate_report.ps1``"
 W ""
 W "| Thuộc tính | Giá trị |"
 W "| :--- | :--- |"
-W "| Thời điểm sinh | $($now.ToString('yyyy-MM-dd HH:mm:ss')) |"
+W "| Thời điểm sinh (cuối script) | __GENERATED_AT__ |"
+W "| Thời điểm bắt đầu chạy | $($startTime.ToString('yyyy-MM-dd HH:mm:ss')) |"
 W "| HEAD lúc đo | ``$headHash`` |"
 W "| Nhánh | ``$branch`` |"
 W "| Tổng commit | $commitCount |"
-W "| Tệp được git theo dõi | $trackedFiles |"
+W "| Tệp được git theo dõi (root, không kể gitlink) | $trackedRoot |"
+W "| Tệp được git theo dõi (submodule ``kiosk_rental``) | $trackedSub |"
+W "| Tổng tệp được git theo dõi | $trackedTotal |"
 W "| Working tree | $dirtyLabel |"
-
-if ($dirtyTotal -gt 0) {
 W ""
-W "> ⚠️ **Working tree DIRTY ($dirtyTotal mục)** — số liệu dưới đây đo trên trạng thái working tree tại thời điểm sinh, **KHÔNG** phải riêng commit ``$headHash``. Sinh lại sau khi commit/stash nếu cần số liệu tương ứng một commit sạch."
+W "**Dirty theo kho (root + submodule):**"
+W ""
+W "| Kho | Mục dirty | Tracked | Untracked |"
+W "| :--- | ---: | ---: | ---: |"
+W "| Root repo (``.``) | $($rootDirty.Total) | $($rootDirty.Tracked) | $($rootDirty.Untracked) |"
+W "| Submodule ``kiosk_rental`` | $($subDirty.Total) | $($subDirty.Tracked) | $($subDirty.Untracked) |"
+W "| **Tổng** | **$dirtyTotal** | **$dirtyTracked** | **$dirtyUntracked** |"
+W ""
+if ($dirtyTotal -gt 0) {
+W "> ⚠️ **Working tree DIRTY ($dirtyTotal mục: root $($rootDirty.Total), submodule $($subDirty.Total))** — số liệu dưới đây đo trên trạng thái working tree tại thời điểm sinh, **KHÔNG** phải riêng commit ``$headHash``. Sinh lại sau khi commit/stash nếu cần số liệu tương ứng một commit sạch."
+W ""
+W "Chi tiết mục dirty (tối đa 25 mỗi kho — chạy ``git status --porcelain`` để xem đủ):"
+W ""
+$rootShown = @($rootDirty.Items | Select-Object -First 25)
+foreach ($it in $rootShown) { W "- root: ``$($it.Trim())``" }
+if ($rootDirty.Total -gt $rootShown.Count) { W "- root: … và $($rootDirty.Total - $rootShown.Count) mục khác" }
+$subShown = @($subDirty.Items | Select-Object -First 25)
+foreach ($it in $subShown) { W "- submodule: ``$($it.Trim())``" }
+if ($subDirty.Total -gt $subShown.Count) { W "- submodule: … và $($subDirty.Total - $subShown.Count) mục khác" }
+} else {
+W ""
+W "> ✅ Working tree sạch ở cả root và submodule — số liệu đo tương ứng commit ``$headHash``."
 }
-
-Section "Quy mô mã nguồn (đo bằng LOC thực tế)"
-
-$locApp = Get-Loc 'kiosk_rental\app' '*.php'
-$locTests = Get-Loc 'kiosk_rental\tests' '*.php'
-$locMig = Get-Loc 'kiosk_rental\database\migrations' '*.php'
-$locAi = Get-Loc 'ai_service' '*.py'
-$locScripts = Get-Loc 'scripts' '*.py'
-$locMobile = Get-Loc 'mobile_app\lib' '*.dart'
-$locTotal = $locApp + $locTests + $locMig + $locAi + $locScripts + $locMobile
-
-W "| Phân hệ | Ngôn ngữ | LOC |"
-W "| :--- | :--- | ---: |"
-W "| Backend — ứng dụng | PHP | $locApp |"
-W "| Backend — test | PHP | $locTests |"
-W "| Backend — migrations | PHP | $locMig |"
-W "| AI Vision Service | Python | $locAi |"
-W "| Edge / Scripts | Python | $locScripts |"
-W "| Mobile App | Dart | $locMobile |"
-W "| **Tổng** | | **$locTotal** |"
-
+W ""
+Section "Quy mô mã nguồn (LOC thô — tách production / test / benchmark)"
+W ""
+# Phân loại file để tách LOC production vs test/benchmark (không gộp test vào LOC ứng dụng).
+$aiPy = @(Get-ChildItem 'ai_service' -File -Filter '*.py' -ErrorAction SilentlyContinue)
+$aiBenchNames = @('benchmark_detector.py', 'evaluate.py', 'prepare_benchmark_dataset.py')
+$aiTestFiles = @($aiPy | Where-Object { $_.Name -match '^test_.*\.py$' })
+$aiBenchFiles = @($aiPy | Where-Object { $aiBenchNames -contains $_.Name })
+$aiProdFiles = @($aiPy | Where-Object { $_.Name -notmatch '^test_.*\.py$' -and $aiBenchNames -notcontains $_.Name })
+$scriptsPyAll = @(Get-ChildItem 'scripts' -Recurse -File -Filter '*.py' -ErrorAction SilentlyContinue)
+$scriptsRoot = (Resolve-Path 'scripts').Path
+$edgeTestFiles = @($scriptsPyAll | Where-Object { $_.Name -match '^test_.*\.py$' -and $_.DirectoryName -eq $scriptsRoot })
+$edgeBenchFiles = @($scriptsPyAll | Where-Object { $_.Name -eq 'benchmark_edge_load.py' -or $_.FullName -match '\\ai_experiments\\' })
+$edgeProdFiles = @($scriptsPyAll | Where-Object { $_.Name -notmatch '^test_.*\.py$' -and $_.Name -ne 'benchmark_edge_load.py' -and $_.FullName -notmatch '\\ai_experiments\\' })
+$mobileLibFiles = @(Get-ChildItem 'mobile_app\lib' -Recurse -File -Filter '*.dart' -ErrorAction SilentlyContinue)
+$mobileTestFiles = @(Get-ChildItem 'mobile_app\test' -Recurse -File -Filter '*.dart' -ErrorAction SilentlyContinue)
+$backendAppFiles = @(Get-ChildItem 'kiosk_rental\app' -Recurse -File -Filter '*.php' -ErrorAction SilentlyContinue)
+$backendTestFiles = @(Get-ChildItem 'kiosk_rental\tests' -Recurse -File -Filter '*.php' -ErrorAction SilentlyContinue)
+$backendMigFiles = @(Get-ChildItem 'kiosk_rental\database\migrations' -Recurse -File -Filter '*.php' -ErrorAction SilentlyContinue)
+$locBackendApp = Get-LocFromFiles $backendAppFiles
+$locBackendTests = Get-LocFromFiles $backendTestFiles
+$locBackendMig = Get-LocFromFiles $backendMigFiles
+$locAiProd = Get-LocFromFiles $aiProdFiles
+$locAiTests = Get-LocFromFiles $aiTestFiles
+$locAiBench = Get-LocFromFiles $aiBenchFiles
+$locEdgeProd = Get-LocFromFiles $edgeProdFiles
+$locEdgeTests = Get-LocFromFiles $edgeTestFiles
+$locEdgeBench = Get-LocFromFiles $edgeBenchFiles
+$locMobileLib = Get-LocFromFiles $mobileLibFiles
+$locMobileTests = Get-LocFromFiles $mobileTestFiles
+$locProduction = $locBackendApp + $locBackendMig + $locAiProd + $locEdgeProd + $locMobileLib
+$locTest = $locBackendTests + $locAiTests + $locEdgeTests + $locMobileTests
+$locBench = $locAiBench + $locEdgeBench
+$locTotal = $locProduction + $locTest + $locBench
+W "**Tổng hợp theo loại:**"
+W ""
+W "| Loại | LOC |"
+W "| :--- | ---: |"
+W "| Production (app + migrations + service/lib) | $locProduction |"
+W "| Test | $locTest |"
+W "| Benchmark/eval | $locBench |"
+W "| **Tổng** | **$locTotal** |"
+W ""
+W "**Chi tiết:**"
+W ""
+W "| Phân hệ | Hạng mục | Loại | Ngôn ngữ | LOC |"
+W "| :--- | :--- | :--- | :--- | ---: |"
+W "| Backend — ứng dụng | ``kiosk_rental/app`` | production | PHP | $locBackendApp |"
+W "| Backend — migrations | ``kiosk_rental/database/migrations`` | production | PHP | $locBackendMig |"
+W "| Backend — test | ``kiosk_rental/tests`` | test | PHP | $locBackendTests |"
+W "| AI Vision — service | ``ai_service/*.py`` (trừ test/bench) | production | Python | $locAiProd |"
+W "| AI Vision — test | ``ai_service/test_*.py`` | test | Python | $locAiTests |"
+W "| AI Vision — benchmark/eval | ``benchmark_detector.py``, ``evaluate.py``, ``prepare_benchmark_dataset.py`` | benchmark | Python | $locAiBench |"
+W "| Edge / Scripts — service | ``scripts/*.py`` (trừ test/bench) | production | Python | $locEdgeProd |"
+W "| Edge / Scripts — test | ``scripts/test_*.py`` | test | Python | $locEdgeTests |"
+W "| Edge / Scripts — benchmark | ``scripts/benchmark_edge_load.py``, ``scripts/ai_experiments/**`` | benchmark | Python | $locEdgeBench |"
+W "| Mobile — ứng dụng | ``mobile_app/lib`` | production | Dart | $locMobileLib |"
+W "| Mobile — test | ``mobile_app/test`` | test | Dart | $locMobileTests |"
+W ""
+W "> Đếm **dòng thô** (gồm dòng trống/chú thích — không phải SLOC); không gồm ``vendor``/``node_modules``/``build``/``.dart_tool``. Test/benchmark tách riêng, không cộng vào LOC production."
 Section "Số lượng thành phần (đếm tệp thật)"
 
 W "| Thành phần | Số lượng |"
 W "| :--- | ---: |"
-W "| Controllers (Laravel) | $(Get-Count 'kiosk_rental\app\Http\Controllers' '*.php') |"
+$controllerFiles = @(Get-ChildItem 'kiosk_rental\app\Http\Controllers' -Recurse -File -Filter '*.php' -ErrorAction SilentlyContinue)
+$controllerCount = @($controllerFiles | Where-Object { $_.Name -ne 'Controller.php' }).Count
+$controllerBaseCount = @($controllerFiles | Where-Object { $_.Name -eq 'Controller.php' }).Count
+W "| Controllers (Laravel, không gồm base Controller) | $controllerCount |"
 W "| Models (Eloquent) | $(Get-Count 'kiosk_rental\app\Models' '*.php') |"
 W "| Services | $(Get-Count 'kiosk_rental\app\Services' '*.php') |"
 W "| Migrations | $(Get-Count 'kiosk_rental\database\migrations' '*.php') |"
 W "| Test files (Backend) | $(Get-Count 'kiosk_rental\tests' '*Test.php') |"
+W "| Test files (Mobile) | $(Get-Count 'mobile_app\test' '*.dart') |"
 W "| Module Python (AI Service) | $(Get-Count 'ai_service' '*.py') |"
-W "| Tệp Dart (Mobile) | $(Get-Count 'mobile_app\lib' '*.dart') |"
+W "| Tệp Dart (Mobile, lib) | $(Get-Count 'mobile_app\lib' '*.dart') |"
+W ""
+W "> Ghi chú: đã loại $controllerBaseCount tệp base ``Controller.php`` khỏi số Controllers; Test files (Backend) đếm ``*Test.php`` (gồm tests/Feature, tests/Unit)."
 
 Section "Chỉ mục CodeGraph"
 
@@ -176,15 +274,107 @@ foreach ($mf in $metricFiles) {
     }
 }
 
-Section "Kiểm kê dataset"
-
-W "| Dataset | Số ảnh |"
-W "| :--- | ---: |"
-foreach ($d in @('datasets\vietnam_plates\images', 'datasets\hue_gate_weather', 'datasets\hue_bus_station_field', 'datasets\hue_gate_night_eval')) {
-    if (Test-Path $d) {
-        $n = @(Get-ChildItem -Path $d -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -match '^\.(jpg|jpeg|png|bmp)$' }).Count
-        W "| ``$d`` | $n |"
+Section "Kiểm kê dataset (đọc dataset_manifest.json + đếm thực tế trên đĩa)"
+W ""
+$manifestPath = 'dataset_manifest.json'
+if (-not (Test-Path -LiteralPath $manifestPath)) {
+    W "_Không tìm thấy ``$manifestPath`` — bỏ qua kiểm kê dataset._"
+} else {
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    W "Nguồn: ``$manifestPath`` (generated_at: $($manifest.generated_at)). Số ảnh/label đếm thực tế trên đĩa; đối chiếu ``datasets[*].splits`` của manifest."
+    W ""
+    W "| Dataset | Split | Ảnh thực tế | Label thực tế | Ảnh chưa label | Manifest (ảnh/label) | Trạng thái |"
+    W "| :--- | :--- | ---: | ---: | ---: | :--- | :--- |"
+    $holdoutRows = @()
+    $nonYoloRows = @()
+    foreach ($dp in $manifest.datasets.PSObject.Properties) {
+        $dn = $dp.Name
+        $dv = $dp.Value
+        $dpath = [string]$dv.path
+        if ([string]::IsNullOrWhiteSpace($dpath)) { $dpath = "datasets/$dn" }
+        $splitProps = @()
+        if ($dv.PSObject.Properties.Name -contains 'splits' -and $dv.splits) {
+            $splitProps = @($dv.splits.PSObject.Properties)
+        }
+        if ($splitProps.Count -eq 0) {
+            $filesN = 0
+            if (Test-Path -LiteralPath $dpath) { $filesN = @(Get-ChildItem -LiteralPath $dpath -Recurse -File -ErrorAction SilentlyContinue).Count }
+            $nonYoloRows += "- ``$dn`` — $filesN tệp (video/JSON benchmark); **không phải YOLO dataset** (không có ảnh/label để chấm mAP), không tính vào kiểm kê ảnh/label."
+            continue
+        }
+        foreach ($sp in $splitProps) {
+            $sn = $sp.Name
+            $sv = $sp.Value
+            $imgDir = Join-Path $dpath "images/$sn"
+            $lblDir = Join-Path $dpath "labels/$sn"
+            $imgFiles = @()
+            if (Test-Path -LiteralPath $imgDir) {
+                $imgFiles = @(Get-ChildItem -LiteralPath $imgDir -File -Recurse -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Extension -match '^\.(jpg|jpeg|png|bmp)$' })
+            }
+            $lblFiles = @()
+            if (Test-Path -LiteralPath $lblDir) {
+                $lblFiles = @(Get-ChildItem -LiteralPath $lblDir -File -Filter '*.txt' -Recurse -ErrorAction SilentlyContinue)
+            }
+            $imgCount = $imgFiles.Count
+            $lblCount = $lblFiles.Count
+            $lblBase = @{}
+            foreach ($lf in $lblFiles) { $lblBase[$lf.BaseName] = $true }
+            $unlabeled = @($imgFiles | Where-Object { -not $lblBase.ContainsKey($_.BaseName) }).Count
+            $mImg = [string]$sv.images
+            $mLbl = [string]$sv.labels
+            $ok = ($imgCount -eq [int]$sv.images) -and ($lblCount -eq [int]$sv.labels)
+            $state = if ($ok) { 'OK' } else { '⚠️ lệch' }
+            if (-not $ok) { $datasetWarnings += "$dn/${sn}: đĩa $imgCount ảnh / $lblCount label ≠ manifest $mImg / $mLbl" }
+            W "| ``$dn`` | $sn | $imgCount | $lblCount | $unlabeled | $mImg / $mLbl | $state |"
+            if ($dn -match 'holdout' -or $dv.eval_only) {
+                $holdoutRows += [pscustomobject]@{ Dataset = $dn; Split = $sn; Images = $imgCount; Labels = $lblCount; Path = $dpath }
+            }
+        }
+    }
+    W ""
+    if ($nonYoloRows.Count -gt 0) {
+        W "**Dataset không phải YOLO:**"
+        W ""
+        foreach ($r in $nonYoloRows) { W $r }
+        W ""
+    }
+    if ($holdoutRows.Count -gt 0) {
+        W "**Holdout (eval-only, tách riêng — ảnh/label đếm thực tế):**"
+        W ""
+        foreach ($h in $holdoutRows) {
+            $hdp = ($manifest.datasets.PSObject.Properties | Where-Object { $_.Name -eq $h.Dataset }).Value
+            $veh = ''
+            if ($hdp.PSObject.Properties.Name -contains 'holdout_vehicles' -and $hdp.holdout_vehicles) {
+                $veh = " / $($hdp.holdout_vehicles) xe"
+            } else {
+                $csvPath = Join-Path $h.Path 'holdout_plates.csv'
+                if (Test-Path -LiteralPath $csvPath) {
+                    $nVeh = @(Get-Content -LiteralPath $csvPath | Select-Object -Skip 1 | Where-Object { $_.Trim() }).Count
+                    $veh = " / $nVeh xe (đếm từ holdout_plates.csv)"
+                }
+            }
+            W "- ``$($h.Dataset)`` ($($h.Split)): **$($h.Images) ảnh / $($h.Labels) label$veh** — EVAL ONLY, không dùng huấn luyện."
+        }
+        W ""
+    }
+    if ($manifest.PSObject.Properties.Name -contains 'leakage_audit' -and $manifest.leakage_audit) {
+        $la = $manifest.leakage_audit
+        $lr = $la.result
+        W "**Leakage audit (từ manifest):** passed=$($lr.passed); cặp chéo split — SHA=$($lr.cross_split_pairs_sha), dHash≤6=$($lr.cross_split_pairs_dhash), group=$($lr.cross_split_pairs_group)."
+        W ""
+        W "- script: ``$($la.script)``; generated_at: $($la.generated_at); report: ``$($la.report_json)``"
+        W ""
+        if ($lr.passed -ne $true) { $datasetWarnings += 'leakage_audit.passed != true trong dataset_manifest.json' }
+    } else {
+        W "_Chưa có ``leakage_audit`` trong dataset_manifest.json — cần chạy audit leakage và cập nhật manifest._"
+        $datasetWarnings += 'dataset_manifest.json chưa có leakage_audit'
+    }
+    if ($manifest.PSObject.Properties.Name -contains 'inventory' -and $manifest.inventory) {
+        $invPairs = @()
+        foreach ($ip in $manifest.inventory.PSObject.Properties) { $invPairs += "$($ip.Name)=$($ip.Value)" }
+        W "**Manifest inventory:** $($invPairs -join '; ')."
+        W ""
     }
 }
 
@@ -223,59 +413,104 @@ if ($RunTests) {
     # `php artisan test` có thể xuất JSON một dòng (tùy phiên bản) hoặc bảng có ANSI như hiện tại.
     # Bóc ANSI rồi đọc dòng "Tests: ... (N assertions)" để không biến PASS thành "không đọc được".
     $bePlain = [regex]::Replace($beOut, '\x1b\[[0-9;]*[A-Za-z]', '')
+    $beSkipped = 0
     $beJson = [regex]::Match($bePlain, '\{"tool":"phpunit".*?\}')
     if ($beJson.Success) {
         $bj = $beJson.Value | ConvertFrom-Json
         $beSummary = "$($bj.passed)/$($bj.tests) passed, $($bj.assertions) assertions, $([math]::Round($bj.duration_ms/1000,1))s"
+        if ($bj.PSObject.Properties.Name -contains 'skipped') { $beSkipped = [int]$bj.skipped }
     } elseif ($bePlain -match '(?m)^\s*Tests:\s+(.+?)\s+\(([\d,]+) assertions?\)') {
-        $beSummary = "$($Matches[1].Trim()), $($Matches[2]) assertions"
+        $beStats = $Matches[1].Trim()
+        $beSummary = "$beStats, $($Matches[2]) assertions"
+        $beSkipMatch = [regex]::Match($beStats, '(\d[\d,]*)\s+skipped')
+        if ($beSkipMatch.Success) { $beSkipped = [int]($beSkipMatch.Groups[1].Value -replace ',', '') }
     } else {
         $beSummary = 'không đọc được tóm tắt'
     }
     $beState = if ($beCode -eq 0) { 'PASS' } else { 'FAIL' }
-    W "| Backend (PHPUnit) | ``php artisan test`` | **$beState** — $beSummary |"
+    $beSkipNote = if ($beSkipped -gt 0) { " ⚠️ **$beSkipped skipped**" } else { '' }
+    W "| Backend (PHPUnit) | ``php artisan test`` | **$beState** — $beSummary$beSkipNote |"
+    if ($beSkipped -gt 0) { $skipWarnings += "Backend (PHPUnit): $beSkipped test bị skipped" }
+    if ($beSummary -eq 'không đọc được tóm tắt') { $testWarnings += 'Backend (PHPUnit): không đọc được tóm tắt kết quả' }
+    if ($beCode -ne 0) { $testWarnings += "Backend (PHPUnit): FAIL (exit $beCode)" }
 
     Push-Location 'mobile_app'
     $mbOut = (& flutter test 2>&1 | Out-String)
     $mbCode = $LASTEXITCODE
     Pop-Location
-    # Dòng cuối dạng: 00:14 +57: All tests passed!  (flutter dùng \r cho progress)
-    $mbPass = [regex]::Match($mbOut, '(\d+:\d+)\s+\+(\d+):\s*All tests passed!')
+    # Dòng cuối dạng: 00:14 +57: All tests passed! / 00:14 +57 ~2: All tests passed! (flutter dùng \r cho progress)
+    $mbPass = [regex]::Match($mbOut, '(\d+:\d+)\s+\+(\d+)(?:\s+~(\d+))?:\s*All tests passed!')
+    $mbSkipped = 0
     if ($mbPass.Success) {
         $mbSummary = "$($mbPass.Groups[2].Value) tests passed ($($mbPass.Groups[1].Value))"
+        if ($mbPass.Groups[3].Success) { $mbSkipped = [int]$mbPass.Groups[3].Value }
     } else {
-        $mbFail = [regex]::Match($mbOut, '(\d+:\d+)\s+\+(\d+)\s+-(\d+):')
-        $mbSummary = if ($mbFail.Success) { "$($mbFail.Groups[3].Value) failed ($($mbFail.Groups[1].Value))" } else { 'không đọc được tóm tắt' }
+        $mbFail = [regex]::Match($mbOut, '(\d+:\d+)\s+\+(\d+)(?:\s+~(\d+))?\s+-(\d+):')
+        if ($mbFail.Success) {
+            $mbSummary = "$($mbFail.Groups[4].Value) failed ($($mbFail.Groups[1].Value))"
+            if ($mbFail.Groups[3].Success) { $mbSkipped = [int]$mbFail.Groups[3].Value }
+        } else {
+            $mbSummary = 'không đọc được tóm tắt'
+        }
     }
     $mbState = if ($mbCode -eq 0) { 'PASS' } else { 'FAIL' }
-    W "| Mobile (Flutter) | ``flutter test`` | **$mbState** — $mbSummary |"
+    $mbSkipNote = if ($mbSkipped -gt 0) { " ⚠️ **$mbSkipped skipped**" } else { '' }
+    W "| Mobile (Flutter) | ``flutter test`` | **$mbState** — $mbSummary$mbSkipNote |"
+    if ($mbSkipped -gt 0) { $skipWarnings += "Mobile (Flutter): $mbSkipped test bị skipped" }
+    if ($mbSummary -eq 'không đọc được tóm tắt') { $testWarnings += 'Mobile (Flutter): không đọc được tóm tắt kết quả' }
+    if ($mbCode -ne 0) { $testWarnings += "Mobile (Flutter): FAIL (exit $mbCode)" }
 
     Push-Location 'ai_service'
     $aiOut = (& python -m unittest test_alpr 2>&1 | Out-String)
     $aiCode = $LASTEXITCODE
     Pop-Location
     $aiRan = [regex]::Match($aiOut, '(?m)^Ran (\d+) tests? in ([\d.]+s)').Value
+    $aiSkipped = 0
+    $aiSkipMatch = [regex]::Match($aiOut, '(?i)skipped=(\d+)')
+    if ($aiSkipMatch.Success) { $aiSkipped = [int]$aiSkipMatch.Groups[1].Value }
     $aiOk = if ($aiOut -match '(?m)^OK') { 'OK' } else { 'FAILED' }
     $aiSummary = if ($aiRan) { "$aiRan — $aiOk" } else { $aiOk }
     $aiState = if ($aiCode -eq 0) { 'PASS' } else { 'FAIL' }
-    W "| AI Service (unittest) | ``python -m unittest test_alpr`` | **$aiState** — $aiSummary |"
+    $aiSkipNote = if ($aiSkipped -gt 0) { " ⚠️ **$aiSkipped skipped**" } else { '' }
+    W "| AI Service (unittest) | ``python -m unittest test_alpr`` | **$aiState** — $aiSummary$aiSkipNote |"
+    if ($aiSkipped -gt 0) { $skipWarnings += "AI Service (unittest): $aiSkipped test bị skipped" }
+    if (-not $aiRan) { $testWarnings += 'AI Service (unittest): không đọc được dòng Ran ... tests' }
+    if ($aiCode -ne 0) { $testWarnings += "AI Service (unittest): FAIL (exit $aiCode)" }
 
-    $edgeOut = (& python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters 2>&1 | Out-String)
+    # Edge đủ 6 module hiện hành (gồm test_edge_preflight_check — audit 12-22 phát hiện lệnh cũ thiếu module này).
+    $edgeModules = @(
+        'scripts.test_rfid_driver_transport',
+        'scripts.test_rfid_bridge_characterization',
+        'scripts.test_rfid_acceptance',
+        'scripts.test_http_relay_server',
+        'scripts.test_review_alpr_dead_letters',
+        'scripts.test_edge_preflight_check'
+    )
+    $edgeOut = (& python -m unittest @edgeModules 2>&1 | Out-String)
     $edgeCode = $LASTEXITCODE
     $edgeRan = [regex]::Match($edgeOut, '(?m)^Ran (\d+) tests? in ([\d.]+s)').Value
+    $edgeSkipped = 0
+    $edgeSkipMatch = [regex]::Match($edgeOut, '(?i)skipped=(\d+)')
+    if ($edgeSkipMatch.Success) { $edgeSkipped = [int]$edgeSkipMatch.Groups[1].Value }
     $edgeOk = if ($edgeOut -match '(?m)^OK') { 'OK' } else { 'FAILED' }
     $edgeSummary = if ($edgeRan) { "$edgeRan — $edgeOk" } else { $edgeOk }
     $edgeState = if ($edgeCode -eq 0) { 'PASS' } else { 'FAIL' }
-    W "| Edge IoT (unittest) | ``python -m unittest scripts.test_rfid_* scripts.test_http_relay_server scripts.test_review_alpr_dead_letters`` | **$edgeState** — $edgeSummary |"
+    $edgeCmd = 'python -m unittest ' + ($edgeModules -join ' ')
+    $edgeSkipNote = if ($edgeSkipped -gt 0) { " ⚠️ **$edgeSkipped skipped**" } else { '' }
+    W "| Edge IoT (unittest, 6 module) | ``$edgeCmd`` | **$edgeState** — $edgeSummary (6 module)$edgeSkipNote |"
+    if ($edgeSkipped -gt 0) { $skipWarnings += "Edge IoT (unittest): $edgeSkipped test bị skipped" }
+    if (-not $edgeRan) { $testWarnings += 'Edge IoT (unittest): không đọc được dòng Ran ... tests' }
+    if ($edgeCode -ne 0) { $testWarnings += "Edge IoT (unittest): FAIL (exit $edgeCode)" }
 }
 
 Section "Kiểm kê tài liệu & độ tươi"
 
+# docs/01–03 đã archive sang docs/archive/ (chỉ còn stub redirect) — không còn là tài liệu hiện hành.
 $docTargets = @(
     'AGENTS.md', 'ARCHITECTURE.md', 'PROJECT_STATUS.md', 'PROJECT_CHARTER.md', 'GLOSSARY.md', 'README.md',
-    'docs\01_PRD_Kiosk_Rental_System.md', 'docs\02_Architecture_and_Stack.md',
-    'docs\03_Database_Schema.md', 'docs\04_API_Contract.md',
-    'docs\05_UI_Design_Guidelines.md', 'docs\06_Coding_Conventions.md'
+    'docs\AI_SERVICE_EVAL.md', 'docs\04_API_Contract.md',
+    'docs\05_UI_Design_Guidelines.md', 'docs\06_Coding_Conventions.md',
+    'docs\superpowers\reports\2026-12-22-phase3-delivery.md'
 )
 # Quét động mọi chuyên gia bxh-* để không bỏ sót chuyên gia mới.
 foreach ($sd in @(Get-ChildItem '.agents\skills' -Directory -Filter 'bxh-*' -ErrorAction SilentlyContinue)) {
@@ -310,15 +545,44 @@ if ($staleList.Count -gt 0) {
 }
 
 W ""
+if ($RunTests) {
+    if ($skipWarnings.Count -gt 0) {
+        W "**⚠️ Test bị skipped:**"
+        W ""
+        foreach ($s in $skipWarnings) { W "- $s" }
+        W ""
+        W "> ⚠️ Có test bị skipped — kết quả PASS không bao gồm các test này; không được tuyên bố phủ đầy đủ."
+    } else {
+        W "Test bị skipped: **0** (không có test nào bị skipped trong 4 bộ đã chạy)."
+    }
+    if ($testWarnings.Count -gt 0) {
+        W ""
+        W "**⚠️ Cảnh báo đọc kết quả test:**"
+        W ""
+        foreach ($s in $testWarnings) { W "- $s" }
+    }
+}
+if ($datasetWarnings.Count -gt 0) {
+    W ""
+    W "**⚠️ Cảnh báo dataset/manifest:**"
+    W ""
+    foreach ($s in $datasetWarnings) { W "- $s" }
+}
+
+$endTime = Get-Date
+$genAt = $endTime.ToString('yyyy-MM-dd HH:mm:ss')
+$elapsedSec = [int]($endTime - $startTime).TotalSeconds
+W ""
 W "---"
 W ""
-W "_Sinh bởi ``scripts/generate_report.ps1`` lúc $($now.ToString('yyyy-MM-dd HH:mm:ss'))._"
+W "_Sinh bởi ``scripts/generate_report.ps1`` — thời điểm ghi (cuối script): __GENERATED_AT__; thời lượng: __ELAPSED__ giây._"
+$finalText = $sb.ToString().Replace('__GENERATED_AT__', $genAt).Replace('__ELAPSED__', [string]$elapsedSec)
 
 $outFull = Join-Path $root $OutputPath
 $outDir = Split-Path -Parent $outFull
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
-[System.IO.File]::WriteAllText($outFull, $sb.ToString(), (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($outFull, $finalText, (New-Object System.Text.UTF8Encoding($false)))
 
 Write-Host ""
 Write-Host "[OK] Đã sinh báo cáo: $outFull" -ForegroundColor Green
-Write-Host "     $($sb.ToString().Length) ký tự | $((Get-Item $outFull).Length) bytes" -ForegroundColor Gray
+Write-Host "     $($finalText.Length) ký tự | $((Get-Item $outFull).Length) bytes | thời điểm ghi $genAt" -ForegroundColor Gray
