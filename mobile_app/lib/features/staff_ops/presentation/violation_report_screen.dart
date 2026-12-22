@@ -16,6 +16,7 @@ import '../data/staff_repository.dart';
 import '../domain/offline_violation_draft.dart';
 import '../domain/staff_models.dart';
 import 'widgets/digital_signature_pad.dart';
+import 'widgets/violation_offline_drafts_sheet.dart';
 part 'violation_report_build_sections.dart';
 
 class ViolationReportScreen extends ConsumerStatefulWidget {
@@ -44,6 +45,7 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
 
   String? _errorMessage;
   String? _submitIdempotencyKey;
+  String? _editingDraftId;
 
   KioskMetaItem? _selectedKiosk;
   ViolationCatalogItem? _selectedCatalog;
@@ -206,6 +208,80 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
     }
   }
 
+  /// Ô tiền trống (hoặc giá trị không dương) → null để server dùng catalog.
+  double? _parseFineAmount() {
+    final raw = _fineController.text.trim();
+    if (raw.isEmpty) return null;
+    final parsed = double.tryParse(raw);
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
+
+  Uint8List? _signatureBytesFromPath(String? path) {
+    if (path == null || path.isEmpty) return null;
+    try {
+      return OfflineFileHelper.readDecryptedBytes(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Nạp một biên bản nháp vào form để sửa (giữ nguyên id/idempotency key).
+  void _populateFromViolationDraft(OfflineViolationDraft draft) {
+    final label = switch (draft.targetType) {
+      'vehicle' => 'Xe khách',
+      'person' => 'Cá nhân',
+      _ => 'Kiosk',
+    };
+    setState(() {
+      _targetType = label;
+      _editingDraftId = draft.id;
+      _submitIdempotencyKey =
+          draft.idempotencyKey.isNotEmpty ? draft.idempotencyKey : null;
+      _descController.text = draft.description;
+      _fineController.text = draft.fineAmount != null
+          ? draft.fineAmount!.toStringAsFixed(0)
+          : '';
+      _vehiclePlateController.text = draft.vehiclePlate ?? '';
+      _violatorNameController.text = draft.violatorName ?? '';
+      final meta = _meta;
+      if (meta != null) {
+        if (draft.kioskId != null && meta.kiosks.isNotEmpty) {
+          final kioskId = draft.kioskId;
+          _selectedKiosk = meta.kiosks.firstWhere(
+            (k) => k.id == kioskId,
+            orElse: () => meta.kiosks.first,
+          );
+        }
+        if (meta.catalogs.isNotEmpty) {
+          _selectedCatalog = meta.catalogs.firstWhere(
+            (c) => c.id == draft.violationCatalogId,
+            orElse: () => meta.catalogs.first,
+          );
+        }
+      }
+      _evidencePhotos
+        ..clear()
+        ..addAll(
+          draft.evidencePaths
+              .map(OfflineFileHelper.xfileFromStoredPath)
+              .whereType<XFile>(),
+        );
+      _violatorSignatureBytes = _signatureBytesFromPath(
+        draft.violatorSignaturePath,
+      );
+      _violatorSignatureTime = _violatorSignatureBytes != null
+          ? 'Nạp từ bản nháp'
+          : null;
+      _staffSignatureBytes = _signatureBytesFromPath(
+        draft.staffSignaturePath,
+      );
+      _staffSignatureTime = _staffSignatureBytes != null
+          ? 'Nạp từ bản nháp'
+          : null;
+    });
+  }
+
   Future<void> _openStaffSignaturePad() async {
     HapticFeedback.selectionClick();
     final user = ref.read(authControllerProvider).session?.user;
@@ -273,7 +349,7 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
       return;
     }
 
-    final fine = double.tryParse(_fineController.text);
+    final fine = _parseFineAmount();
 
     final idempotencyKey = _submitIdempotencyKey ??=
         generateClientIdempotencyKey(prefix: 'violation');
@@ -328,6 +404,27 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
       setState(() => _isSubmitting = false);
       HapticFeedback.heavyImpact();
 
+      final editedId = _editingDraftId;
+      if (editedId != null) {
+        _editingDraftId = null;
+        try {
+          await ref
+              .read(offlineViolationQueueProvider.notifier)
+              .deleteDraft(editedId);
+        } on OfflineDraftReadException catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Đã gửi thành công nhưng chưa xoá được bản nháp cũ: ${e.message}',
+                ),
+              ),
+            );
+          }
+        }
+      }
+
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -436,7 +533,7 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
         );
       }
       final offlineDraft = OfflineViolationDraft(
-        id: 'vio_$draftTimestamp',
+        id: _editingDraftId ?? 'vio_$draftTimestamp',
         idempotencyKey: idempotencyKey,
         targetType: apiTargetType,
         kioskId: apiTargetType == 'kiosk' ? _selectedKiosk?.id : null,
@@ -452,7 +549,7 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
         violationCatalogId: _selectedCatalog!.id,
         catalogTitle: _selectedCatalog!.name,
         description: desc,
-        fineAmount: fine ?? 0.0,
+        fineAmount: fine,
         evidencePaths: _evidencePhotos
             .map((x) => x.path)
             .where((p) => p.isNotEmpty)
@@ -461,7 +558,22 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
         staffSignaturePath: staffSignaturePath,
         createdAt: DateTime.now(),
       );
-      await ref.read(offlineViolationProvider.notifier).saveDraft(offlineDraft);
+      try {
+        await ref
+            .read(offlineViolationQueueProvider.notifier)
+            .saveDraft(offlineDraft);
+      } on OfflineDraftReadException catch (saveError) {
+        if (!mounted) return;
+        setState(() => _isSubmitting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.dangerText,
+            content: Text('Không lưu được bản nháp: ${saveError.message}'),
+          ),
+        );
+        return;
+      }
+      _editingDraftId = offlineDraft.id;
 
       if (!mounted) return;
       setState(() => _isSubmitting = false);
@@ -478,7 +590,21 @@ class _ViolationReportScreenState extends ConsumerState<ViolationReportScreen> {
   }
 
   Future<void> _syncOfflineViolations() async {
-    final res = await ref.read(offlineViolationProvider.notifier).syncAll();
+    final OfflineViolationSyncResult res;
+    try {
+      res = await ref
+          .read(offlineViolationQueueProvider.notifier)
+          .syncAll(force: true);
+    } on OfflineDraftReadException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.dangerText,
+          content: Text('Không đọc được hàng đợi: ${e.message}'),
+        ),
+      );
+      return;
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(

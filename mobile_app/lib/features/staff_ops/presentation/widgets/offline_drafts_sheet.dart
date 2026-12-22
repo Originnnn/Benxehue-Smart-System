@@ -39,7 +39,9 @@ class _OfflineDraftsSheetState extends ConsumerState<OfflineDraftsSheet> {
     setState(() => _isSyncing = true);
 
     try {
-      final result = await ref.read(offlineUtilityProvider.notifier).syncAll();
+      final result = await ref
+          .read(offlineUtilityQueueProvider.notifier)
+          .syncAll(force: true);
       if (!mounted) return;
       setState(() => _isSyncing = false);
 
@@ -107,18 +109,77 @@ class _OfflineDraftsSheetState extends ConsumerState<OfflineDraftsSheet> {
     );
 
     if (confirmed == true && mounted) {
-      await ref.read(offlineUtilityProvider.notifier).deleteDraft(draft.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Đã xóa bản nháp Kiosk ${draft.kioskCode}.')),
-        );
+      try {
+        await ref
+            .read(offlineUtilityQueueProvider.notifier)
+            .deleteDraft(draft.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Đã xóa bản nháp Kiosk ${draft.kioskCode}.')),
+          );
+        }
+      } on OfflineDraftReadException catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              backgroundColor: AppTheme.dangerText,
+              content: Text('Không xoá được bản nháp: ${e.message}'),
+            ),
+          );
+        }
       }
     }
   }
 
+  Widget _buildReadError(OfflineDraftReadException error) {
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.error_outline_rounded,
+            size: 56,
+            color: AppTheme.dangerText,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Không đọc được hàng đợi ngoại tuyến',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: AppTheme.darkSlate,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${error.message}\nDữ liệu nháp chưa bị xoá. Hãy thử lại sau khi khoá/ổ lưu lượng sẵn sàng.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12.5, color: AppTheme.textMuted),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(
+            onPressed: () =>
+                ref.read(offlineUtilityQueueProvider.notifier).reload(),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Thử lại'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandPrimary,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(48, 48),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final drafts = ref.watch(offlineUtilityProvider);
+    final queue = ref.watch(offlineUtilityQueueProvider);
+    final drafts = queue.drafts;
+    final readError = queue.readError;
     final pendingCount = drafts.where((d) => d.syncStatus != 'synced').length;
 
     return Container(
@@ -182,13 +243,17 @@ class _OfflineDraftsSheetState extends ConsumerState<OfflineDraftsSheet> {
                               ),
                             ),
                             Text(
-                              '$pendingCount bản ghi chờ đồng bộ',
+                              readError != null
+                                  ? 'Không đọc được hàng đợi'
+                                  : '$pendingCount bản ghi chờ đồng bộ',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTheme.tabularNums(
-                                const TextStyle(
+                                TextStyle(
                                   fontSize: 12,
-                                  color: AppTheme.textMuted,
+                                  color: readError != null
+                                      ? AppTheme.dangerText
+                                      : AppTheme.textMuted,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -211,7 +276,9 @@ class _OfflineDraftsSheetState extends ConsumerState<OfflineDraftsSheet> {
 
           // Body list
           Flexible(
-            child: drafts.isEmpty
+            child: readError != null
+                ? _buildReadError(readError)
+                : drafts.isEmpty
                 ? Padding(
                     padding: const EdgeInsets.all(32),
                     child: Column(
@@ -501,7 +568,7 @@ class _OfflineDraftsSheetState extends ConsumerState<OfflineDraftsSheet> {
           ),
 
           // Bottom Action
-          if (drafts.isNotEmpty)
+          if (drafts.isNotEmpty && readError == null)
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(

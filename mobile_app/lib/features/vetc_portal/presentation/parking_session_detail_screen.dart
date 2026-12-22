@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/enum_labels.dart';
@@ -47,6 +48,8 @@ class ParkingSessionDetailScreen extends ConsumerStatefulWidget {
       _ParkingSessionDetailScreenState();
 }
 
+enum _SessionDetailStatus { loading, ready, forbidden, error }
+
 class _ParkingSessionDetailScreenState
     extends ConsumerState<ParkingSessionDetailScreen> {
   Timer? _timer;
@@ -54,6 +57,8 @@ class _ParkingSessionDetailScreenState
   FleetSession? _liveSession;
   bool _isRefreshing = false;
   bool _isSubmittingIssue = false;
+  _SessionDetailStatus _status = _SessionDetailStatus.ready;
+  String? _errorMessage;
 
   FleetSession? get _effectiveSession => _liveSession ?? widget.session;
   int? get _effectiveSessionId => _effectiveSession?.id ?? widget.sessionId;
@@ -90,17 +95,33 @@ class _ParkingSessionDetailScreenState
     final mins =
         _effectiveSession?.durationMinutes ?? widget.durationMinutes ?? 0;
     _secondsElapsed = mins > 0 ? mins * 60 : 0;
+    final needsInitialFetch =
+        widget.session == null &&
+        widget.sessionId != null &&
+        widget.sessionId! > 0;
+    if (needsInitialFetch) {
+      // Chưa có dữ liệu server: chỉ báo loading, không render "đang đỗ/0đ" giả.
+      _status = _SessionDetailStatus.loading;
+      _isRefreshing = true;
+      Future.microtask(_refreshSession);
+    } else {
+      _status = _SessionDetailStatus.ready;
+      _syncTimer();
+    }
+  }
+
+  /// Đồng bộ timer với `_isActive` sau mỗi lần refresh: dừng khi không active,
+  /// chạy khi active; gọi lại nhiều lần vẫn chỉ có một timer.
+  void _syncTimer() {
     if (_isActive) {
-      _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
         if (mounted) {
           setState(() => _secondsElapsed++);
         }
       });
-    }
-    if (widget.session == null &&
-        widget.sessionId != null &&
-        widget.sessionId! > 0) {
-      Future.microtask(_refreshSession);
+    } else {
+      _timer?.cancel();
+      _timer = null;
     }
   }
 
@@ -127,9 +148,13 @@ class _ParkingSessionDetailScreenState
       setState(() {
         _liveSession = fetched;
         _isRefreshing = false;
+        _status = _SessionDetailStatus.ready;
+        _errorMessage = null;
         final mins = fetched.durationMinutes ?? 0;
-        if (mins > 0) _secondsElapsed = mins * 60;
+        _secondsElapsed = mins > 0 ? mins * 60 : 0;
       });
+      // Timer phải theo trạng thái active mới nhất sau mỗi lần refresh.
+      _syncTimer();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Đã đồng bộ trạng thái phiên đỗ mới nhất từ máy chủ.'),
@@ -137,11 +162,50 @@ class _ParkingSessionDetailScreenState
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isRefreshing = false);
+      _handleRefreshFailure(e);
+    }
+  }
+
+  void _handleRefreshFailure(Object error) {
+    final apiError = error is ApiException
+        ? error
+        : ApiClient.parseError(
+            error,
+            fallback: 'Không tải được chi tiết phiên đỗ xe.',
+          );
+    final forbidden = apiError.statusCode == 403;
+    final showErrorState = _liveSession == null && widget.session == null;
+    setState(() {
+      _isRefreshing = false;
+      if (forbidden) {
+        _status = _SessionDetailStatus.forbidden;
+        _errorMessage = apiError.message;
+      } else if (showErrorState) {
+        _status = _SessionDetailStatus.error;
+        _errorMessage = apiError.message;
+      }
+    });
+    if (forbidden) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    if (!showErrorState) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: AppTheme.dangerText),
+        SnackBar(
+          content: Text(apiError.message),
+          backgroundColor: AppTheme.dangerText,
+        ),
       );
     }
+  }
+
+  Future<void> _retryLoad() async {
+    setState(() {
+      _status = _SessionDetailStatus.loading;
+      _errorMessage = null;
+    });
+    await _refreshSession();
   }
 
   Future<void> _submitIssue(String issueType, {String? description}) async {
@@ -277,7 +341,11 @@ class _ParkingSessionDetailScreenState
           ),
         ],
       ),
-      body: ListView(
+      body: switch (_status) {
+        _SessionDetailStatus.loading => _buildLoadingState(),
+        _SessionDetailStatus.forbidden => _buildForbiddenState(),
+        _SessionDetailStatus.error => _buildErrorState(),
+        _SessionDetailStatus.ready => ListView(
         padding: const EdgeInsets.all(16),
         children: [
           // Vehicle & Timer Card
@@ -637,6 +705,107 @@ class _ParkingSessionDetailScreenState
           ),
           const SizedBox(height: 20),
         ],
+        ),
+      },
+    );
+  }
+
+  Widget _buildLoadingState() {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(height: 12),
+          Text(
+            'Đang tải chi tiết phiên đỗ...',
+            style: TextStyle(color: AppTheme.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildForbiddenState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.lock_outline,
+              size: 56,
+              color: AppTheme.dangerText,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Không có quyền xem phiên đỗ',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.darkSlate,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage?.isNotEmpty == true
+                  ? _errorMessage!
+                  : 'Bạn không có quyền xem phiên đỗ này.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Quay lại'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off_outlined,
+              size: 56,
+              color: AppTheme.textMuted,
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Không tải được chi tiết phiên đỗ',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.darkSlate,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _errorMessage?.isNotEmpty == true
+                  ? _errorMessage!
+                  : 'Vui lòng kiểm tra kết nối và thử lại.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.textMuted),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _retryLoad,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Thử lại'),
+            ),
+          ],
+        ),
       ),
     );
   }

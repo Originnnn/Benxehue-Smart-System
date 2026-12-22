@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/notifications/notification_deep_link_router.dart';
 import '../../../core/notifications/push_notification_client.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../auth/application/auth_controller.dart';
 
 class NotificationsCenterScreen extends ConsumerStatefulWidget {
   const NotificationsCenterScreen({super.key});
@@ -217,6 +218,21 @@ class _NotificationsCenterScreenState
                   );
                 }
                 if (item.payload.isNotEmpty) {
+                  final session = ref.read(authControllerProvider).session;
+                  if (session == null ||
+                      !NotificationDeepLinkRouter.isPayloadAllowed(
+                        item.payload,
+                        session,
+                      )) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Bạn không có quyền mở thông báo này.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
                   final target =
                       NotificationDeepLinkRouter.resolveTargetScreen(
                     item.payload,

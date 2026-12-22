@@ -121,7 +121,7 @@ class StaffRepository {
         'violation_catalog_id': violationCatalogId,
         'description': description,
         if (title != null && title.isNotEmpty) 'title': title,
-        'fine_amount': ?fineAmount,
+        if (fineAmount != null && fineAmount > 0) 'fine_amount': fineAmount,
         if (idempotencyKey != null && idempotencyKey.isNotEmpty)
           'idempotency_key': idempotencyKey,
       };

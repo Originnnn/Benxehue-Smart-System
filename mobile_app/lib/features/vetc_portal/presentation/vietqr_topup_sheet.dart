@@ -52,7 +52,11 @@ class _VietQrTopupSheet extends ConsumerStatefulWidget {
   ConsumerState<_VietQrTopupSheet> createState() => _VietQrTopupSheetState();
 }
 
-class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
+class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet>
+    with WidgetsBindingObserver {
+  static const String _pollFailureMessage =
+      'Chưa kiểm tra được trạng thái đơn nạp. Đang thử lại...';
+
   static const List<int> _presetAmounts = [
     100000,
     200000,
@@ -84,6 +88,7 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedAmount = 500000;
     _amountController = TextEditingController(text: _selectedAmount.toString());
     _generateQr(_selectedAmount);
@@ -119,6 +124,7 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _trackingGeneration++;
     _autoCloseTimer?.cancel();
     _pollTimer?.cancel();
@@ -127,9 +133,40 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
     super.dispose();
   }
 
-  void _startPolling() {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _resumePollingIfPending();
+    } else if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      // Ứng dụng rời foreground: dừng timer để không poll ngầm.
+      _pollTimer?.cancel();
+    }
+  }
+
+  void _resumePollingIfPending() {
+    final qr = _qrPayload;
+    if (!mounted ||
+        _isGenerating ||
+        _isPaid ||
+        _isExpired ||
+        _needsReview ||
+        qr == null ||
+        qr.topupCode == null ||
+        qr.topupCode!.isEmpty) {
+      return;
+    }
+    // Resume: poll ngay nếu đơn còn pending (in-flight guard vẫn được giữ).
+    _startPolling(resetFailures: false);
+  }
+
+  void _startPolling({bool resetFailures = true}) {
     _pollTimer?.cancel();
-    _consecutivePollFailures = 0;
+    if (resetFailures) {
+      _consecutivePollFailures = 0;
+    }
     _pollTimer = Timer.periodic(
       const Duration(milliseconds: 2500),
       (_) => _checkTopupStatus(),
@@ -157,7 +194,11 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
           .read(vetcRepositoryProvider)
           .pollTopupOrder(topupCode);
       if (!mounted || generation != _trackingGeneration || _isPaid) return;
+      final hadPollFailure = _consecutivePollFailures > 0;
       _consecutivePollFailures = 0;
+      if (hadPollFailure && _errorMessage == _pollFailureMessage) {
+        setState(() => _errorMessage = null);
+      }
 
       if (status.isPaid) {
         _pollTimer?.cancel();
@@ -221,12 +262,15 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
       _consecutivePollFailures++;
       if (mounted && _consecutivePollFailures >= 3) {
         setState(() {
-          _errorMessage =
-              'Chưa kiểm tra được trạng thái đơn nạp. Đang thử lại...';
+          _errorMessage = _pollFailureMessage;
         });
       }
     } finally {
-      _isCheckingStatus = false;
+      // Chỉ generation hiện tại mới được mở lại in-flight guard; request của
+      // generation cũ hoàn tất muộn không được phá cờ của request mới.
+      if (generation == _trackingGeneration) {
+        _isCheckingStatus = false;
+      }
     }
   }
 
@@ -578,7 +622,7 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
             ),
           ],
         ),
-        if (_errorMessage != null) ...[
+        if (_errorMessage != null && qr != null) ...[
           const SizedBox(height: 10),
           Text(
             _errorMessage!,
@@ -588,7 +632,7 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
         const SizedBox(height: 14),
         if (_isExpired || _needsReview)
           _buildTerminalCard()
-        else if (_isGenerating || qr == null)
+        else if (_isGenerating)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: AppShimmer(
@@ -601,6 +645,8 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
               ),
             ),
           )
+        else if (qr == null)
+          _buildQrErrorCard()
         else ...[
           Container(
             padding: const EdgeInsets.all(16),
@@ -797,6 +843,54 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
           ],
         ],
       ],
+    );
+  }
+
+  Widget _buildQrErrorCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppTheme.dangerBg,
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        border: Border.all(color: AppTheme.dangerText.withAlpha(80)),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.error_outline,
+            size: 40,
+            color: AppTheme.dangerText,
+          ),
+          const SizedBox(height: 10),
+          const Text(
+            'Không tạo được mã VietQR',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.darkSlate,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _errorMessage ?? 'Vui lòng kiểm tra kết nối và thử lại.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppTheme.slate600,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _isGenerating
+                ? null
+                : () => _generateQr(_selectedAmount),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Thử lại'),
+          ),
+        ],
+      ),
     );
   }
 

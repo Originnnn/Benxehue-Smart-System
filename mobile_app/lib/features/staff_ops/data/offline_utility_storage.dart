@@ -5,8 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/security/offline_draft_cipher.dart';
 import '../../auth/application/auth_controller.dart';
 import '../domain/offline_utility_draft.dart';
+import 'offline_draft_errors.dart';
 import 'offline_file_helper.dart';
+import 'offline_queue_state.dart';
+import 'offline_retry_policy.dart';
 import 'staff_repository.dart';
+
+export 'offline_draft_errors.dart';
 
 /// Kết quả của quá trình đồng bộ các bản ghi ngoại tuyến lên máy chủ.
 class OfflineUtilitySyncResult {
@@ -27,11 +32,17 @@ class OfflineUtilitySyncResult {
 }
 
 /// Dịch vụ lưu trữ cục bộ các bản ghi chỉ số công tơ ngoại tuyến trên SharedPreferences.
+///
+/// Fail-closed: nếu blob không giải mã được (hoặc thiếu khoá ổn định) thì
+/// `getDrafts` ném [OfflineDraftReadException] và mọi thao tác ghi đều ném lỗi
+/// trước khi chạm tới blob cũ — không lấy list rỗng rồi ghi đè dữ liệu hỏng.
 class OfflineUtilityStorage {
-  OfflineUtilityStorage(this._prefs, {this._ownerUserId});
+  OfflineUtilityStorage(this._prefs, {this._ownerUserId, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   final SharedPreferences? _prefs;
   final int? _ownerUserId;
+  final DateTime Function() _now;
   static const String _baseStorageKey = 'benxehue_offline_utility_drafts';
   String get _storageKey => _ownerUserId == null
       ? _baseStorageKey
@@ -39,7 +50,11 @@ class OfflineUtilityStorage {
   static final Map<String, String> _inMemoryFallback = {};
   Future<OfflineUtilitySyncResult>? _inFlightSync;
 
-  /// Lấy toàn bộ danh sách bản nháp đã lưu
+  /// Đồng hồ hiện tại (tiêm được trong test để kiểm chứng backoff).
+  DateTime get now => _now();
+
+  /// Lấy toàn bộ danh sách bản nháp đã lưu.
+  /// Hàng đợi rỗng hợp lệ → `[]`; blob hỏng/khoá lỗi → ném [OfflineDraftReadException].
   List<OfflineUtilityDraft> getDrafts() {
     final raw =
         _prefs?.getString(_storageKey) ?? _inMemoryFallback[_storageKey];
@@ -50,20 +65,31 @@ class OfflineUtilityStorage {
       return list
           .map((e) => OfflineUtilityDraft.fromJson(e as Map<String, dynamic>))
           .toList();
-    } catch (_) {
-      return const [];
+    } on OfflineDraftKeyUnavailable catch (e) {
+      throw OfflineDraftReadException(
+        'Không đọc được hàng đợi ngoại tuyến: thiếu khoá mã hoá an toàn.',
+        cause: e,
+      );
+    } catch (e) {
+      throw OfflineDraftReadException(
+        'Không đọc được hàng đợi ngoại tuyến: dữ liệu có thể bị hỏng hoặc không giải mã được.',
+        cause: e,
+      );
     }
   }
 
-  /// Lưu hoặc cập nhật một bản nháp (tự động copy ảnh sang ApplicationDocumentsDirectory)
+  /// Lưu hoặc cập nhật một bản nháp (tự động copy ảnh sang ApplicationDocumentsDirectory).
+  /// Ném [OfflineDraftReadException] nếu hàng đợi hiện tại không đọc được (fail-closed).
   Future<void> saveDraft(OfflineUtilityDraft draft) async {
+    // Đọc trước khi ghi: blob hỏng → ném lỗi, không ghi đè.
+    final current = getDrafts();
+
     final persistedPhoto = await OfflineFileHelper.persistToDocuments(
       draft.photoPath,
       subfolder: 'offline_utility',
     );
     final safeDraft = draft.copyWith(photoPath: persistedPhoto);
 
-    final current = getDrafts();
     final index = current.indexWhere((d) => d.id == safeDraft.id);
 
     final updated = List<OfflineUtilityDraft>.from(current);
@@ -76,14 +102,17 @@ class OfflineUtilityStorage {
     await _writeDrafts(updated);
   }
 
-  /// Xóa một bản nháp theo id (và dọn ảnh đã copy trong Documents)
+  /// Xóa một bản nháp theo id (và dọn ảnh đã copy trong Documents).
+  /// Fail-closed nếu hàng đợi không đọc được.
   Future<void> deleteDraft(String id) async {
     final current = getDrafts();
-    for (final d in current.where((e) => e.id == id)) {
+    final removed = current.where((e) => e.id == id).toList();
+    final updated = current.where((d) => d.id != id).toList();
+    // Ghi danh sách mới trước, chỉ xoá tệp sau khi đã ghi thành công.
+    await _writeDrafts(updated);
+    for (final d in removed) {
       await OfflineFileHelper.deletePersistedFile(d.photoPath);
     }
-    final updated = current.where((d) => d.id != id).toList();
-    await _writeDrafts(updated);
   }
 
   Future<void> _writeDrafts(List<OfflineUtilityDraft> drafts) async {
@@ -96,23 +125,29 @@ class OfflineUtilityStorage {
     }
   }
 
-  /// Xóa toàn bộ bản nháp đã lưu
+  /// Xóa toàn bộ bản nháp đã lưu. Fail-closed nếu hàng đợi không đọc được.
   Future<void> clearAll() async {
-    for (final draft in getDrafts()) {
-      await OfflineFileHelper.deletePersistedFile(draft.photoPath);
-    }
+    final drafts = getDrafts();
     if (_prefs != null) {
       await _prefs.remove(_storageKey);
     } else {
       _inMemoryFallback.remove(_storageKey);
     }
+    for (final draft in drafts) {
+      await OfflineFileHelper.deletePersistedFile(draft.photoPath);
+    }
   }
 
-  /// Đồng bộ tuần tự các bản nháp có trạng thái pending hoặc failed lên server
-  Future<OfflineUtilitySyncResult> syncAllPending(StaffRepository staffRepo) {
+  /// Đồng bộ tuần tự các bản nháp đến hạn lên server.
+  /// [force] = true (người dùng bấm đồng bộ thủ công) sẽ thử cả draft đang
+  /// backoff hoặc đã bị đánh dấu non-retryable; mặc định chỉ auto-sync đến hạn.
+  Future<OfflineUtilitySyncResult> syncAllPending(
+    StaffRepository staffRepo, {
+    bool force = false,
+  }) {
     final inFlight = _inFlightSync;
     if (inFlight != null) return inFlight;
-    final tracked = _syncAllPendingInternal(staffRepo).whenComplete(() {
+    final tracked = _syncAllPendingInternal(staffRepo, force).whenComplete(() {
       _inFlightSync = null;
     });
     _inFlightSync = tracked;
@@ -121,11 +156,13 @@ class OfflineUtilityStorage {
 
   Future<OfflineUtilitySyncResult> _syncAllPendingInternal(
     StaffRepository staffRepo,
+    bool force,
   ) async {
-    final drafts = getDrafts();
-    final pendingDrafts = drafts
-        .where((d) => d.syncStatus != 'synced')
-        .toList();
+    final drafts = getDrafts(); // ném OfflineDraftReadException nếu hỏng
+    final now = _now();
+    final pendingDrafts = force
+        ? drafts.where((d) => d.syncStatus != 'synced').toList()
+        : drafts.where((d) => d.isAutoSyncEligibleAt(now)).toList();
 
     if (pendingDrafts.isEmpty) {
       return const OfflineUtilitySyncResult(
@@ -173,12 +210,23 @@ class OfflineUtilityStorage {
       } catch (e) {
         failed++;
         lastError = e.toString();
-        // Cập nhật trạng thái failed và lưu thông điệp lỗi
+        final retryable = OfflineRetryPolicy.isRetryable(e);
+        final attempts = draft.attempts + 1;
+        final nextRetryAt = retryable
+            ? OfflineRetryPolicy.nextRetryAt(_now(), attempts)
+            : null;
+        // Cập nhật trạng thái failed + backoff; draft vẫn nằm trong hàng đợi.
         await saveDraft(
           draft.copyWith(
             idempotencyKey: idempotencyKey,
             syncStatus: 'failed',
             errorMessage: lastError,
+            attempts: attempts,
+            retryable: retryable,
+            nextRetryAt: nextRetryAt,
+            clearNextRetryAt: !retryable,
+            lastStatusCode: OfflineRetryPolicy.statusCodeOf(e),
+            clearLastStatusCode: OfflineRetryPolicy.statusCodeOf(e) == null,
           ),
         );
       }
@@ -205,48 +253,100 @@ final offlineUtilityStorageProvider = Provider<OfflineUtilityStorage>((ref) {
   return OfflineUtilityStorage(prefs, ownerUserId: ownerUserId);
 });
 
-/// Notifier quản lý danh sách bản nháp và tương tác UI
-class OfflineUtilityNotifier extends Notifier<List<OfflineUtilityDraft>> {
+/// Notifier quản lý danh sách bản nháp + lỗi đọc (không giả "rỗng" khi decrypt lỗi).
+class OfflineUtilityNotifier
+    extends Notifier<OfflineQueueState<OfflineUtilityDraft>> {
   @override
-  List<OfflineUtilityDraft> build() {
+  OfflineQueueState<OfflineUtilityDraft> build() {
+    final storage = ref.watch(offlineUtilityStorageProvider);
+    return _read(storage);
+  }
+
+  OfflineQueueState<OfflineUtilityDraft> _read(OfflineUtilityStorage storage) {
     try {
-      final storage = ref.watch(offlineUtilityStorageProvider);
-      return storage.getDrafts();
-    } catch (_) {
-      return const [];
+      return OfflineQueueState(drafts: storage.getDrafts());
+    } on OfflineDraftReadException catch (e) {
+      return OfflineQueueState(readError: e);
     }
   }
 
-  int get pendingCount => state.where((d) => d.syncStatus != 'synced').length;
+  List<OfflineUtilityDraft> get drafts => state.drafts;
+  int get pendingCount =>
+      state.drafts.where((d) => d.syncStatus != 'synced').length;
+  bool get hasReadError => state.hasReadError;
+
+  /// Có draft nào đến hạn auto-sync ở thời điểm hiện tại không.
+  bool get hasAutoSyncEligible {
+    final storage = ref.read(offlineUtilityStorageProvider);
+    return state.drafts.any((d) => d.isAutoSyncEligibleAt(storage.now));
+  }
+
+  /// Đọc lại hàng đợi (nút Thử lại khi UI đang báo lỗi đọc).
+  /// Nếu lỗi do thiếu khoá, thử khởi tạo lại khoá từ secure storage trước.
+  Future<void> reload() async {
+    try {
+      await OfflineDraftCipher.ensureInitialized();
+    } catch (_) {
+      // Đọc bên dưới sẽ trả lỗi chi tiết (OfflineDraftReadException).
+    }
+    state = _read(ref.read(offlineUtilityStorageProvider));
+  }
 
   Future<void> saveDraft(OfflineUtilityDraft draft) async {
     final storage = ref.read(offlineUtilityStorageProvider);
-    await storage.saveDraft(draft);
-    state = storage.getDrafts();
+    try {
+      await storage.saveDraft(draft);
+      state = _read(storage);
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 
   Future<void> deleteDraft(String id) async {
     final storage = ref.read(offlineUtilityStorageProvider);
-    await storage.deleteDraft(id);
-    state = storage.getDrafts();
+    try {
+      await storage.deleteDraft(id);
+      state = _read(storage);
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 
   Future<void> clearAll() async {
     final storage = ref.read(offlineUtilityStorageProvider);
-    await storage.clearAll();
-    state = const [];
+    try {
+      await storage.clearAll();
+      state = const OfflineQueueState();
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 
-  Future<OfflineUtilitySyncResult> syncAll() async {
+  Future<OfflineUtilitySyncResult> syncAll({bool force = false}) async {
     final storage = ref.read(offlineUtilityStorageProvider);
     final staffRepo = ref.read(staffRepositoryProvider);
-    final result = await storage.syncAllPending(staffRepo);
-    state = storage.getDrafts();
-    return result;
+    try {
+      final result = await storage.syncAllPending(staffRepo, force: force);
+      state = _read(storage);
+      return result;
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 }
 
-final offlineUtilityProvider =
-    NotifierProvider<OfflineUtilityNotifier, List<OfflineUtilityDraft>>(
-      OfflineUtilityNotifier.new,
-    );
+final offlineUtilityQueueProvider =
+    NotifierProvider<
+      OfflineUtilityNotifier,
+      OfflineQueueState<OfflineUtilityDraft>
+    >(OfflineUtilityNotifier.new);
+
+/// Tương thích cũ: chỉ danh sách nháp. Khi lỗi đọc, dùng
+/// [offlineUtilityQueueProvider] để biết `readError` (không kết luận rỗng).
+final offlineUtilityProvider = Provider<List<OfflineUtilityDraft>>(
+  (ref) => ref.watch(offlineUtilityQueueProvider).drafts,
+);

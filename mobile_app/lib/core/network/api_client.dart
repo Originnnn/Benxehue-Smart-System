@@ -53,6 +53,8 @@ class ApiClient {
     Dio? dio,
     this.onUnauthorized,
     this.onPasswordChangeRequired,
+    this.onBeforeBaseUrlChange,
+    this.onServerChanged,
     this._allowedServerHosts,
     this.probeDioFactory,
   }) : _dio =
@@ -82,18 +84,40 @@ class ApiClient {
         onRequest: (options, handler) async {
           await _ensureSavedServerUrlLoaded();
           options.baseUrl = _dio.options.baseUrl;
-          final token = await _tokenStore.readToken();
-          if (token != null && token.isNotEmpty) {
-            options.headers['Authorization'] = 'Bearer $token';
+          // skipAuth: request công khai (vd detach FCM tới server cũ) không
+          // được mang token phiên hiện tại.
+          if (options.extra['skipAuth'] != true) {
+            final token = await _tokenStore.readToken();
+            if (token != null && token.isNotEmpty) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
           }
           handler.next(options);
         },
         onError: (error, handler) async {
-          final path = error.requestOptions.path;
+          final options = error.requestOptions;
+          final path = options.path;
+          final skipUnauthorized = options.extra['skipUnauthorized'] == true;
           if (error.response?.statusCode == 401 &&
-              !path.contains('/auth/login')) {
-            await _tokenStore.clearToken();
-            onUnauthorized?.call();
+              !skipUnauthorized &&
+              !path.contains('/auth/login') &&
+              !path.contains('/devices/detach-token')) {
+            // Chỉ xoá token + đăng xuất khi 401 thuộc về token đang hiện hành.
+            // 401 về muộn của request phiên cũ (token A) không được phá phiên
+            // mới (token B) — token compare chống race 401.
+            final requestToken = _bearerTokenFrom(
+              options.headers['Authorization'],
+            );
+            String? currentToken;
+            try {
+              currentToken = await _tokenStore.readToken();
+            } catch (_) {
+              currentToken = null;
+            }
+            if (requestToken != null && requestToken == currentToken) {
+              await _tokenStore.clearToken();
+              onUnauthorized?.call();
+            }
           }
           if (error.response?.statusCode == 403) {
             final data = error.response?.data;
@@ -117,6 +141,11 @@ class ApiClient {
   final Dio _dio;
   final void Function()? onUnauthorized;
   final void Function()? onPasswordChangeRequired;
+  /// Gọi TRƯỚC khi đổi server (base_url cũ vẫn đang hiệu lực): dùng để lưu
+  /// bền vững entry detach FCM cho token đang gắn với server cũ.
+  final Future<void> Function(String oldBaseUrl)? onBeforeBaseUrlChange;
+  /// Gọi SAU khi đổi server: xoá phiên cục bộ; FCM cũ đã được enqueue.
+  final void Function(String oldBaseUrl)? onServerChanged;
   final Set<String>? _allowedServerHosts;
 
   /// Factory tạo Dio tạm cho thao tác kiểm tra kết nối (không đụng _dio/token).
@@ -192,14 +221,30 @@ class ApiClient {
     return allowedServerHosts.contains(uri.host.toLowerCase());
   }
 
+  static String? _bearerTokenFrom(Object? header) {
+    if (header is! String) return null;
+    final value = header.trim();
+    if (!value.toLowerCase().startsWith('bearer ')) return null;
+    final token = value.substring(7).trim();
+    return token.isEmpty ? null : token;
+  }
+
   /// Cập nhật địa chỉ IP / URL máy chủ mới và lưu vào storage
   Future<bool> updateBaseUrl(String newUrl) async {
     final clean = normalizeBaseUrl(newUrl);
     if (!isAllowedBaseUrl(clean)) {
       throw const ApiException('Máy chủ không nằm trong danh sách được phép.');
     }
-    if (clean == normalizeBaseUrl(_dio.options.baseUrl)) {
+    final previous = normalizeBaseUrl(_dio.options.baseUrl);
+    if (clean == previous) {
       return false;
+    }
+    // Hàng đợi detach phải được lưu bền vững TRƯỚC khi đổi URL: token FCM
+    // thuộc về máy chủ cũ nên phải gửi detach tới đúng base_url cũ.
+    if (onBeforeBaseUrlChange != null) {
+      try {
+        await onBeforeBaseUrlChange!(previous);
+      } catch (_) {}
     }
     _baseUrlRevision++;
     _dio.options.baseUrl = clean;
@@ -208,7 +253,11 @@ class ApiClient {
     _serverUrlLoadFuture = Future<void>.value();
     // Token cũ thuộc về máy chủ cũ: xoá trước khi bất kỳ request nào tới host mới.
     await _tokenStore.clearToken();
-    onUnauthorized?.call();
+    if (onServerChanged != null) {
+      onServerChanged!(previous);
+    } else {
+      onUnauthorized?.call();
+    }
     return true;
   }
 

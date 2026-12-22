@@ -85,6 +85,10 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
             _buildHeaderBanner(),
             const SizedBox(height: 16),
             _buildLoginRequiredBanner(),
+            if (authState.sessionUnverified) ...[
+              const SizedBox(height: 16),
+              _buildSessionUnverifiedBanner(),
+            ],
             const SizedBox(height: 16),
             _buildLoginCard(authState),
             const SizedBox(height: 16),
@@ -639,6 +643,75 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Cảnh báo khi restoreSession gặp lỗi mạng/5xx: token vẫn được giữ lại,
+  /// không coi là đăng xuất — cho người dùng Thử lại thay vì phải nhập lại.
+  Widget _buildSessionUnverifiedBanner() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.dangerBg,
+        borderRadius: AppTheme.roundedCard,
+        border: Border.all(color: AppTheme.dangerText.withAlpha(70)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.cloud_off_rounded,
+                color: AppTheme.dangerText,
+                size: 20,
+              ),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Không thể xác minh phiên đăng nhập',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        color: AppTheme.dangerText,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Phiên đăng nhập vẫn được giữ lại. Kiểm tra kết nối mạng rồi thử lại.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppTheme.dangerText,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              key: const ValueKey('session_unverified_retry_button'),
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).restoreSession(),
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('Thử lại'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppTheme.dangerText,
+                minimumSize: const Size(48, 48),
+                side: BorderSide(color: AppTheme.dangerText.withAlpha(90)),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

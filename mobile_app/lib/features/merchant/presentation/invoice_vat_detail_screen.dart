@@ -51,24 +51,50 @@ class InvoiceVatDetailScreen extends StatefulWidget {
 }
 
 class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
+  static const String _missingInvoiceInfoMessage =
+      'Thiếu thông tin chứng từ. Vui lòng mở lại từ thông báo hoặc danh sách hóa đơn.';
+
   MerchantInvoiceDetail? _detail;
   bool _isLoading = false;
   String? _errorMessage;
   bool _isExportingPdf = false;
   bool _isOpeningPayment = false;
+  bool _hasNoInvoices = false;
+  bool _missingInvoiceInfo = false;
   String? _activeType;
   int? _activeId;
   List<({String type, int id, String code, String label})> _availableInvoices =
       const [];
+
+  /// Chứng từ được dựng sẵn từ màn hình khác (hợp đồng, hóa đơn truyền tay)
+  /// thì không gọi API danh sách/chi tiết — tránh hiển thị nhầm 0đ.
+  bool get _hasPrefilledInvoice =>
+      widget.lineItems != null ||
+      widget.invoiceNumber != '--' ||
+      widget.totalAmount != 0 ||
+      widget.isPaid;
 
   @override
   void initState() {
     super.initState();
     _activeType = widget.invoiceType;
     _activeId = widget.invoiceId;
-    if (_activeType != null && _activeId != null) {
-      Future.microtask(_loadInvoiceDetail);
-    } else {
+    final hasExplicitInvoice =
+        widget.invoiceType != null || widget.invoiceId != null;
+    if (hasExplicitInvoice) {
+      if (widget.invoiceType == null ||
+          widget.invoiceType!.trim().isEmpty ||
+          widget.invoiceId == null ||
+          widget.invoiceId! <= 0) {
+        // Deep link thiếu id/type: báo lỗi thay vì âm thầm mở list.first.
+        _missingInvoiceInfo = true;
+        _errorMessage = _missingInvoiceInfoMessage;
+      } else {
+        _isLoading = true;
+        Future.microtask(_loadInvoiceDetail);
+      }
+    } else if (!_hasPrefilledInvoice) {
+      _isLoading = true;
       Future.microtask(_loadLatestMerchantInvoice);
     }
   }
@@ -83,6 +109,7 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
       setState(() {
         _isLoading = true;
         _errorMessage = null;
+        _hasNoInvoices = false;
       });
 
       final bills = await repo.fetchUtilityBills();
@@ -114,7 +141,11 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
         _activeId = list.first.id;
         await _loadInvoiceDetail();
       } else {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _hasNoInvoices = true;
+          _detail = null;
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -137,6 +168,7 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
       setState(() {
         _isLoading = true;
         _errorMessage = null;
+        _hasNoInvoices = false;
       });
       final fetched = await repo.fetchInvoiceDetail(
         invoiceType: _activeType!,
@@ -296,6 +328,150 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceBg,
+      appBar: _buildAppBar(),
+      body: _buildBody(),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar() {
+    return AppBar(
+      title: const Text('Hóa Đơn Điện Tử VAT'),
+      actions: [
+        IconButton(
+          tooltip: 'Sao chép liên kết',
+          icon: const Icon(Icons.share_outlined),
+          onPressed: () {
+            final url = _detail?.receiptUrl ?? widget.receiptUrl ?? _lookupCode;
+            Clipboard.setData(ClipboardData(text: url));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('Đã sao chép thông tin tra cứu hóa đơn: $url'),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBody() {
+    if (_missingInvoiceInfo) {
+      return _buildStatusState(
+        icon: Icons.receipt_long_outlined,
+        title: 'Thiếu thông tin chứng từ',
+        message: _missingInvoiceInfoMessage,
+        actionLabel: 'Quay lại',
+        actionIcon: Icons.arrow_back,
+        onAction: () => Navigator.of(context).maybePop(),
+      );
+    }
+    if (_isLoading && _detail == null && !_hasPrefilledInvoice) {
+      return _buildLoadingState();
+    }
+    if (_hasNoInvoices) {
+      return _buildStatusState(
+        icon: Icons.receipt_long_outlined,
+        title: 'Chưa có hóa đơn nào',
+        message: 'Hiện tại chưa có hóa đơn điện nước hoặc kỳ thuê nào để xem.',
+        actionLabel: 'Tải lại',
+        onAction: _loadLatestMerchantInvoice,
+      );
+    }
+    if (_errorMessage != null && _detail == null && !_hasPrefilledInvoice) {
+      return _buildStatusState(
+        icon: Icons.error_outline,
+        iconColor: AppTheme.dangerText,
+        title: 'Không tải được chi tiết hóa đơn',
+        message: _errorMessage!,
+        actionLabel: 'Thử lại',
+        onAction: _retryCurrentInvoice,
+      );
+    }
+    return _buildInvoiceBody();
+  }
+
+  void _retryCurrentInvoice() {
+    if (_activeType != null && _activeId != null) {
+      _loadInvoiceDetail();
+    } else {
+      _loadLatestMerchantInvoice();
+    }
+  }
+
+  Widget _buildLoadingState() {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(color: AppTheme.brandPrimary),
+            SizedBox(height: 12),
+            Text('Đang tải chứng từ...'),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusState({
+    required IconData icon,
+    required String title,
+    required String message,
+    required String actionLabel,
+    required VoidCallback onAction,
+    Color? iconColor,
+    IconData actionIcon = Icons.refresh,
+  }) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(24),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+            border: Border.all(color: AppTheme.cardBorder),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, size: 44, color: iconColor ?? AppTheme.textMuted),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.darkSlate,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppTheme.textMuted,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: onAction,
+                icon: Icon(actionIcon, size: 18),
+                label: Text(actionLabel),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInvoiceBody() {
     final items =
         _detail?.items ??
         widget.lineItems ??
@@ -307,30 +483,9 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
           ),
         ];
 
-    return Scaffold(
-      backgroundColor: AppTheme.surfaceBg,
-      appBar: AppBar(
-        title: const Text('Hóa Đơn Điện Tử VAT'),
-        actions: [
-          IconButton(
-            tooltip: 'Sao chép liên kết',
-            icon: const Icon(Icons.share_outlined),
-            onPressed: () {
-              final url =
-                  _detail?.receiptUrl ?? widget.receiptUrl ?? _lookupCode;
-              Clipboard.setData(ClipboardData(text: url));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Đã sao chép thông tin tra cứu hóa đơn: $url'),
-                ),
-              );
-            },
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
           if (_isLoading)
             const Padding(
               padding: EdgeInsets.only(bottom: 12),
@@ -744,7 +899,6 @@ class _InvoiceVatDetailScreenState extends State<InvoiceVatDetailScreen> {
           ),
           const SizedBox(height: 20),
         ],
-      ),
     );
   }
 

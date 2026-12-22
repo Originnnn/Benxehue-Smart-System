@@ -1,6 +1,59 @@
 part of 'violation_report_screen.dart';
 
 extension _ViolationReportBuildSections on _ViolationReportScreenState {
+  Widget _buildViolationReadErrorBanner(OfflineDraftReadException error) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.dangerBg,
+        borderRadius: AppTheme.roundedMedium,
+        border: Border.all(color: AppTheme.dangerText.withAlpha(70)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.error_outline,
+                color: AppTheme.dangerText,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Không đọc được hàng đợi biên bản vi phạm',
+                  style: AppTheme.tabularNums(
+                    const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.dangerText,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            error.message,
+            style: const TextStyle(fontSize: 11, color: AppTheme.dangerText),
+          ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () =>
+                  ref.read(offlineViolationQueueProvider.notifier).reload(),
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Thử lại'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildViolationPage(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.slate50,
@@ -45,7 +98,16 @@ extension _ViolationReportBuildSections on _ViolationReportScreenState {
               children: [
                 Builder(
                   builder: (context) {
-                    final pendingVios = ref.watch(offlineViolationProvider);
+                    final violationQueue = ref.watch(
+                      offlineViolationQueueProvider,
+                    );
+                    final violationReadError = violationQueue.readError;
+                    final pendingVios = violationQueue.drafts;
+                    if (violationReadError != null) {
+                      return _buildViolationReadErrorBanner(
+                        violationReadError,
+                      );
+                    }
                     if (pendingVios.isEmpty) return const SizedBox.shrink();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
@@ -77,6 +139,14 @@ extension _ViolationReportBuildSections on _ViolationReportScreenState {
                                 ),
                               ),
                             ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                ViolationOfflineDraftsSheet.show(
+                                  context,
+                                  onSelectDraft: _populateFromViolationDraft,
+                                ),
+                            child: const Text('Xem'),
                           ),
                           TextButton(
                             onPressed: _syncOfflineViolations,

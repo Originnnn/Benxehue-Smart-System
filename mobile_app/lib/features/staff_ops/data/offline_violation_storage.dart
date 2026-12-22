@@ -7,8 +7,12 @@ import '../../../core/security/offline_draft_cipher.dart';
 import '../../auth/application/auth_controller.dart';
 import '../domain/offline_violation_draft.dart';
 import 'offline_file_helper.dart';
+import 'offline_queue_state.dart';
+import 'offline_retry_policy.dart';
 import 'offline_utility_storage.dart';
 import 'staff_repository.dart';
+
+export 'offline_draft_errors.dart';
 
 class OfflineViolationSyncResult {
   const OfflineViolationSyncResult({
@@ -24,17 +28,24 @@ class OfflineViolationSyncResult {
   final String? errorSummary;
 }
 
+/// Hàng đợi biên bản vi phạm ngoại tuyến. Fail-closed khi decrypt/khoá lỗi:
+/// không trả `[]` giả và không ghi đè blob cũ.
 class OfflineViolationStorage {
-  OfflineViolationStorage(this._prefs, {this._ownerUserId});
+  OfflineViolationStorage(this._prefs, {this._ownerUserId, DateTime Function()? now})
+    : _now = now ?? DateTime.now;
 
   final SharedPreferences? _prefs;
   final int? _ownerUserId;
+  final DateTime Function() _now;
   static const String _baseStorageKey = 'benxehue_offline_violation_drafts';
   String get _storageKey => _ownerUserId == null
       ? _baseStorageKey
       : '${_baseStorageKey}_u$_ownerUserId';
   static final Map<String, String> _inMemoryFallback = {};
   Future<OfflineViolationSyncResult>? _inFlightSync;
+
+  /// Đồng hồ hiện tại (tiêm được trong test để kiểm chứng backoff).
+  DateTime get now => _now();
 
   List<OfflineViolationDraft> getDrafts() {
     final raw =
@@ -43,15 +54,27 @@ class OfflineViolationStorage {
     try {
       final list = jsonDecode(OfflineDraftCipher.decryptString(raw)) as List;
       return list
-          .whereType<Map<String, dynamic>>()
-          .map(OfflineViolationDraft.fromJson)
+          .map(
+            (e) => OfflineViolationDraft.fromJson(e as Map<String, dynamic>),
+          )
           .toList();
-    } catch (_) {
-      return const [];
+    } on OfflineDraftKeyUnavailable catch (e) {
+      throw OfflineDraftReadException(
+        'Không đọc được hàng đợi biên bản vi phạm: thiếu khoá mã hoá an toàn.',
+        cause: e,
+      );
+    } catch (e) {
+      throw OfflineDraftReadException(
+        'Không đọc được hàng đợi biên bản vi phạm: dữ liệu có thể bị hỏng hoặc không giải mã được.',
+        cause: e,
+      );
     }
   }
 
   Future<void> saveDraft(OfflineViolationDraft draft) async {
+    // Fail-closed: đọc trước khi ghi để không ghi đè blob hỏng.
+    final current = getDrafts();
+
     final persistedPaths = <String>[];
     for (final p in draft.evidencePaths) {
       final saved = await OfflineFileHelper.persistToDocuments(
@@ -77,7 +100,6 @@ class OfflineViolationStorage {
       staffSignaturePath: persistedStaffSignature,
     );
 
-    final current = getDrafts();
     final idx = current.indexWhere((d) => d.id == persistedDraft.id);
     final updated = List<OfflineViolationDraft>.from(current);
     if (idx >= 0) {
@@ -102,11 +124,12 @@ class OfflineViolationStorage {
         pathsToDelete.add(d.staffSignaturePath!);
       }
     }
+    final updated = current.where((d) => d.id != id).toList();
+    // Ghi danh sách mới trước, chỉ xoá tệp sau khi đã ghi thành công.
+    await _writeDrafts(updated);
     for (final p in pathsToDelete) {
       await OfflineFileHelper.deletePersistedFile(p);
     }
-    final updated = current.where((d) => d.id != id).toList();
-    await _writeDrafts(updated);
   }
 
   Future<void> _writeDrafts(List<OfflineViolationDraft> drafts) async {
@@ -119,10 +142,13 @@ class OfflineViolationStorage {
     }
   }
 
-  Future<OfflineViolationSyncResult> syncAllPending(StaffRepository staffRepo) {
+  Future<OfflineViolationSyncResult> syncAllPending(
+    StaffRepository staffRepo, {
+    bool force = false,
+  }) {
     final inFlight = _inFlightSync;
     if (inFlight != null) return inFlight;
-    final tracked = _syncAllPendingInternal(staffRepo).whenComplete(() {
+    final tracked = _syncAllPendingInternal(staffRepo, force).whenComplete(() {
       _inFlightSync = null;
     });
     _inFlightSync = tracked;
@@ -131,8 +157,13 @@ class OfflineViolationStorage {
 
   Future<OfflineViolationSyncResult> _syncAllPendingInternal(
     StaffRepository staffRepo,
+    bool force,
   ) async {
-    final pending = getDrafts().where((d) => d.syncStatus != 'synced').toList();
+    final drafts = getDrafts(); // ném OfflineDraftReadException nếu hỏng
+    final now = _now();
+    final pending = force
+        ? drafts.where((d) => d.syncStatus != 'synced').toList()
+        : drafts.where((d) => d.isAutoSyncEligibleAt(now)).toList();
     if (pending.isEmpty) {
       return const OfflineViolationSyncResult(
         totalAttempted: 0,
@@ -182,11 +213,22 @@ class OfflineViolationStorage {
       } catch (e) {
         failed++;
         lastError = e.toString();
+        final retryable = OfflineRetryPolicy.isRetryable(e);
+        final attempts = draft.attempts + 1;
+        final nextRetryAt = retryable
+            ? OfflineRetryPolicy.nextRetryAt(_now(), attempts)
+            : null;
         await saveDraft(
           draft.copyWith(
             idempotencyKey: idempotencyKey,
             syncStatus: 'failed',
             errorMessage: lastError,
+            attempts: attempts,
+            retryable: retryable,
+            nextRetryAt: nextRetryAt,
+            clearNextRetryAt: !retryable,
+            lastStatusCode: OfflineRetryPolicy.statusCodeOf(e),
+            clearLastStatusCode: OfflineRetryPolicy.statusCodeOf(e) == null,
           ),
         );
       }
@@ -211,40 +253,89 @@ final offlineViolationStorageProvider = Provider<OfflineViolationStorage>((
   return OfflineViolationStorage(prefs, ownerUserId: ownerUserId);
 });
 
-class OfflineViolationNotifier extends Notifier<List<OfflineViolationDraft>> {
+class OfflineViolationNotifier
+    extends Notifier<OfflineQueueState<OfflineViolationDraft>> {
   @override
-  List<OfflineViolationDraft> build() {
+  OfflineQueueState<OfflineViolationDraft> build() {
+    final storage = ref.watch(offlineViolationStorageProvider);
+    return _read(storage);
+  }
+
+  OfflineQueueState<OfflineViolationDraft> _read(
+    OfflineViolationStorage storage,
+  ) {
     try {
-      return ref.watch(offlineViolationStorageProvider).getDrafts();
-    } catch (_) {
-      return const [];
+      return OfflineQueueState(drafts: storage.getDrafts());
+    } on OfflineDraftReadException catch (e) {
+      return OfflineQueueState(readError: e);
     }
   }
 
-  int get pendingCount => state.where((d) => d.syncStatus != 'synced').length;
+  List<OfflineViolationDraft> get drafts => state.drafts;
+  int get pendingCount =>
+      state.drafts.where((d) => d.syncStatus != 'synced').length;
+  bool get hasReadError => state.hasReadError;
+
+  bool get hasAutoSyncEligible {
+    final storage = ref.read(offlineViolationStorageProvider);
+    return state.drafts.any((d) => d.isAutoSyncEligibleAt(storage.now));
+  }
+
+  /// Đọc lại hàng đợi (nút Thử lại khi UI đang báo lỗi đọc).
+  /// Nếu lỗi do thiếu khoá, thử khởi tạo lại khoá từ secure storage trước.
+  Future<void> reload() async {
+    try {
+      await OfflineDraftCipher.ensureInitialized();
+    } catch (_) {
+      // Đọc bên dưới sẽ trả lỗi chi tiết (OfflineDraftReadException).
+    }
+    state = _read(ref.read(offlineViolationStorageProvider));
+  }
 
   Future<void> saveDraft(OfflineViolationDraft draft) async {
     final storage = ref.read(offlineViolationStorageProvider);
-    await storage.saveDraft(draft);
-    state = storage.getDrafts();
+    try {
+      await storage.saveDraft(draft);
+      state = _read(storage);
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 
   Future<void> deleteDraft(String id) async {
     final storage = ref.read(offlineViolationStorageProvider);
-    await storage.deleteDraft(id);
-    state = storage.getDrafts();
+    try {
+      await storage.deleteDraft(id);
+      state = _read(storage);
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 
-  Future<OfflineViolationSyncResult> syncAll() async {
+  Future<OfflineViolationSyncResult> syncAll({bool force = false}) async {
     final storage = ref.read(offlineViolationStorageProvider);
     final staffRepo = ref.read(staffRepositoryProvider);
-    final result = await storage.syncAllPending(staffRepo);
-    state = storage.getDrafts();
-    return result;
+    try {
+      final result = await storage.syncAllPending(staffRepo, force: force);
+      state = _read(storage);
+      return result;
+    } on OfflineDraftReadException catch (e) {
+      state = OfflineQueueState(drafts: state.drafts, readError: e);
+      rethrow;
+    }
   }
 }
 
-final offlineViolationProvider =
-    NotifierProvider<OfflineViolationNotifier, List<OfflineViolationDraft>>(
-      OfflineViolationNotifier.new,
-    );
+final offlineViolationQueueProvider =
+    NotifierProvider<
+      OfflineViolationNotifier,
+      OfflineQueueState<OfflineViolationDraft>
+    >(OfflineViolationNotifier.new);
+
+/// Tương thích cũ: chỉ danh sách nháp. Khi lỗi đọc, dùng
+/// [offlineViolationQueueProvider] để biết `readError`.
+final offlineViolationProvider = Provider<List<OfflineViolationDraft>>(
+  (ref) => ref.watch(offlineViolationQueueProvider).drafts,
+);

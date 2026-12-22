@@ -2,7 +2,9 @@ part of 'utility_recording_screen.dart';
 
 extension _UtilityRecordingBuildSection on _UtilityRecordingScreenState {
   Widget _buildUtilityPage(BuildContext context) {
-    final offlineDrafts = ref.watch(offlineUtilityProvider);
+    final utilityQueue = ref.watch(offlineUtilityQueueProvider);
+    final offlineDrafts = utilityQueue.drafts;
+    final offlineReadError = utilityQueue.readError;
     final pendingCount = offlineDrafts
         .where((d) => d.syncStatus != 'synced')
         .length;
@@ -21,10 +23,16 @@ extension _UtilityRecordingBuildSection on _UtilityRecordingScreenState {
               IconButton(
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 padding: const EdgeInsets.all(12),
-                tooltip: 'Hàng đợi ngoại tuyến ($pendingCount)',
+                tooltip: offlineReadError != null
+                    ? 'Lỗi đọc hàng đợi ngoại tuyến'
+                    : 'Hàng đợi ngoại tuyến ($pendingCount)',
                 icon: Icon(
-                  Icons.cloud_queue_rounded,
-                  color: pendingCount > 0
+                  offlineReadError != null
+                      ? Icons.error_outline_rounded
+                      : Icons.cloud_queue_rounded,
+                  color: offlineReadError != null
+                      ? AppTheme.dangerText
+                      : pendingCount > 0
                       ? AppTheme.warningText
                       : AppTheme.textMuted,
                 ),
@@ -77,6 +85,61 @@ extension _UtilityRecordingBuildSection on _UtilityRecordingScreenState {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (offlineReadError != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.dangerBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.dangerText.withAlpha(60)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        color: AppTheme.dangerText,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Không đọc được hàng đợi ngoại tuyến',
+                          style: AppTheme.tabularNums(
+                            const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              color: AppTheme.dangerText,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    offlineReadError.message,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.dangerText,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => ref
+                          .read(offlineUtilityQueueProvider.notifier)
+                          .reload(),
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: const Text('Thử lại'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (pendingCount > 0)
             Container(
               margin: const EdgeInsets.only(bottom: 12),
@@ -854,20 +917,31 @@ extension _UtilityRecordingBuildSection on _UtilityRecordingScreenState {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Ước tính tổng tiền:',
-                    style: TextStyle(
-                      color: AppTheme.textMutedOnDark,
-                      fontSize: 12,
+                  const Expanded(
+                    child: Text(
+                      'Ước tính tổng tiền:',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: AppTheme.textMutedOnDark,
+                        fontSize: 12,
+                      ),
                     ),
                   ),
-                  Text(
-                    CurrencyFormatter.formatVnd(_calculatedTotal),
-                    style: AppTheme.tabularNums(
-                      const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        CurrencyFormatter.formatVnd(_calculatedTotal),
+                        style: AppTheme.tabularNums(
+                          const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                       ),
                     ),
                   ),

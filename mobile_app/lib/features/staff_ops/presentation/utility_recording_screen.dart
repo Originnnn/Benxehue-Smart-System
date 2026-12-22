@@ -44,6 +44,7 @@ class _UtilityRecordingScreenState
   Future<Uint8List>? _meterPhotoBytesFuture;
   String? _meterPhotoStoredPath;
   String? _submitIdempotencyKey;
+  String? _editingDraftId;
 
   final ImagePicker _picker = ImagePicker();
 
@@ -353,6 +354,27 @@ class _UtilityRecordingScreenState
       setState(() => _isSubmitting = false);
       HapticFeedback.heavyImpact();
 
+      final editedId = _editingDraftId;
+      if (editedId != null) {
+        _editingDraftId = null;
+        try {
+          await ref
+              .read(offlineUtilityQueueProvider.notifier)
+              .deleteDraft(editedId);
+        } on OfflineDraftReadException catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Đã gửi thành công nhưng chưa xoá được bản nháp cũ: ${e.message}',
+                ),
+              ),
+            );
+          }
+        }
+      }
+
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -484,6 +506,7 @@ class _UtilityRecordingScreenState
   }
 
   void _populateFromDraft(OfflineUtilityDraft draft) {
+    _editingDraftId = draft.id;
     _submitIdempotencyKey = draft.idempotencyKey.isNotEmpty
         ? draft.idempotencyKey
         : null;
@@ -535,7 +558,7 @@ class _UtilityRecordingScreenState
     }
 
     final draft = OfflineUtilityDraft(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: _editingDraftId ?? DateTime.now().millisecondsSinceEpoch.toString(),
       idempotencyKey:
           idempotencyKey ?? generateClientIdempotencyKey(prefix: 'utility'),
       contractId: _preview?.contractId ?? 0,
@@ -559,7 +582,19 @@ class _UtilityRecordingScreenState
       syncStatus: 'pending',
     );
 
-    await ref.read(offlineUtilityProvider.notifier).saveDraft(draft);
+    try {
+      await ref.read(offlineUtilityQueueProvider.notifier).saveDraft(draft);
+    } on OfflineDraftReadException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppTheme.dangerText,
+          content: Text('Không lưu được bản nháp: ${e.message}'),
+        ),
+      );
+      return;
+    }
+    _editingDraftId = draft.id;
     HapticFeedback.lightImpact();
 
     if (!mounted) return;

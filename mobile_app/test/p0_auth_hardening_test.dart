@@ -629,6 +629,9 @@ void main() {
       addTearDown(container.dispose);
 
       await container.read(authControllerProvider.notifier).logout();
+      await container
+          .read(authControllerProvider.notifier)
+          .waitForBackgroundTasks();
 
       expect(repo.logoutCalls, 1);
       expect(adapter.lastOptions?.uri.path, '/api/v1/devices/detach-token');
@@ -663,8 +666,9 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      container.read(authControllerProvider.notifier).handleUnauthorized();
-      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final notifier = container.read(authControllerProvider.notifier);
+      notifier.handleUnauthorized();
+      await notifier.waitForBackgroundTasks();
 
       expect(adapter.lastOptions?.uri.path, '/api/v1/devices/detach-token');
       expect(
@@ -721,9 +725,16 @@ class _ExpirableAuthController extends _InitialAuthController {
 
 class _LogoutSpyRepository extends Fake implements AuthRepository {
   int logoutCalls = 0;
+  String? lastAuthToken;
 
   @override
   Future<void> logout() async {
     logoutCalls++;
+  }
+
+  @override
+  Future<void> logoutWithToken(String? authToken) async {
+    logoutCalls++;
+    lastAuthToken = authToken;
   }
 }

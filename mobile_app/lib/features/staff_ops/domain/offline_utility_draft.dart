@@ -20,6 +20,10 @@ class OfflineUtilityDraft {
     required this.recordedAt,
     this.syncStatus = 'pending',
     this.errorMessage,
+    this.attempts = 0,
+    this.nextRetryAt,
+    this.retryable = true,
+    this.lastStatusCode,
   });
 
   final String id;
@@ -41,6 +45,10 @@ class OfflineUtilityDraft {
   /// 'pending', 'synced', 'failed'
   final String syncStatus;
   final String? errorMessage;
+  final int attempts;
+  final DateTime? nextRetryAt;
+  final bool retryable;
+  final int? lastStatusCode;
 
   double get electricityUsage => UtilityMeterMath.usage(
     oldIndex: electricityOldIndex,
@@ -53,6 +61,13 @@ class OfflineUtilityDraft {
     newIndex: waterNewIndex,
     isMeterReset: isMeterReset,
   );
+
+  /// Có đủ điều kiện để auto-sync thử lại ở thời điểm [now] không.
+  bool isAutoSyncEligibleAt(DateTime now) {
+    if (syncStatus == 'synced' || !retryable) return false;
+    final next = nextRetryAt;
+    return next == null || !next.isAfter(now);
+  }
 
   OfflineUtilityDraft copyWith({
     String? id,
@@ -72,6 +87,13 @@ class OfflineUtilityDraft {
     DateTime? recordedAt,
     String? syncStatus,
     String? errorMessage,
+    bool clearErrorMessage = false,
+    int? attempts,
+    DateTime? nextRetryAt,
+    bool clearNextRetryAt = false,
+    bool? retryable,
+    int? lastStatusCode,
+    bool clearLastStatusCode = false,
   }) {
     return OfflineUtilityDraft(
       id: id ?? this.id,
@@ -90,7 +112,15 @@ class OfflineUtilityDraft {
       photoPath: photoPath ?? this.photoPath,
       recordedAt: recordedAt ?? this.recordedAt,
       syncStatus: syncStatus ?? this.syncStatus,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: clearErrorMessage
+          ? null
+          : (errorMessage ?? this.errorMessage),
+      attempts: attempts ?? this.attempts,
+      nextRetryAt: clearNextRetryAt ? null : (nextRetryAt ?? this.nextRetryAt),
+      retryable: retryable ?? this.retryable,
+      lastStatusCode: clearLastStatusCode
+          ? null
+          : (lastStatusCode ?? this.lastStatusCode),
     );
   }
 
@@ -113,6 +143,10 @@ class OfflineUtilityDraft {
       'recorded_at': recordedAt.toIso8601String(),
       'sync_status': syncStatus,
       'error_message': errorMessage,
+      'attempts': attempts,
+      'next_retry_at': nextRetryAt?.toIso8601String(),
+      'retryable': retryable,
+      'last_status_code': lastStatusCode,
     };
   }
 
@@ -139,6 +173,12 @@ class OfflineUtilityDraft {
           : DateTime.now(),
       syncStatus: (json['sync_status'] ?? 'pending').toString(),
       errorMessage: json['error_message'] as String?,
+      attempts: (json['attempts'] as num?)?.toInt() ?? 0,
+      nextRetryAt: json['next_retry_at'] != null
+          ? DateTime.tryParse(json['next_retry_at'].toString())
+          : null,
+      retryable: json['retryable'] as bool? ?? true,
+      lastStatusCode: (json['last_status_code'] as num?)?.toInt(),
     );
   }
 }
