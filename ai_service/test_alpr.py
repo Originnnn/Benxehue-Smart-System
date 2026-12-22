@@ -4464,6 +4464,11 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
 
         root = Path(__file__).resolve().parent.parent
         yaml_path = root / "datasets" / "hue_bus_station_field" / "yolo_plate_crop_night_holdout" / "data.yaml"
+        if not yaml_path.is_file():
+            self.skipTest(
+                "datasets/ không được version trong git (690 MB, gitignored) — clean clone thiếu "
+                "holdout data.yaml; provision theo dataset_manifest.json (Phase 0 FR-03.3)."
+            )
         text = yaml_path.read_text(encoding="utf-8")
         self.assertIn("EVAL ONLY", text)
         cfg = yaml.safe_load(text)
@@ -4480,6 +4485,11 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
 
         root = Path(__file__).resolve().parent.parent
         manifest = _json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+        if not (root / "datasets").is_dir():
+            self.skipTest(
+                "datasets/ không có trong clean clone (690 MB, gitignored) — "
+                "xem dataset_manifest.json để provision; Phase 0 FR-03.3."
+            )
         datasets = manifest["datasets"]
         self.assertIn("hue_bus_station_field/yolo_plate_crop_night_holdout", datasets)
         holdout = datasets["hue_bus_station_field/yolo_plate_crop_night_holdout"]

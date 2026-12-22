@@ -3,12 +3,78 @@ name: Governance Gate
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   governance:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
       - name: Verify governance files and invariants
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify_governance.ps1
+
+  harness:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: bcmath, ctype, curl, dom, fileinfo, gd, mbstring, openssl, pdo_sqlite, sqlite3, tokenizer, xml, zip, zlib
+          coverage: none
+          tools: composer:v2
+
+      - name: Install backend dependencies
+        working-directory: kiosk_rental
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Backend tests (harness)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Backend
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install Python dependencies (AI + Edge)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-train.txt
+
+      - name: AI tests (harness)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service AI
+
+      - name: Edge tests (harness)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Edge
+
+      - name: Setup Flutter 3.44.0
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+          cache: true
+
+      - name: Install mobile dependencies
+        working-directory: mobile_app
+        run: flutter pub get
+
+      - name: Mobile tests (harness)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Mobile
