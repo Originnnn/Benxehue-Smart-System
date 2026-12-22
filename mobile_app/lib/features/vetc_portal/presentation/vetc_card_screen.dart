@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/enum_labels.dart';
+import '../../auth/application/auth_controller.dart';
 import '../data/vetc_repository.dart';
 import '../domain/vetc_models.dart';
 import 'parking_session_detail_screen.dart';
@@ -40,6 +42,12 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
   bool _isLoadingTx = false;
   String? _errorMessage;
 
+  bool get _canTopupWallet {
+    final capabilities = ref.read(authControllerProvider).session?.capabilities;
+    return capabilities?.canTopupFleetWallets == true &&
+        (_bundle?.wallet.canTopup ?? false);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -60,11 +68,16 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
     try {
       final repo = ref.read(vetcRepositoryProvider);
       final VetcCardBundle loaded;
-      if (widget.isAuthenticated && (widget.walletId != null || _bundle != null)) {
+      if (widget.isAuthenticated &&
+          (widget.walletId != null || _bundle != null)) {
         final targetId = widget.walletId ?? _bundle!.wallet.id;
         loaded = await repo.fetchFleetWalletDetail(targetId);
       } else {
-        final key = widget.lookupKeyword ?? _bundle?.matchedVehicle?.plateNumber ?? _bundle?.wallet.walletCode ?? '';
+        final key =
+            widget.lookupKeyword ??
+            _bundle?.matchedVehicle?.plateNumber ??
+            _bundle?.wallet.walletCode ??
+            '';
         loaded = await repo.lookupPublic(key);
       }
 
@@ -83,7 +96,9 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = e is ApiException ? e.message : 'Không tải được dữ liệu Ví VETC.';
+        _errorMessage = e is ApiException
+            ? e.message
+            : 'Không tải được dữ liệu Ví VETC.';
       });
     }
   }
@@ -107,10 +122,9 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
 
     setState(() => _isLoadingTx = true);
     try {
-      final page = await ref.read(vetcRepositoryProvider).fetchFleetTransactions(
-            bundle.wallet.id,
-            type: type,
-          );
+      final page = await ref
+          .read(vetcRepositoryProvider)
+          .fetchFleetTransactions(bundle.wallet.id, type: type);
       if (!mounted) return;
       setState(() {
         _filteredTransactions = page.items;
@@ -120,7 +134,9 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
       if (!mounted) return;
       setState(() => _isLoadingTx = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e is ApiException ? e.message : 'Lỗi tải giao dịch')),
+        SnackBar(
+          content: Text(e is ApiException ? e.message : 'Lỗi tải giao dịch'),
+        ),
       );
     }
   }
@@ -128,13 +144,23 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
   void _openTopupSheet() {
     final bundle = _bundle;
     if (bundle == null) return;
+    if (!_canTopupWallet) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Chế độ quản trị chỉ được xem ví, không tạo QR nạp tiền.',
+          ),
+        ),
+      );
+      return;
+    }
 
     showVietQrTopupSheet(
       context: context,
       wallet: bundle.wallet,
-      isAuthenticated: widget.isAuthenticated,
-      plateNumber: bundle.matchedVehicle?.plateNumber,
-      initialQr: bundle.topupQr,
+      // Chỉ tài khoản fleet sở hữu ví mới vào được nhánh này; khi đó dùng
+      // endpoint fleet theo walletId để server tự xác định đích tiền.
+      isAuthenticated: true,
       onTopupCompleted: _reloadAll,
     );
   }
@@ -142,6 +168,7 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
   @override
   Widget build(BuildContext context) {
     final bundle = _bundle;
+    final canTopup = _canTopupWallet;
 
     return DefaultTabController(
       length: 3,
@@ -152,11 +179,11 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
             style: const TextStyle(fontWeight: FontWeight.w700),
           ),
           actions: [
-            if (bundle != null)
+            if (bundle != null && canTopup)
               IconButton(
                 tooltip: 'Nạp VietQR',
                 onPressed: _openTopupSheet,
-                icon: const Icon(Icons.qr_code_2, color: AppTheme.vetcGreen),
+                icon: const Icon(Icons.qr_code_2, color: AppTheme.brandEmerald),
               ),
             IconButton(
               tooltip: 'Làm mới dữ liệu',
@@ -182,23 +209,25 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, color: AppTheme.dangerRed, size: 48),
+              const Icon(
+                Icons.error_outline,
+                color: AppTheme.dangerText,
+                size: 48,
+              ),
               const SizedBox(height: 12),
               Text(
                 _errorMessage ?? 'Không có dữ liệu Ví VETC.',
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: _reloadAll,
-                child: const Text('Thử lại'),
-              ),
+              FilledButton(onPressed: _reloadAll, child: const Text('Thử lại')),
             ],
           ),
         ),
       );
     }
 
+    final canTopup = _canTopupWallet;
     return NestedScrollView(
       headerSliverBuilder: (context, _) => [
         SliverToBoxAdapter(
@@ -210,7 +239,7 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                 VetcCardWidget(
                   wallet: bundle.wallet,
                   matchedPlate: bundle.matchedVehicle?.plateNumber,
-                  onTopupTap: _openTopupSheet,
+                  onTopupTap: canTopup ? _openTopupSheet : null,
                 ),
                 const SizedBox(height: 10),
                 _buildQuickMetaBanner(bundle),
@@ -222,9 +251,9 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
           pinned: true,
           delegate: _StickyTabBarDelegate(
             TabBar(
-              labelColor: AppTheme.vetcGreen,
-              unselectedLabelColor: const Color(0xFF64748B),
-              indicatorColor: AppTheme.vetcGreen,
+              labelColor: AppTheme.brandPrimary,
+              unselectedLabelColor: AppTheme.textMuted,
+              indicatorColor: AppTheme.brandPrimary,
               tabs: [
                 Tab(text: 'Giao dịch (${_filteredTransactions.length})'),
                 Tab(text: 'Đội xe (${bundle.vehicles.length})'),
@@ -245,6 +274,11 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
   }
 
   Widget _buildQuickMetaBanner(VetcCardBundle bundle) {
+    final isManaged =
+        widget.isAuthenticated && !bundle.wallet.isOwnedByCurrentUser;
+    final ownerLabel = bundle.wallet.ownerName?.isNotEmpty == true
+        ? bundle.wallet.ownerName!
+        : bundle.wallet.operatorName;
     return Row(
       children: [
         Expanded(
@@ -253,22 +287,35 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+              border: Border.all(color: AppTheme.slate200),
             ),
             child: Row(
               children: [
                 Icon(
-                  widget.isAuthenticated ? Icons.verified_user : Icons.visibility_outlined,
+                  isManaged
+                      ? Icons.admin_panel_settings_outlined
+                      : (widget.isAuthenticated
+                            ? Icons.verified_user
+                            : Icons.visibility_outlined),
                   size: 16,
-                  color: widget.isAuthenticated ? AppTheme.vetcGreen : AppTheme.hueBlue,
+                  color: isManaged
+                      ? AppTheme.warningText
+                      : (widget.isAuthenticated
+                            ? AppTheme.brandEmerald
+                            : AppTheme.brandPrimary),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    widget.isAuthenticated
-                        ? 'Đã xác thực Sanctum • Toàn quyền theo dõi đội xe'
-                        : 'Chế độ Tra cứu nhanh • Đã ẩn bớt SĐT đại diện',
-                    style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                    isManaged
+                        ? 'Đang quản trị ví của $ownerLabel • Chỉ xem'
+                        : (widget.isAuthenticated
+                              ? 'Đã xác thực • Toàn quyền theo dõi đội xe'
+                              : 'Chế độ Tra cứu nhanh • Đã ẩn bớt SĐT đại diện'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.slate600,
+                    ),
                   ),
                 ),
               ],
@@ -313,7 +360,7 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
               ? const Center(
                   child: Text(
                     'Chưa có giao dịch phù hợp.',
-                    style: TextStyle(color: Color(0xFF64748B)),
+                    style: TextStyle(color: AppTheme.textMuted),
                   ),
                 )
               : RefreshIndicator(
@@ -326,14 +373,16 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                     itemBuilder: (context, index) {
                       final tx = _filteredTransactions[index];
                       final amountPrefix = tx.isCredit ? '+' : '-';
-                      final amountColor = tx.isCredit ? AppTheme.vetcGreen : const Color(0xFFDC2626);
+                      final amountColor = tx.isCredit
+                          ? AppTheme.brandPrimary
+                          : AppTheme.dangerText;
 
                       return Card(
                         child: ListTile(
                           leading: CircleAvatar(
                             backgroundColor: tx.isCredit
-                                ? const Color(0xFFECFDF5)
-                                : const Color(0xFFFEF2F2),
+                                ? AppTheme.brandPrimaryLight
+                                : AppTheme.dangerBg,
                             child: Icon(
                               tx.isCredit ? Icons.south_west : Icons.north_east,
                               color: amountColor,
@@ -342,7 +391,10 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                           ),
                           title: Text(
                             tx.typeLabel,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
                           ),
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -360,7 +412,10 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                                   if (tx.plateNumber != null) tx.plateNumber!,
                                   tx.createdAtFormatted,
                                 ].where((e) => e.isNotEmpty).join(' • '),
-                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                             ],
                           ),
@@ -370,16 +425,27 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                             children: [
                               Text(
                                 '$amountPrefix${CurrencyFormatter.formatVnd(tx.amount)}',
-                                style: TextStyle(
-                                  color: amountColor,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.tabularNums(
+                                  TextStyle(
+                                    color: amountColor,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 'Sau GD: ${CurrencyFormatter.formatVnd(tx.balanceAfter)}',
-                                style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.tabularNums(
+                                  const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.textMuted,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -398,7 +464,7 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
       return const Center(
         child: Text(
           'Chưa có phương tiện gắn vào ví này.',
-          style: TextStyle(color: Color(0xFF64748B)),
+          style: TextStyle(color: AppTheme.textMuted),
         ),
       );
     }
@@ -430,31 +496,36 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                 );
               },
               leading: CircleAvatar(
-                backgroundColor: const Color(0xFFE0F2FE),
-                child: const Icon(Icons.directions_bus, color: AppTheme.hueBlue),
+                backgroundColor: AppTheme.brandPrimaryLight,
+                child: const Icon(
+                  Icons.directions_bus,
+                  color: AppTheme.brandPrimary,
+                ),
               ),
               title: Text(
                 vehicle.plateNumber,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                'Loại xe: ${vehicle.vehicleType} • RFID: $shortEpc',
+                'Loại xe: ${EnumLabels.vehicleType(vehicle.vehicleType)} • RFID: $shortEpc',
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: Chip(
                 label: Text(
-                  vehicle.rfidTag?.tagStatus == 'active' ? 'RFID Active' : 'Chưa kích hoạt',
+                  vehicle.rfidTag?.tagStatus == 'active'
+                      ? 'Thẻ RFID hoạt động'
+                      : 'Chưa kích hoạt',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: vehicle.rfidTag?.tagStatus == 'active'
-                        ? const Color(0xFF047857)
-                        : const Color(0xFF64748B),
+                        ? AppTheme.brandPrimaryDark
+                        : AppTheme.textMuted,
                   ),
                 ),
                 backgroundColor: vehicle.rfidTag?.tagStatus == 'active'
-                    ? const Color(0xFFECFDF5)
-                    : const Color(0xFFF1F5F9),
+                    ? AppTheme.brandPrimaryLight
+                    : AppTheme.slate100,
               ),
             ),
           );
@@ -468,7 +539,7 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
       return const Center(
         child: Text(
           'Chưa ghi nhận lượt xe ra/vào gần đây.',
-          style: TextStyle(color: Color(0xFF64748B)),
+          style: TextStyle(color: AppTheme.textMuted),
         ),
       );
     }
@@ -504,32 +575,53 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
                 );
               },
               leading: CircleAvatar(
-                backgroundColor: verified ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7),
+                backgroundColor: verified
+                    ? AppTheme.brandPrimaryLight
+                    : AppTheme.warningBg,
                 child: Icon(
                   verified ? Icons.verified : Icons.camera_alt_outlined,
-                  color: verified ? AppTheme.vetcGreen : const Color(0xFFD97706),
+                  color: verified
+                      ? AppTheme.brandEmerald
+                      : AppTheme.warningText,
                   size: 20,
                 ),
               ),
               title: Row(
                 children: [
-                  Text(
-                    p.plateNumber,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  Flexible(
+                    child: Text(
+                      p.plateNumber,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: verified ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      verified ? 'Khớp RFID + AI' : p.fusionStatus,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: verified ? const Color(0xFF047857) : const Color(0xFF475569),
+                  Semantics(
+                    label:
+                        'Đối soát: ${EnumLabels.fusionStatus(p.fusionStatus)}',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: verified
+                            ? AppTheme.brandPrimaryLight
+                            : AppTheme.slate100,
+                        borderRadius: BorderRadius.circular(
+                          AppTheme.radiusSmall,
+                        ),
+                      ),
+                      child: Text(
+                        EnumLabels.fusionStatus(p.fusionStatus),
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: verified
+                              ? AppTheme.brandPrimaryDark
+                              : AppTheme.slate600,
+                        ),
                       ),
                     ),
                   ),
@@ -541,9 +633,13 @@ class _VetcCardScreenState extends ConsumerState<VetcCardScreen> {
               ),
               trailing: Text(
                 CurrencyFormatter.formatVnd(p.parkingFee),
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF0F172A),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTheme.tabularNums(
+                  const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.darkSlate,
+                  ),
                 ),
               ),
             ),
@@ -566,13 +662,15 @@ class _StickyTabBarDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => _tabBar.preferredSize.height;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    return Container(
-      color: Colors.white,
-      child: _tabBar,
-    );
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    return Container(color: Colors.white, child: _tabBar);
   }
 
   @override
-  bool shouldRebuild(covariant _StickyTabBarDelegate oldDelegate) => oldDelegate._tabBar != _tabBar;
+  bool shouldRebuild(covariant _StickyTabBarDelegate oldDelegate) =>
+      oldDelegate._tabBar != _tabBar;
 }

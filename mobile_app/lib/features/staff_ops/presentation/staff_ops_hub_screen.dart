@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/enum_labels.dart';
 import '../../auth/application/auth_controller.dart';
 import '../data/staff_repository.dart';
 import '../domain/staff_models.dart';
@@ -23,6 +25,13 @@ class StaffOpsHubScreen extends ConsumerStatefulWidget {
 class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
   GateMonitorSummary? _liveSummary;
   bool _isLoadingStats = false;
+  String? _statsError;
+  DateTime? _lastStatsSuccessAt;
+
+  String _formatClock(DateTime value) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(value.hour)}:${two(value.minute)}:${two(value.second)}';
+  }
 
   @override
   void initState() {
@@ -31,17 +40,30 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
   }
 
   Future<void> _loadLiveStats() async {
-    setState(() => _isLoadingStats = true);
+    setState(() {
+      _isLoadingStats = true;
+      _statsError = null;
+    });
     try {
-      final data = await ref.read(staffRepositoryProvider).fetchGateMonitorLive();
+      final data = await ref
+          .read(staffRepositoryProvider)
+          .fetchGateMonitorLive();
       if (!mounted) return;
       setState(() {
         _liveSummary = data;
         _isLoadingStats = false;
+        _statsError = null;
+        _lastStatsSuccessAt = DateTime.now();
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoadingStats = false);
+      setState(() {
+        _liveSummary = null;
+        _isLoadingStats = false;
+        _statsError = e is ApiException
+            ? e.message
+            : 'Không tải được dữ liệu cổng.';
+      });
     }
   }
 
@@ -50,7 +72,9 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppTheme.radiusSheet),
+        ),
       ),
       builder: (ctx) => DraggableScrollableSheet(
         expand: false,
@@ -66,13 +90,20 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
               return Center(
                 child: Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text('Không tải được nhật ký ca trực: ${snapshot.error}', textAlign: TextAlign.center),
+                  child: Text(
+                    'Không tải được nhật ký ca trực: ${snapshot.error}',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               );
             }
             final data = snapshot.data ?? const {};
-            final bills = (data['utility_bills'] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
-            final violations = (data['violations'] as List? ?? const []).whereType<Map<String, dynamic>>().toList();
+            final bills = (data['utility_bills'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .toList();
+            final violations = (data['violations'] as List? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .toList();
 
             return ListView(
               controller: scrollCtrl,
@@ -80,36 +111,106 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
               children: [
                 const Text(
                   'Nhật Ký Tác Nghiệp Gần Đây',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppTheme.darkSlate),
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.darkSlate,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                Text('Chốt số điện nước (${bills.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(
+                  'Chốt số điện nước (${bills.length})',
+                  style: AppTheme.tabularNums(
+                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
                 const SizedBox(height: 6),
                 if (bills.isEmpty)
-                  const Text('Chưa có hóa đơn điện nước nào gần đây.', style: TextStyle(color: AppTheme.textMuted, fontSize: 12))
+                  const Text(
+                    'Chưa có hóa đơn điện nước nào gần đây.',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                  )
                 else
-                  ...bills.map((b) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.electric_bolt, color: AppTheme.brandAmber),
-                        title: Text('${b['kiosk_code'] ?? "Kiosk"} • ${b['billing_period'] ?? ""}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        subtitle: Text('Mã: ${b['reference_code'] ?? "--"} • ${b['status'] ?? ""}', style: const TextStyle(fontSize: 11.5)),
-                        trailing: Text(CurrencyFormatter.formatVnd((b['total_amount'] as num?)?.toDouble() ?? 0), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                      )),
+                  ...bills.map((b) {
+                    final billingPeriod =
+                        (b['billing_period'] ?? b['billing_month'] ?? '')
+                            .toString();
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.electric_bolt,
+                        color: AppTheme.warningText,
+                      ),
+                      title: Text(
+                        '${b['kiosk_code'] ?? "Kiosk"} • $billingPeriod',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Mã: ${b['reference_code'] ?? "--"} • ${EnumLabels.billStatus(b['status']?.toString())}',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      trailing: Text(
+                        CurrencyFormatter.formatVnd(
+                          (b['total_amount'] as num?)?.toDouble() ?? 0,
+                        ),
+                        style: AppTheme.tabularNums(
+                          const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
                 const Divider(height: 24),
-                Text('Biên bản vi phạm (${violations.length})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(
+                  'Biên bản vi phạm (${violations.length})',
+                  style: AppTheme.tabularNums(
+                    const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                ),
                 const SizedBox(height: 6),
                 if (violations.isEmpty)
-                  const Text('Chưa có biên bản vi phạm nào gần đây.', style: TextStyle(color: AppTheme.textMuted, fontSize: 12))
+                  const Text(
+                    'Chưa có biên bản vi phạm nào gần đây.',
+                    style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                  )
                 else
-                  ...violations.map((v) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.assignment_late, color: AppTheme.brandDanger),
-                        title: Text('${v['title'] ?? "Biên bản"}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                        subtitle: Text('${v['kiosk_code'] ?? "Hiện trường"} • ${v['created_at_formatted'] ?? ""}', style: const TextStyle(fontSize: 11.5)),
-                        trailing: Text('${v['status'] ?? ""}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
-                      )),
+                  ...violations.map((v) {
+                    final createdAt =
+                        (v['created_at_formatted'] ?? v['created_at'] ?? '')
+                            .toString();
+                    return ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(
+                        Icons.assignment_late,
+                        color: AppTheme.dangerText,
+                      ),
+                      title: Text(
+                        '${v['title'] ?? "Biên bản"}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${v['kiosk_code'] ?? "Hiện trường"} • $createdAt',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      trailing: Text(
+                        EnumLabels.violationStatus(v['status']?.toString()),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    );
+                  }),
               ],
             );
           },
@@ -132,7 +233,9 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
   String _getInitials(String name) {
     final parts = name.trim().split(RegExp(r'\s+'));
     if (parts.isEmpty || parts[0].isEmpty) return 'NV';
-    if (parts.length == 1) return parts[0].substring(0, parts[0].length.clamp(1, 2)).toUpperCase();
+    if (parts.length == 1) {
+      return parts[0].substring(0, parts[0].length.clamp(1, 2)).toUpperCase();
+    }
     return (parts.first[0] + parts.last[0]).toUpperCase();
   }
 
@@ -141,14 +244,27 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
     final authState = ref.watch(authControllerProvider);
     final session = authState.session;
     final user = session?.user;
-    final staffName = (user != null && user.name.isNotEmpty) ? user.name : 'Cán bộ Điều độ Bến';
-    final staffCode = user?.employeeCode ?? (user?.id != null ? 'NV-${user!.id}' : 'NV-8821');
+    final staffName = (user != null && user.name.isNotEmpty)
+        ? user.name
+        : 'Cán bộ Điều độ Bến';
+    final staffCode =
+        user?.employeeCode ?? (user?.id != null ? 'NV-${user!.id}' : '--');
     final department = user?.department ?? 'Cán bộ Điều độ & An ninh';
     final initials = _getInitials(staffName);
 
-    final inYard = _liveSummary?.vehiclesInYard ?? 0;
-    final todayExits = _liveSummary?.todayExits ?? 0;
-    final ratio = (inYard / 200).clamp(0.0, 1.0);
+    final statsAvailable = _liveSummary != null;
+    final inYardText = statsAvailable
+        ? '${_liveSummary!.vehiclesInYard}'
+        : '--';
+    final todayExitsText = statsAvailable
+        ? '${_liveSummary!.todayExits}'
+        : '--';
+    final todayEntriesText = statsAvailable
+        ? '${_liveSummary!.todayEntries}'
+        : '--';
+    final statsLabel = _statsError != null
+        ? 'MẤT KẾT NỐI'
+        : (statsAvailable ? 'TRỰC TUYẾN' : 'ĐANG NỐI...');
 
     return Scaffold(
       backgroundColor: AppTheme.surfaceBg,
@@ -163,14 +279,25 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: AppTheme.brandPrimary,
+                    ),
                   )
                 : const Icon(Icons.refresh),
             onPressed: () async {
               await _loadLiveStats();
               if (context.mounted) {
+                final error = _statsError;
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Đã cập nhật trạng thái thiết bị & cổng bến.')),
+                  SnackBar(
+                    content: Text(
+                      error == null
+                          ? 'Đã cập nhật trạng thái thiết bị & cổng bến.'
+                          : 'Không cập nhật được dữ liệu cổng: $error',
+                    ),
+                    backgroundColor: error == null ? null : AppTheme.dangerText,
+                  ),
                 );
               }
             },
@@ -188,20 +315,22 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                ],
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                border: Border.all(color: AppTheme.slate200),
+                boxShadow: AppTheme.cardShadow,
               ),
               child: Row(
                 children: [
                   CircleAvatar(
                     radius: 20,
-                    backgroundColor: const Color(0xFF0F172A),
+                    backgroundColor: AppTheme.darkSlate,
                     child: Text(
                       initials,
-                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -211,40 +340,65 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
                       children: [
                         Text(
                           department,
-                          style: const TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                         Text(
                           '$staffName ($staffCode)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFF0B1C30),
+                            color: AppTheme.darkSlate,
                             fontWeight: FontWeight.w800,
                             fontSize: 13.5,
                           ),
                         ),
                         const SizedBox(height: 2),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFECFDF5),
-                            borderRadius: BorderRadius.circular(4),
+                            color: AppTheme.brandPrimaryLight,
+                            borderRadius: BorderRadius.circular(
+                              AppTheme.radiusSmall,
+                            ),
                           ),
                           child: Text(
                             '${_getCurrentShift()} • Bến xe Phía Nam TP. Huế',
-                            style: const TextStyle(color: Color(0xFF047857), fontSize: 9.5, fontWeight: FontWeight.w700),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppTheme.brandPrimaryDark,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ],
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(6),
+                      color: AppTheme.brandPrimaryLight,
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                     ),
                     child: const Text(
                       'Vận hành',
-                      style: TextStyle(color: Color(0xFF1D4ED8), fontSize: 10, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        color: AppTheme.brandPrimary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],
@@ -252,61 +406,88 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             ),
             const SizedBox(height: 8),
 
+            if (_statsError != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.dangerBg,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                  border: Border.all(color: AppTheme.dangerText.withAlpha(80)),
+                ),
+                child: Text(
+                  'Không tải được dữ liệu cổng: $_statsError',
+                  style: const TextStyle(color: AppTheme.dangerText),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ] else if (_lastStatsSuccessAt != null) ...[
+              Text(
+                'Dữ liệu cổng cập nhật lúc ${_formatClock(_lastStatsSuccessAt!)}',
+                style: const TextStyle(fontSize: 10, color: AppTheme.textMuted),
+              ),
+              const SizedBox(height: 4),
+            ],
             // Station Realtime Stats (Dynamic Gate Live Stats)
             Row(
               children: [
                 Expanded(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                      ],
+                      border: Border.all(color: AppTheme.slate200),
+                      boxShadow: AppTheme.cardShadow,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'XE TRONG BẾN',
-                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF64748B)),
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                         const SizedBox(height: 1),
                         Text.rich(
                           TextSpan(
                             children: [
                               TextSpan(
-                                text: '$inYard',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF006C53),
-                                  fontFamily: 'monospace',
+                                text: inYardText,
+                                style: AppTheme.tabularNums(
+                                  const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.brandPrimary,
+                                  ),
                                 ),
                               ),
                               const TextSpan(
-                                text: '/200',
-                                style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontWeight: FontWeight.bold),
+                                text: ' xe',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppTheme.textMuted,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(2),
-                          child: LinearProgressIndicator(
-                            value: ratio,
-                            backgroundColor: const Color(0xFFF1F5F9),
-                            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF10B981)),
-                            minHeight: 4,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 4),
                         Text(
-                          '${(ratio * 100).toStringAsFixed(0)}% công suất bãi đỗ',
-                          style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8)),
+                          statsAvailable
+                              ? 'Số liệu thực từ lần đồng bộ gần nhất'
+                              : 'Chưa có số liệu cổng',
+                          style: const TextStyle(
+                            fontSize: 9,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -315,53 +496,71 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                      ],
+                      border: Border.all(color: AppTheme.slate200),
+                      boxShadow: AppTheme.cardShadow,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
                           'XUẤT BẾN HÔM NAY',
-                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF64748B)),
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.textMuted,
+                          ),
                         ),
                         const SizedBox(height: 1),
                         Text.rich(
                           TextSpan(
                             children: [
                               TextSpan(
-                                text: '$todayExits',
-                                style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF2563EB),
-                                  fontFamily: 'monospace',
+                                text: todayExitsText,
+                                style: AppTheme.tabularNums(
+                                  const TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w900,
+                                    color: AppTheme.brandPrimary,
+                                  ),
                                 ),
                               ),
                               const TextSpan(
                                 text: ' lượt',
-                                style: TextStyle(fontSize: 10, color: Color(0xFF94A3B8), fontWeight: FontWeight.bold),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppTheme.textMuted,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Row(
+                        Row(
                           children: [
-                            Icon(Icons.check_circle_rounded, size: 11, color: Color(0xFF10B981)),
-                            SizedBox(width: 3),
+                            const Icon(
+                              Icons.login_rounded,
+                              size: 11,
+                              color: AppTheme.brandPrimary,
+                            ),
+                            const SizedBox(width: 3),
                             Expanded(
                               child: Text(
-                                '100% qua SmartGate',
+                                'Lượt vào hôm nay: $todayEntriesText',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 9, color: Color(0xFF059669), fontWeight: FontWeight.bold),
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: AppTheme.brandPrimary,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ],
@@ -374,16 +573,14 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             ),
             const SizedBox(height: 8),
 
-            // Barrier Gates Status Card (Dynamic IoT hardware state)
+            // Barrier Gates & AI Camera Status Card (Dynamic IoT hardware state)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                ],
+                border: Border.all(color: AppTheme.slate200),
+                boxShadow: AppTheme.cardShadow,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,19 +588,42 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'TRẠNG THÁI 4 CỔNG BARRIER',
-                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF475569), letterSpacing: 0.5),
+                      const Expanded(
+                        child: Text(
+                          'TRẠNG THÁI HỆ THỐNG CỔNG & CAMERA',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.slate600,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
                       ),
+                      const SizedBox(width: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 1,
+                        ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFECFDF5),
-                          borderRadius: BorderRadius.circular(4),
+                          color: _statsError != null
+                              ? AppTheme.dangerBg
+                              : AppTheme.brandPrimaryLight,
+                          borderRadius: BorderRadius.circular(
+                            AppTheme.radiusSmall,
+                          ),
                         ),
                         child: Text(
-                          _liveSummary != null ? 'ONLINE' : 'ĐANG NỐI...',
-                          style: const TextStyle(color: Color(0xFF047857), fontSize: 9, fontWeight: FontWeight.w900),
+                          statsLabel,
+                          style: TextStyle(
+                            color: _statsError != null
+                                ? AppTheme.dangerText
+                                : AppTheme.brandPrimaryDark,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                          ),
                         ),
                       ),
                     ],
@@ -412,27 +632,59 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
                   Row(
                     children: [
                       _buildGateStatusItem(
-                        'Vào 1',
-                        _liveSummary?.laneIn.isBarrierOpen == true ? 'Mở' : 'Đóng',
-                        _liveSummary?.laneIn.isBarrierOpen == true ? const Color(0xFF10B981) : const Color(0xFF64748B),
+                        'Barrier Vào',
+                        !statsAvailable
+                            ? '--'
+                            : (_liveSummary!.laneIn.isBarrierOpen
+                                  ? 'Mở'
+                                  : 'Đóng'),
+                        !statsAvailable
+                            ? AppTheme.textMuted
+                            : (_liveSummary!.laneIn.isBarrierOpen
+                                  ? AppTheme.brandEmerald
+                                  : AppTheme.textMuted),
                       ),
                       const SizedBox(width: 5),
                       _buildGateStatusItem(
-                        'Vào 2',
-                        _liveSummary?.camInOnline == false ? 'Mất sóng' : 'Đóng',
-                        _liveSummary?.camInOnline == false ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                        'Barrier Ra',
+                        !statsAvailable
+                            ? '--'
+                            : (_liveSummary!.laneOut.isBarrierOpen
+                                  ? 'Mở'
+                                  : 'Đóng'),
+                        !statsAvailable
+                            ? AppTheme.textMuted
+                            : (_liveSummary!.laneOut.isBarrierOpen
+                                  ? AppTheme.brandEmerald
+                                  : AppTheme.textMuted),
                       ),
                       const SizedBox(width: 5),
                       _buildGateStatusItem(
-                        'Ra A',
-                        _liveSummary?.laneOut.isBarrierOpen == true ? 'Mở' : 'Đóng',
-                        _liveSummary?.laneOut.isBarrierOpen == true ? const Color(0xFF10B981) : const Color(0xFF64748B),
+                        'Camera Làn Vào',
+                        !statsAvailable
+                            ? '--'
+                            : (_liveSummary!.camInOnline
+                                  ? 'Trực tuyến'
+                                  : 'Mất kết nối'),
+                        !statsAvailable
+                            ? AppTheme.textMuted
+                            : (_liveSummary!.camInOnline
+                                  ? AppTheme.brandEmerald
+                                  : AppTheme.dangerText),
                       ),
                       const SizedBox(width: 5),
                       _buildGateStatusItem(
-                        'Ra B',
-                        _liveSummary?.camOutOnline == false ? 'Mất sóng' : 'Đóng',
-                        _liveSummary?.camOutOnline == false ? const Color(0xFFEF4444) : const Color(0xFF10B981),
+                        'Camera Làn Ra',
+                        !statsAvailable
+                            ? '--'
+                            : (_liveSummary!.camOutOnline
+                                  ? 'Trực tuyến'
+                                  : 'Mất kết nối'),
+                        !statsAvailable
+                            ? AppTheme.textMuted
+                            : (_liveSummary!.camOutOnline
+                                  ? AppTheme.brandEmerald
+                                  : AppTheme.dangerText),
                       ),
                     ],
                   ),
@@ -443,7 +695,12 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
 
             const Text(
               'CÔNG CỤ TÁC NGHIỆP TRỰC TIẾP',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: AppTheme.textMuted, letterSpacing: 0.5),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.textMuted,
+                letterSpacing: 0.5,
+              ),
             ),
             const SizedBox(height: 6),
 
@@ -451,15 +708,18 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             _buildActionCard(
               context: context,
               title: 'Giám Sát Mặt Bằng & Kiosk Bến',
-              subtitle: 'Tra cứu danh bạ quầy theo tầng, kiểm tra trạng thái thuê/trống, gọi nhanh chủ hộ và kiểm soát chốt số kỳ này.',
+              subtitle:
+                  'Tra cứu danh bạ quầy theo tầng, kiểm tra trạng thái thuê/trống, gọi nhanh chủ hộ và kiểm soát chốt số kỳ này.',
               icon: Icons.storefront_outlined,
-              iconColor: const Color(0xFF0284C7),
+              iconColor: AppTheme.brandPrimary,
               badgeText: 'MẶT BẰNG',
-              badgeColor: const Color(0xFFE0F2FE),
-              badgeTextColor: const Color(0xFF0369A1),
+              badgeColor: AppTheme.brandPrimaryLight,
+              badgeTextColor: AppTheme.brandPrimary,
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const StaffKioskDirectoryScreen()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const StaffKioskDirectoryScreen(),
+                  ),
                 );
               },
             ),
@@ -469,15 +729,18 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             _buildActionCard(
               context: context,
               title: 'Ghi Chỉ Số Điện & Nước',
-              subtitle: 'Chụp ảnh công tơ qua AI OCR, tự động nhận diện chỉ số kWh & m³, hỗ trợ lưu offline khi mất sóng.',
+              subtitle:
+                  'Chụp ảnh đối chứng công tơ, cảnh báo chỉ số bất thường và hỗ trợ lưu ngoại tuyến.',
               icon: Icons.speed_outlined,
-              iconColor: AppTheme.brandAmber,
+              iconColor: AppTheme.warningText,
               badgeText: 'ĐIỆN NƯỚC',
               badgeColor: AppTheme.brandAmber.withAlpha(30),
-              badgeTextColor: Colors.orange.shade900,
+              badgeTextColor: AppTheme.warningText,
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const UtilityRecordingScreen()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const UtilityRecordingScreen(),
+                  ),
                 );
               },
             ),
@@ -487,15 +750,18 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             _buildActionCard(
               context: context,
               title: 'Lập Biên Bản Vi Phạm Trật Tự',
-              subtitle: 'Ghi nhận hành vi lấn chiếm, gắn ảnh bằng chứng GPS và chữ ký điện tử cảm ứng trực tiếp.',
+              subtitle:
+                  'Ghi nhận hành vi lấn chiếm, gắn ảnh bằng chứng GPS và chữ ký điện tử cảm ứng trực tiếp.',
               icon: Icons.assignment_late_outlined,
-              iconColor: AppTheme.brandDanger,
+              iconColor: AppTheme.dangerText,
               badgeText: 'VI PHẠM',
-              badgeColor: AppTheme.brandDanger.withAlpha(25),
-              badgeTextColor: AppTheme.brandDanger,
+              badgeColor: AppTheme.dangerText.withAlpha(25),
+              badgeTextColor: AppTheme.dangerText,
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const ViolationReportScreen()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ViolationReportScreen(),
+                  ),
                 );
               },
             ),
@@ -505,15 +771,18 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
             _buildActionCard(
               context: context,
               title: 'Giám Sát Cổng & Mở Barie Khẩn',
-              subtitle: 'Kích hoạt mở cưỡng chế cổng xe ưu tiên (Cứu thương, Cứu hỏa) ghi nhận lý do an toàn.',
+              subtitle:
+                  'Kích hoạt mở cưỡng chế cổng xe ưu tiên (Cứu thương, Cứu hỏa) ghi nhận lý do an toàn.',
               icon: Icons.door_sliding_outlined,
               iconColor: AppTheme.brandEmerald,
               badgeText: 'BARIE KHẨN',
               badgeColor: AppTheme.brandEmerald.withAlpha(25),
-              badgeTextColor: const Color(0xFF065F46),
+              badgeTextColor: AppTheme.brandPrimaryDark,
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const GateEmergencyScreen()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const GateEmergencyScreen(),
+                  ),
                 );
               },
             ),
@@ -530,45 +799,68 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
     );
   }
 
-  Widget _buildGateStatusItem(String name, String status, Color color, {bool isAlert = false}) {
+  Widget _buildGateStatusItem(
+    String name,
+    String status,
+    Color color, {
+    bool isAlert = false,
+  }) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        decoration: BoxDecoration(
-          color: isAlert ? const Color(0xFFFEF3C7) : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(8),
-          border: isAlert ? Border.all(color: const Color(0xFFF59E0B).withAlpha(120)) : null,
-        ),
-        child: Column(
-          children: [
-            Text(
-              name,
-              style: TextStyle(fontSize: 9, color: isAlert ? const Color(0xFF92400E) : const Color(0xFF64748B), fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 1),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
+      child: Semantics(
+        excludeSemantics: true,
+        label: '$name: $status',
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          decoration: BoxDecoration(
+            color: isAlert ? AppTheme.warningBg : AppTheme.slate100,
+            borderRadius: BorderRadius.circular(8),
+            border: isAlert
+                ? Border.all(color: AppTheme.brandAmber.withAlpha(120))
+                : null,
+          ),
+          child: Column(
+            children: [
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9,
+                  color: isAlert ? AppTheme.warningText : AppTheme.textMuted,
+                  fontWeight: FontWeight.bold,
                 ),
-                const SizedBox(width: 3),
-                Text(
-                  status,
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w800,
-                    color: isAlert ? const Color(0xFFB45309) : const Color(0xFF0F172A),
+              ),
+              const SizedBox(height: 1),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ],
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text(
+                      status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                        color: isAlert
+                            ? AppTheme.warningText
+                            : AppTheme.darkSlate,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -585,74 +877,94 @@ class _StaffOpsHubScreenState extends ConsumerState<StaffOpsHubScreen> {
     required Color badgeTextColor,
     required VoidCallback onTap,
   }) {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-            boxShadow: const [
-              BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-            ],
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: iconColor.withAlpha(20),
-                  borderRadius: BorderRadius.circular(10),
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: '$title. $subtitle',
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+              border: Border.all(color: AppTheme.slate200),
+              boxShadow: AppTheme.cardShadow,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: iconColor.withAlpha(20),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                  ),
+                  child: Icon(icon, color: iconColor, size: 20),
                 ),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            style: const TextStyle(
-                              color: Color(0xFF0B1C30),
-                              fontWeight: FontWeight.w800,
-                              fontSize: 13,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              style: const TextStyle(
+                                color: AppTheme.darkSlate,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                          decoration: BoxDecoration(
-                            color: badgeColor,
-                            borderRadius: BorderRadius.circular(4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeColor,
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.radiusSmall,
+                              ),
+                            ),
+                            child: Text(
+                              badgeText,
+                              style: TextStyle(
+                                color: badgeTextColor,
+                                fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
                           ),
-                          child: Text(
-                            badgeText,
-                            style: TextStyle(color: badgeTextColor, fontSize: 8.5, fontWeight: FontWeight.w900),
-                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textMuted,
+                          height: 1.3,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), height: 1.3),
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Icon(Icons.chevron_right, color: Color(0xFF94A3B8), size: 18),
-            ],
+                const Icon(
+                  Icons.chevron_right,
+                  color: AppTheme.textMuted,
+                  size: 18,
+                ),
+              ],
+            ),
           ),
         ),
       ),

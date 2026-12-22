@@ -26,6 +26,7 @@ class MockStaffRepositorySuccess implements StaffRepository {
     bool isMeterReset = false,
     String? notes,
     XFile? meterPhoto,
+    String? idempotencyKey,
   }) async {
     recordCallCount++;
     return const UtilityBillSubmissionResult(
@@ -74,6 +75,7 @@ class MockStaffRepositoryFailure implements StaffRepository {
     bool isMeterReset = false,
     String? notes,
     XFile? meterPhoto,
+    String? idempotencyKey,
   }) async {
     throw Exception('Mất kết nối mạng SocketException');
   }
@@ -154,111 +156,125 @@ void main() {
       storage = OfflineUtilityStorage(prefs);
     });
 
-    test('saveDraft, getDrafts, deleteDraft & clearAll work correctly', () async {
-      expect(storage.getDrafts(), isEmpty);
+    test(
+      'saveDraft, getDrafts, deleteDraft & clearAll work correctly',
+      () async {
+        expect(storage.getDrafts(), isEmpty);
 
-      final d1 = OfflineUtilityDraft(
-        id: 'd1',
-        contractId: 1,
-        kioskCode: 'KS-1',
-        kioskName: 'Kiosk 1',
-        customerName: 'User 1',
-        electricityOldIndex: 50,
-        waterOldIndex: 20,
-        electricityNewIndex: 100,
-        waterNewIndex: 50,
-        recordedAt: DateTime.parse('2026-11-28T08:00:00Z'),
-      );
-      final d2 = OfflineUtilityDraft(
-        id: 'd2',
-        contractId: 2,
-        kioskCode: 'KS-2',
-        kioskName: 'Kiosk 2',
-        customerName: 'User 2',
-        electricityOldIndex: 80,
-        waterOldIndex: 30,
-        electricityNewIndex: 200,
-        waterNewIndex: 60,
-        recordedAt: DateTime.parse('2026-11-28T08:30:00Z'),
-      );
+        final d1 = OfflineUtilityDraft(
+          id: 'd1',
+          contractId: 1,
+          kioskCode: 'KS-1',
+          kioskName: 'Kiosk 1',
+          customerName: 'User 1',
+          electricityOldIndex: 50,
+          waterOldIndex: 20,
+          electricityNewIndex: 100,
+          waterNewIndex: 50,
+          recordedAt: DateTime.parse('2026-11-28T08:00:00Z'),
+        );
+        final d2 = OfflineUtilityDraft(
+          id: 'd2',
+          contractId: 2,
+          kioskCode: 'KS-2',
+          kioskName: 'Kiosk 2',
+          customerName: 'User 2',
+          electricityOldIndex: 80,
+          waterOldIndex: 30,
+          electricityNewIndex: 200,
+          waterNewIndex: 60,
+          recordedAt: DateTime.parse('2026-11-28T08:30:00Z'),
+        );
 
-      await storage.saveDraft(d1);
-      await storage.saveDraft(d2);
+        await storage.saveDraft(d1);
+        await storage.saveDraft(d2);
 
-      final drafts = storage.getDrafts();
-      expect(drafts.length, 2);
-      expect(drafts[0].id, 'd2'); // newest inserted first
+        final drafts = storage.getDrafts();
+        expect(drafts.length, 2);
+        expect(drafts[0].id, 'd2'); // newest inserted first
 
-      await storage.deleteDraft('d1');
-      expect(storage.getDrafts().length, 1);
-      expect(storage.getDrafts().first.id, 'd2');
+        await storage.deleteDraft('d1');
+        expect(storage.getDrafts().length, 1);
+        expect(storage.getDrafts().first.id, 'd2');
 
-      await storage.clearAll();
-      expect(storage.getDrafts(), isEmpty);
-    });
+        await storage.clearAll();
+        expect(storage.getDrafts(), isEmpty);
+      },
+    );
 
-    test('syncAllPending successfully synchronizes drafts and purges them from queue', () async {
-      final mockRepo = MockStaffRepositorySuccess();
-      final draft = OfflineUtilityDraft(
-        id: 'sync-d1',
-        contractId: 1,
-        kioskCode: 'KS-101',
-        kioskName: 'Kiosk 101',
-        customerName: 'Nguyễn Văn A',
-        electricityOldIndex: 100.0,
-        waterOldIndex: 50.0,
-        electricityNewIndex: 150.0,
-        waterNewIndex: 75.0,
-        billingMonth: '2026-11',
-        recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
-      );
+    test(
+      'syncAllPending successfully synchronizes drafts and purges them from queue',
+      () async {
+        final mockRepo = MockStaffRepositorySuccess();
+        final draft = OfflineUtilityDraft(
+          id: 'sync-d1',
+          contractId: 1,
+          kioskCode: 'KS-101',
+          kioskName: 'Kiosk 101',
+          customerName: 'Nguyễn Văn A',
+          electricityOldIndex: 100.0,
+          waterOldIndex: 50.0,
+          electricityNewIndex: 150.0,
+          waterNewIndex: 75.0,
+          billingMonth: '2026-11',
+          recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
+        );
 
-      await storage.saveDraft(draft);
-      expect(storage.getDrafts().length, 1);
+        await storage.saveDraft(draft);
+        expect(storage.getDrafts().length, 1);
 
-      final result = await storage.syncAllPending(mockRepo);
-      expect(result.totalAttempted, 1);
-      expect(result.successCount, 1);
-      expect(result.failureCount, 0);
-      expect(result.isAllSuccess, isTrue);
-      expect(mockRepo.recordCallCount, 1);
+        final result = await storage.syncAllPending(mockRepo);
+        expect(result.totalAttempted, 1);
+        expect(result.successCount, 1);
+        expect(result.failureCount, 0);
+        expect(result.isAllSuccess, isTrue);
+        expect(mockRepo.recordCallCount, 1);
 
-      // Đã được xóa khỏi danh sách sau khi đồng bộ thành công
-      expect(storage.getDrafts(), isEmpty);
-    });
+        // Đã được xóa khỏi danh sách sau khi đồng bộ thành công
+        expect(storage.getDrafts(), isEmpty);
+      },
+    );
 
-    test('syncAllPending handles errors and marks draft as failed with errorMessage', () async {
-      final mockRepo = MockStaffRepositoryFailure();
-      final draft = OfflineUtilityDraft(
-        id: 'fail-d1',
-        contractId: 1,
-        kioskCode: 'KS-FAIL',
-        kioskName: 'Kiosk Lỗi',
-        customerName: 'Test Lỗi',
-        electricityOldIndex: 50,
-        waterOldIndex: 20,
-        electricityNewIndex: 100,
-        waterNewIndex: 50,
-        recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
-      );
+    test(
+      'syncAllPending handles errors and marks draft as failed with errorMessage',
+      () async {
+        final mockRepo = MockStaffRepositoryFailure();
+        final draft = OfflineUtilityDraft(
+          id: 'fail-d1',
+          contractId: 1,
+          kioskCode: 'KS-FAIL',
+          kioskName: 'Kiosk Lỗi',
+          customerName: 'Test Lỗi',
+          electricityOldIndex: 50,
+          waterOldIndex: 20,
+          electricityNewIndex: 100,
+          waterNewIndex: 50,
+          recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
+        );
 
-      await storage.saveDraft(draft);
-      final result = await storage.syncAllPending(mockRepo);
+        await storage.saveDraft(draft);
+        final result = await storage.syncAllPending(mockRepo);
 
-      expect(result.totalAttempted, 1);
-      expect(result.successCount, 0);
-      expect(result.failureCount, 1);
-      expect(result.hasFailures, isTrue);
+        expect(result.totalAttempted, 1);
+        expect(result.successCount, 0);
+        expect(result.failureCount, 1);
+        expect(result.hasFailures, isTrue);
 
-      final stored = storage.getDrafts();
-      expect(stored.length, 1);
-      expect(stored.first.syncStatus, 'failed');
-      expect(stored.first.errorMessage, contains('Mất kết nối mạng SocketException'));
-    });
+        final stored = storage.getDrafts();
+        expect(stored.length, 1);
+        expect(stored.first.syncStatus, 'failed');
+        expect(
+          stored.first.errorMessage,
+          contains('Mất kết nối mạng SocketException'),
+        );
+      },
+    );
   });
 
   group('Offline Utility UI Widget Tests', () {
-    testWidgets('OfflineDraftsSheet displays drafts and allows sync', (tester) async {
+    testWidgets('OfflineDraftsSheet displays drafts and allows sync', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -285,13 +301,11 @@ void main() {
         ProviderScope(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
-            staffRepositoryProvider.overrideWithValue(MockStaffRepositorySuccess()),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: OfflineDraftsSheet(),
+            staffRepositoryProvider.overrideWithValue(
+              MockStaffRepositorySuccess(),
             ),
-          ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: OfflineDraftsSheet())),
         ),
       );
 
@@ -313,69 +327,78 @@ void main() {
       expect(find.text('Hàng đợi trống'), findsOneWidget);
     });
 
-    testWidgets('UtilityRecordingScreen displays offline banner and allows saving draft', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(tester.view.resetPhysicalSize);
+    testWidgets(
+      'UtilityRecordingScreen displays offline banner and allows saving draft',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.0;
+        addTearDown(tester.view.resetPhysicalSize);
 
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final storage = OfflineUtilityStorage(prefs);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        final storage = OfflineUtilityStorage(prefs);
 
-      await storage.saveDraft(
-        OfflineUtilityDraft(
-          id: 'banner-d1',
-          contractId: 1,
-          kioskCode: 'KS-12',
-          kioskName: 'Kiosk 12',
-          customerName: 'Khách 12',
-          electricityOldIndex: 50.0,
-          waterOldIndex: 10.0,
-          electricityNewIndex: 88.0,
-          waterNewIndex: 22.0,
-          recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            staffRepositoryProvider.overrideWithValue(MockStaffRepositorySuccess()),
-          ],
-          child: const MaterialApp(
-            home: UtilityRecordingScreen(),
+        await storage.saveDraft(
+          OfflineUtilityDraft(
+            id: 'banner-d1',
+            contractId: 1,
+            kioskCode: 'KS-12',
+            kioskName: 'Kiosk 12',
+            customerName: 'Khách 12',
+            electricityOldIndex: 50.0,
+            waterOldIndex: 10.0,
+            electricityNewIndex: 88.0,
+            waterNewIndex: 22.0,
+            recordedAt: DateTime.parse('2026-11-28T09:00:00Z'),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpAndSettle();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              staffRepositoryProvider.overrideWithValue(
+                MockStaffRepositorySuccess(),
+              ),
+            ],
+            child: const MaterialApp(home: UtilityRecordingScreen()),
+          ),
+        );
 
-      // Banner thông báo ngoại tuyến xuất hiện
-      expect(find.textContaining('Có 1 bản ghi ngoại tuyến chờ đồng bộ'), findsOneWidget);
+        await tester.pumpAndSettle();
 
-      // Tra cứu và bấm nút lưu ngoại tuyến
-      await tester.enterText(find.byType(TextField).first, 'KS-101');
-      await tester.tap(find.text('Tra cứu'));
-      await tester.pumpAndSettle();
+        // Banner thông báo ngoại tuyến xuất hiện
+        expect(
+          find.textContaining('Có 1 bản ghi ngoại tuyến chờ đồng bộ'),
+          findsOneWidget,
+        );
 
-      // Nhập số điện và số nước mới
-      final textFields = find.byType(TextField);
-      await tester.enterText(textFields.at(1), '125.0');
-      await tester.enterText(textFields.at(2), '60.0');
-      await tester.pumpAndSettle();
+        // Tra cứu và bấm nút lưu ngoại tuyến
+        await tester.enterText(find.byType(TextField).first, 'KS-101');
+        await tester.tap(find.text('Tra cứu'));
+        await tester.pumpAndSettle();
 
-      // Cuộn để nhìn thấy nút Lưu Bản Nháp Ngoại Tuyến
-      await tester.drag(find.byType(ListView), const Offset(0, -300));
-      await tester.pumpAndSettle();
+        // Nhập số điện và số nước mới
+        final textFields = find.byType(TextField);
+        await tester.enterText(textFields.at(1), '125.0');
+        await tester.enterText(textFields.at(2), '60.0');
+        await tester.pumpAndSettle();
 
-      final saveOfflineBtn = find.text('LƯU BẢN NHÁP NGOẠI TUYẾN');
-      expect(saveOfflineBtn, findsOneWidget);
-      await tester.tap(saveOfflineBtn);
-      await tester.pumpAndSettle();
+        // Cuộn để nhìn thấy nút Lưu Bản Nháp Ngoại Tuyến
+        await tester.drag(find.byType(ListView), const Offset(0, -300));
+        await tester.pumpAndSettle();
 
-      // SnackBar hiển thị thành công
-      expect(find.textContaining('Đã lưu bản nháp ngoại tuyến cho KS-101'), findsOneWidget);
-    });
+        final saveOfflineBtn = find.text('LƯU BẢN NHÁP NGOẠI TUYẾN');
+        expect(saveOfflineBtn, findsOneWidget);
+        await tester.tap(saveOfflineBtn);
+        await tester.pumpAndSettle();
+
+        // SnackBar hiển thị thành công
+        expect(
+          find.textContaining('Đã lưu bản nháp ngoại tuyến cho KS-101'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

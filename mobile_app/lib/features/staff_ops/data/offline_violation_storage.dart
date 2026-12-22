@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/security/offline_draft_cipher.dart';
+import '../../auth/application/auth_controller.dart';
 import '../domain/offline_violation_draft.dart';
 import 'offline_file_helper.dart';
 import 'offline_utility_storage.dart';
@@ -25,17 +25,23 @@ class OfflineViolationSyncResult {
 }
 
 class OfflineViolationStorage {
-  OfflineViolationStorage(this._prefs);
+  OfflineViolationStorage(this._prefs, {this._ownerUserId});
 
   final SharedPreferences? _prefs;
-  static const String _storageKey = 'benxehue_offline_violation_drafts';
+  final int? _ownerUserId;
+  static const String _baseStorageKey = 'benxehue_offline_violation_drafts';
+  String get _storageKey => _ownerUserId == null
+      ? _baseStorageKey
+      : '${_baseStorageKey}_u$_ownerUserId';
   static final Map<String, String> _inMemoryFallback = {};
+  Future<OfflineViolationSyncResult>? _inFlightSync;
 
   List<OfflineViolationDraft> getDrafts() {
-    final raw = _prefs?.getString(_storageKey) ?? _inMemoryFallback[_storageKey];
+    final raw =
+        _prefs?.getString(_storageKey) ?? _inMemoryFallback[_storageKey];
     if (raw == null || raw.isEmpty) return const [];
     try {
-      final list = jsonDecode(raw) as List;
+      final list = jsonDecode(OfflineDraftCipher.decryptString(raw)) as List;
       return list
           .whereType<Map<String, dynamic>>()
           .map(OfflineViolationDraft.fromJson)
@@ -48,12 +54,28 @@ class OfflineViolationStorage {
   Future<void> saveDraft(OfflineViolationDraft draft) async {
     final persistedPaths = <String>[];
     for (final p in draft.evidencePaths) {
-      final saved = await OfflineFileHelper.persistToDocuments(p, subfolder: 'offline_violations');
+      final saved = await OfflineFileHelper.persistToDocuments(
+        p,
+        subfolder: 'offline_violations',
+      );
       if (saved != null && saved.isNotEmpty) {
         persistedPaths.add(saved);
       }
     }
-    final persistedDraft = draft.copyWith(evidencePaths: persistedPaths);
+    final persistedViolatorSignature =
+        await OfflineFileHelper.persistToDocuments(
+          draft.violatorSignaturePath,
+          subfolder: 'offline_violations',
+        );
+    final persistedStaffSignature = await OfflineFileHelper.persistToDocuments(
+      draft.staffSignaturePath,
+      subfolder: 'offline_violations',
+    );
+    final persistedDraft = draft.copyWith(
+      evidencePaths: persistedPaths,
+      violatorSignaturePath: persistedViolatorSignature,
+      staffSignaturePath: persistedStaffSignature,
+    );
 
     final current = getDrafts();
     final idx = current.indexWhere((d) => d.id == persistedDraft.id);
@@ -64,34 +86,59 @@ class OfflineViolationStorage {
       updated.insert(0, persistedDraft);
     }
 
-    final jsonStr = jsonEncode(updated.map((e) => e.toJson()).toList());
-    if (_prefs != null) {
-      await _prefs.setString(_storageKey, jsonStr);
-    } else {
-      _inMemoryFallback[_storageKey] = jsonStr;
-    }
+    await _writeDrafts(updated);
   }
 
   Future<void> deleteDraft(String id) async {
     final current = getDrafts();
+    final pathsToDelete = <String>{};
     for (final d in current.where((e) => e.id == id)) {
-      for (final p in d.evidencePaths) {
-        await OfflineFileHelper.deletePersistedFile(p);
+      pathsToDelete.addAll(d.evidencePaths);
+      if (d.violatorSignaturePath != null &&
+          d.violatorSignaturePath!.isNotEmpty) {
+        pathsToDelete.add(d.violatorSignaturePath!);
+      }
+      if (d.staffSignaturePath != null && d.staffSignaturePath!.isNotEmpty) {
+        pathsToDelete.add(d.staffSignaturePath!);
       }
     }
+    for (final p in pathsToDelete) {
+      await OfflineFileHelper.deletePersistedFile(p);
+    }
     final updated = current.where((d) => d.id != id).toList();
-    final jsonStr = jsonEncode(updated.map((e) => e.toJson()).toList());
+    await _writeDrafts(updated);
+  }
+
+  Future<void> _writeDrafts(List<OfflineViolationDraft> drafts) async {
+    final jsonStr = jsonEncode(drafts.map((e) => e.toJson()).toList());
+    final encoded = OfflineDraftCipher.encryptString(jsonStr);
     if (_prefs != null) {
-      await _prefs.setString(_storageKey, jsonStr);
+      await _prefs.setString(_storageKey, encoded);
     } else {
-      _inMemoryFallback[_storageKey] = jsonStr;
+      _inMemoryFallback[_storageKey] = encoded;
     }
   }
 
-  Future<OfflineViolationSyncResult> syncAllPending(StaffRepository staffRepo) async {
+  Future<OfflineViolationSyncResult> syncAllPending(StaffRepository staffRepo) {
+    final inFlight = _inFlightSync;
+    if (inFlight != null) return inFlight;
+    final tracked = _syncAllPendingInternal(staffRepo).whenComplete(() {
+      _inFlightSync = null;
+    });
+    _inFlightSync = tracked;
+    return tracked;
+  }
+
+  Future<OfflineViolationSyncResult> _syncAllPendingInternal(
+    StaffRepository staffRepo,
+  ) async {
     final pending = getDrafts().where((d) => d.syncStatus != 'synced').toList();
     if (pending.isEmpty) {
-      return const OfflineViolationSyncResult(totalAttempted: 0, successCount: 0, failureCount: 0);
+      return const OfflineViolationSyncResult(
+        totalAttempted: 0,
+        successCount: 0,
+        failureCount: 0,
+      );
     }
 
     int success = 0;
@@ -99,12 +146,23 @@ class OfflineViolationStorage {
     String? lastError;
 
     for (final draft in pending) {
+      final idempotencyKey = draft.idempotencyKey.isNotEmpty
+          ? draft.idempotencyKey
+          : 'violation-${draft.id}';
       try {
         final images = <XFile>[];
-        for (final p in draft.evidencePaths) {
-          if (kIsWeb || File(p).existsSync()) {
-            images.add(XFile(p));
-          }
+        final imagePaths = <String>{
+          ...draft.evidencePaths,
+          if (draft.violatorSignaturePath != null &&
+              draft.violatorSignaturePath!.isNotEmpty)
+            draft.violatorSignaturePath!,
+          if (draft.staffSignaturePath != null &&
+              draft.staffSignaturePath!.isNotEmpty)
+            draft.staffSignaturePath!,
+        };
+        for (final p in imagePaths) {
+          final xFile = OfflineFileHelper.xfileFromStoredPath(p);
+          if (xFile != null) images.add(xFile);
         }
 
         await staffRepo.reportViolation(
@@ -116,6 +174,7 @@ class OfflineViolationStorage {
           description: draft.description,
           fineAmount: draft.fineAmount,
           evidenceImages: images,
+          idempotencyKey: idempotencyKey,
         );
 
         await deleteDraft(draft.id);
@@ -123,7 +182,13 @@ class OfflineViolationStorage {
       } catch (e) {
         failed++;
         lastError = e.toString();
-        await saveDraft(draft.copyWith(syncStatus: 'failed', errorMessage: lastError));
+        await saveDraft(
+          draft.copyWith(
+            idempotencyKey: idempotencyKey,
+            syncStatus: 'failed',
+            errorMessage: lastError,
+          ),
+        );
       }
     }
 
@@ -136,9 +201,14 @@ class OfflineViolationStorage {
   }
 }
 
-final offlineViolationStorageProvider = Provider<OfflineViolationStorage>((ref) {
+final offlineViolationStorageProvider = Provider<OfflineViolationStorage>((
+  ref,
+) {
   final prefs = ref.watch(sharedPreferencesProvider);
-  return OfflineViolationStorage(prefs);
+  final ownerUserId = ref.watch(
+    authControllerProvider.select((state) => state.session?.user.id),
+  );
+  return OfflineViolationStorage(prefs, ownerUserId: ownerUserId);
 });
 
 class OfflineViolationNotifier extends Notifier<List<OfflineViolationDraft>> {
@@ -176,5 +246,5 @@ class OfflineViolationNotifier extends Notifier<List<OfflineViolationDraft>> {
 
 final offlineViolationProvider =
     NotifierProvider<OfflineViolationNotifier, List<OfflineViolationDraft>>(
-  OfflineViolationNotifier.new,
-);
+      OfflineViolationNotifier.new,
+    );

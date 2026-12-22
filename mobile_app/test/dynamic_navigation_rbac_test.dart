@@ -157,7 +157,7 @@ void main() {
           canAccessStaffOps: true,
           canAccessMerchant: true,
           linkedWalletCount: 1,
-          hasCustomerProfile: true,
+          hasCustomerProfile: false,
         ),
         linkedWallets: [],
       );

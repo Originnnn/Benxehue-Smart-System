@@ -1,6 +1,8 @@
 /// Domain models for Staff Field Operations (Stage 2).
 library;
 
+import 'utility_meter_math.dart';
+
 class UtilityPreviewBundle {
   const UtilityPreviewBundle({
     required this.kioskId,
@@ -18,6 +20,8 @@ class UtilityPreviewBundle {
     required this.waterRate,
     required this.serviceFee,
     required this.hasCustomRate,
+    this.electricityMaxIndex = 10000,
+    this.waterMaxIndex = 10000,
   });
 
   final int kioskId;
@@ -35,12 +39,16 @@ class UtilityPreviewBundle {
   final double waterRate;
   final double serviceFee;
   final bool hasCustomRate;
+  final double electricityMaxIndex;
+  final double waterMaxIndex;
 
   factory UtilityPreviewBundle.fromJson(Map<String, dynamic> json) {
     final kiosk = json['kiosk'] as Map<String, dynamic>? ?? const {};
     final contract = json['contract'] as Map<String, dynamic>? ?? const {};
     final prev = json['previous_reading'] as Map<String, dynamic>? ?? const {};
     final rates = json['rates'] as Map<String, dynamic>? ?? const {};
+    final elecOld = (prev['electricity_old_index'] as num?)?.toDouble() ?? 0.0;
+    final waterOld = (prev['water_old_index'] as num?)?.toDouble() ?? 0.0;
 
     return UtilityPreviewBundle(
       kioskId: (kiosk['id'] as num?)?.toInt() ?? 0,
@@ -51,13 +59,20 @@ class UtilityPreviewBundle {
       contractCode: contract['reference_code'] as String? ?? '---',
       customerName: contract['customer_name'] as String? ?? '---',
       customerPhone: contract['customer_phone'] as String? ?? '---',
-      electricityOldIndex: (prev['electricity_old_index'] as num?)?.toDouble() ?? 0.0,
-      waterOldIndex: (prev['water_old_index'] as num?)?.toDouble() ?? 0.0,
+      electricityOldIndex: elecOld,
+      waterOldIndex: waterOld,
       previousBillingMonth: prev['billing_month'] as String?,
-      electricityRate: (rates['electricity_rate'] as num?)?.toDouble() ?? 3500.0,
+      electricityRate:
+          (rates['electricity_rate'] as num?)?.toDouble() ?? 3500.0,
       waterRate: (rates['water_rate'] as num?)?.toDouble() ?? 12000.0,
       serviceFee: (rates['service_fee'] as num?)?.toDouble() ?? 100000.0,
       hasCustomRate: rates['has_custom_rate'] as bool? ?? false,
+      electricityMaxIndex:
+          (prev['electricity_max_index'] as num?)?.toDouble() ??
+          UtilityMeterMath.cycleMaximum(elecOld),
+      waterMaxIndex:
+          (prev['water_max_index'] as num?)?.toDouble() ??
+          UtilityMeterMath.cycleMaximum(waterOld),
     );
   }
 }
@@ -168,10 +183,7 @@ class ViolationCatalogItem {
 }
 
 class ViolationsMetaBundle {
-  const ViolationsMetaBundle({
-    required this.kiosks,
-    required this.catalogs,
-  });
+  const ViolationsMetaBundle({required this.kiosks, required this.catalogs});
 
   final List<KioskMetaItem> kiosks;
   final List<ViolationCatalogItem> catalogs;
@@ -335,6 +347,7 @@ class StaffKioskItem {
     this.thisMonthBillStatus,
     this.thisMonthBillAmount = 0.0,
     this.pendingViolationsCount = 0,
+    this.billingPeriod,
   });
 
   final int id;
@@ -355,6 +368,7 @@ class StaffKioskItem {
   final String? thisMonthBillStatus;
   final double thisMonthBillAmount;
   final int pendingViolationsCount;
+  final String? billingPeriod;
 
   bool get isAvailable => status.toLowerCase() == 'available' && !isOccupied;
   bool get isMaintenance => status.toLowerCase() == 'maintenance';
@@ -377,8 +391,11 @@ class StaffKioskItem {
       contractEndDate: json['contract_end_date'] as String?,
       isBilledThisMonth: json['is_billed_this_month'] as bool? ?? false,
       thisMonthBillStatus: json['this_month_bill_status'] as String?,
-      thisMonthBillAmount: (json['this_month_bill_amount'] as num?)?.toDouble() ?? 0.0,
-      pendingViolationsCount: (json['pending_violations_count'] as num?)?.toInt() ?? 0,
+      thisMonthBillAmount:
+          (json['this_month_bill_amount'] as num?)?.toDouble() ?? 0.0,
+      pendingViolationsCount:
+          (json['pending_violations_count'] as num?)?.toInt() ?? 0,
+      billingPeriod: json['billing_period']?.toString(),
     );
   }
 }
@@ -390,6 +407,7 @@ class StaffKioskDirectorySummary {
     required this.availableKiosks,
     required this.maintenanceKiosks,
     required this.availableFloors,
+    this.billingPeriod,
   });
 
   final int totalKiosks;
@@ -397,6 +415,7 @@ class StaffKioskDirectorySummary {
   final int availableKiosks;
   final int maintenanceKiosks;
   final List<String> availableFloors;
+  final String? billingPeriod;
 
   factory StaffKioskDirectorySummary.fromJson(Map<String, dynamic> json) {
     final floors = (json['available_floors'] as List? ?? const [])
@@ -408,6 +427,7 @@ class StaffKioskDirectorySummary {
       availableKiosks: (json['available_kiosks'] as num?)?.toInt() ?? 0,
       maintenanceKiosks: (json['maintenance_kiosks'] as num?)?.toInt() ?? 0,
       availableFloors: floors,
+      billingPeriod: json['billing_period']?.toString(),
     );
   }
 }
@@ -426,7 +446,9 @@ class StaffKioskDirectoryBundle {
     final list = json['data'] as List? ?? const [];
     return StaffKioskDirectoryBundle(
       summary: StaffKioskDirectorySummary.fromJson(summaryJson),
-      kiosks: list.map((item) => StaffKioskItem.fromJson(item as Map<String, dynamic>)).toList(),
+      kiosks: list
+          .map((item) => StaffKioskItem.fromJson(item as Map<String, dynamic>))
+          .toList(),
     );
   }
 }

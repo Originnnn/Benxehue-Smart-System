@@ -31,6 +31,10 @@ class VetcWallet {
     required this.vehicleCount,
     this.contactPerson,
     this.contactPhone,
+    this.ownerName,
+    this.accessScope,
+    this.isOwnedByCurrentUser = true,
+    this.canTopup = true,
   });
 
   factory VetcWallet.fromJson(Map<String, dynamic> json) {
@@ -53,6 +57,12 @@ class VetcWallet {
       vehicleCount: _asInt(json['vehicle_count']),
       contactPerson: json['contact_person'] as String?,
       contactPhone: json['contact_phone'] as String?,
+      ownerName: json['owner_name'] as String?,
+      accessScope: json['access_scope'] as String?,
+      isOwnedByCurrentUser: json['is_owned_by_current_user'] is bool
+          ? json['is_owned_by_current_user'] as bool
+          : true,
+      canTopup: json['can_topup'] is bool ? json['can_topup'] as bool : true,
     );
   }
 
@@ -74,6 +84,10 @@ class VetcWallet {
   final int vehicleCount;
   final String? contactPerson;
   final String? contactPhone;
+  final String? ownerName;
+  final String? accessScope;
+  final bool isOwnedByCurrentUser;
+  final bool canTopup;
 
   VetcWallet applyLiveStatus(VetcWalletStatus status) {
     return VetcWallet(
@@ -95,6 +109,10 @@ class VetcWallet {
       vehicleCount: vehicleCount,
       contactPerson: contactPerson,
       contactPhone: contactPhone,
+      ownerName: ownerName,
+      accessScope: accessScope,
+      isOwnedByCurrentUser: isOwnedByCurrentUser,
+      canTopup: canTopup,
     );
   }
 }
@@ -144,7 +162,9 @@ class VetcVehicle {
       isActive: json['is_active'] != false,
       plateColor: json['plate_color'] as String?,
       driverName: json['driver_name'] as String?,
-      rfidTag: tagJson is Map<String, dynamic> ? VetcRfidTag.fromJson(tagJson) : null,
+      rfidTag: tagJson is Map<String, dynamic>
+          ? VetcRfidTag.fromJson(tagJson)
+          : null,
     );
   }
 
@@ -176,7 +196,12 @@ class VetcTransaction {
     final typeStr = (json['type'] ?? '').toString();
     final isCreditVal = json['is_credit'] is bool
         ? json['is_credit'] as bool
-        : const {'topup', 'auto_topup', 'credit_settlement', 'refund'}.contains(typeStr);
+        : const {
+            'topup',
+            'auto_topup',
+            'credit_settlement',
+            'refund',
+          }.contains(typeStr);
 
     return VetcTransaction(
       id: _asInt(json['id']),
@@ -186,7 +211,8 @@ class VetcTransaction {
       amount: _asDouble(json['amount']),
       balanceAfter: _asDouble(json['balance_after']),
       description: (json['description'] ?? '').toString(),
-      createdAtFormatted: (json['created_at_formatted'] ?? json['created_at'] ?? '').toString(),
+      createdAtFormatted:
+          (json['created_at_formatted'] ?? json['created_at'] ?? '').toString(),
       plateNumber: json['plate_number'] as String?,
       referenceCode: json['reference_code'] as String?,
     );
@@ -245,7 +271,9 @@ class VetcPassage {
       paymentStatus: (json['payment_status'] ?? '').toString(),
       entryTimeFormatted: json['entry_time_formatted'] as String?,
       exitTimeFormatted: json['exit_time_formatted'] as String?,
-      durationMinutes: json['duration_minutes'] != null ? _asInt(json['duration_minutes']) : null,
+      durationMinutes: json['duration_minutes'] != null
+          ? _asInt(json['duration_minutes'])
+          : null,
       paymentMethod: json['payment_method'] as String?,
     );
   }
@@ -271,6 +299,9 @@ class VietQrPayload {
     required this.transferSyntax,
     required this.qrImageUrl,
     required this.emvCoPayload,
+    this.topupCode,
+    this.expiresAt,
+    this.status = 'pending',
   });
 
   factory VietQrPayload.fromJson(Map<String, dynamic> json) {
@@ -283,6 +314,11 @@ class VietQrPayload {
       transferSyntax: (json['transfer_syntax'] ?? '').toString(),
       qrImageUrl: (json['qr_image_url'] ?? '').toString(),
       emvCoPayload: (json['emvco_payload'] ?? '').toString(),
+      topupCode: json['topup_code']?.toString(),
+      expiresAt: json['expires_at'] is String
+          ? DateTime.tryParse(json['expires_at'] as String)?.toUtc()
+          : null,
+      status: (json['status'] ?? 'pending').toString(),
     );
   }
 
@@ -294,6 +330,9 @@ class VietQrPayload {
   final String transferSyntax;
   final String qrImageUrl;
   final String emvCoPayload;
+  final String? topupCode;
+  final DateTime? expiresAt;
+  final String status;
 }
 
 class VetcWalletStatus {
@@ -326,9 +365,13 @@ class VetcWalletStatus {
       usedCredit: _asDouble(walletJson['used_credit']),
       availableBalance: _asDouble(walletJson['available_balance']),
       creditPercentage: _asDouble(walletJson['credit_percentage']),
-      latestTransactionId: latestTx != null ? _asInt(latestTx['id']) : null,
-      latestTransactionCode: latestTx?['transaction_code'] as String?,
-      latestTransactionAmount: latestTx != null ? _asDouble(latestTx['amount']) : null,
+      latestTransactionId: latestTx?['id'] != null
+          ? _asInt(latestTx!['id'])
+          : null,
+      latestTransactionCode: latestTx?['transaction_code']?.toString(),
+      latestTransactionAmount: latestTx?['amount'] != null
+          ? _asDouble(latestTx!['amount'])
+          : null,
     );
   }
 
@@ -344,6 +387,62 @@ class VetcWalletStatus {
   final int? latestTransactionId;
   final String? latestTransactionCode;
   final double? latestTransactionAmount;
+}
+
+/// Trạng thái đơn nạp VietQR do server quyết định.
+class VetcTopupOrder {
+  const VetcTopupOrder({
+    required this.topupCode,
+    required this.status,
+    required this.amount,
+    this.walletCode = '',
+    this.walletBalance,
+    this.walletAvailableBalance,
+    this.expiresAt,
+    this.paidAt,
+  });
+
+  factory VetcTopupOrder.fromJson(Map<String, dynamic> data) {
+    final order = data['order'] as Map<String, dynamic>? ?? const {};
+    final wallet = data['wallet'] as Map<String, dynamic>? ?? const {};
+    final expiresAt = order['expires_at'];
+    final paidAt = order['paid_at'];
+
+    return VetcTopupOrder(
+      topupCode: (order['topup_code'] ?? '').toString(),
+      status: (order['status'] ?? 'pending').toString(),
+      amount: _asDouble(order['amount']),
+      walletCode: (order['wallet_code'] ?? wallet['wallet_code'] ?? '')
+          .toString(),
+      walletBalance: wallet['balance'] is num
+          ? _asDouble(wallet['balance'])
+          : null,
+      walletAvailableBalance: wallet['available_balance'] is num
+          ? _asDouble(wallet['available_balance'])
+          : null,
+      expiresAt: expiresAt is String
+          ? DateTime.tryParse(expiresAt)?.toUtc()
+          : null,
+      paidAt: paidAt is String ? DateTime.tryParse(paidAt)?.toUtc() : null,
+    );
+  }
+
+  final String topupCode;
+  final String status;
+  final double amount;
+  final String walletCode;
+  final double? walletBalance;
+  final double? walletAvailableBalance;
+  final DateTime? expiresAt;
+  final DateTime? paidAt;
+
+  bool get isPaid => status == 'paid';
+
+  bool get isExpired => status == 'expired' || status == 'cancelled';
+
+  bool get needsReview => status == 'review';
+
+  bool get isPending => status == 'pending';
 }
 
 class VetcPreset {
@@ -389,7 +488,9 @@ class VetcCardBundle {
 
     return VetcCardBundle(
       wallet: VetcWallet.fromJson(walletMap),
-      matchedVehicle: matchedMap is Map<String, dynamic> ? VetcVehicle.fromJson(matchedMap) : null,
+      matchedVehicle: matchedMap is Map<String, dynamic>
+          ? VetcVehicle.fromJson(matchedMap)
+          : null,
       vehicles: vehiclesList
           .whereType<Map<String, dynamic>>()
           .map(VetcVehicle.fromJson)
@@ -402,7 +503,9 @@ class VetcCardBundle {
           .whereType<Map<String, dynamic>>()
           .map(VetcPassage.fromJson)
           .toList(),
-      topupQr: qrMap is Map<String, dynamic> ? VietQrPayload.fromJson(qrMap) : null,
+      topupQr: qrMap is Map<String, dynamic>
+          ? VietQrPayload.fromJson(qrMap)
+          : null,
     );
   }
 
@@ -429,6 +532,9 @@ class FleetSession {
     this.exitTimeFormatted,
     this.durationMinutes,
     this.snapshotUrl,
+    this.exitSnapshotUrl,
+    this.parkingSlotCode,
+    this.parkingZoneName,
     this.lane = 'Cổng Smart Gate',
   });
 
@@ -445,8 +551,13 @@ class FleetSession {
       fusionStatus: (json['fusion_status'] ?? 'pending').toString(),
       entryTimeFormatted: json['entry_time_formatted'] as String?,
       exitTimeFormatted: json['exit_time_formatted'] as String?,
-      durationMinutes: json['duration_minutes'] != null ? _asInt(json['duration_minutes']) : null,
+      durationMinutes: json['duration_minutes'] != null
+          ? _asInt(json['duration_minutes'])
+          : null,
       snapshotUrl: json['snapshot_url'] as String?,
+      exitSnapshotUrl: json['exit_snapshot_url'] as String?,
+      parkingSlotCode: json['parking_slot_code'] as String?,
+      parkingZoneName: json['parking_zone_name'] as String?,
       lane: (json['lane'] ?? 'Cổng Smart Gate').toString(),
     );
   }
@@ -464,5 +575,8 @@ class FleetSession {
   final String? exitTimeFormatted;
   final int? durationMinutes;
   final String? snapshotUrl;
+  final String? exitSnapshotUrl;
+  final String? parkingSlotCode;
+  final String? parkingZoneName;
   final String lane;
 }

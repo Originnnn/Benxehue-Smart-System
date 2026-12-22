@@ -8,7 +8,28 @@ import 'package:benxehue_mobile/features/auth/presentation/authenticated_home_sc
 import 'package:benxehue_mobile/features/merchant/presentation/invoice_vat_detail_screen.dart';
 import 'package:benxehue_mobile/features/vetc_portal/presentation/notifications_center_screen.dart';
 import 'package:benxehue_mobile/features/vetc_portal/presentation/parking_session_detail_screen.dart';
+import 'package:benxehue_mobile/features/vetc_portal/data/vetc_repository.dart';
+import 'package:benxehue_mobile/features/vetc_portal/domain/vetc_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class _StaticWalletVetcRepository extends Fake implements VetcRepository {
+  _StaticWalletVetcRepository(this.wallet);
+
+  final VetcWallet wallet;
+
+  @override
+  Future<List<VetcWallet>> fetchFleetWallets() async => [wallet];
+
+  @override
+  Future<List<VetcVehicle>> fetchFleetVehicles({int? walletId}) async => const [];
+
+  @override
+  Future<List<FleetSession>> fetchFleetSessions({
+    int? walletId,
+    bool activeOnly = false,
+  }) async =>
+      const [];
+}
 
 void main() {
   testWidgets('AuthenticatedHomeScreen BottomNavigationBar switches tabs to Profile and History correctly', (tester) async {
@@ -61,9 +82,9 @@ void main() {
     await tester.tap(find.text('Lịch sử'));
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Verify History Tab (3) rendered without errors
-    expect(find.text('Lịch Sử & Hoạt Động Bến'), findsOneWidget);
-    expect(find.textContaining('chưa liên kết thẻ VETC'), findsOneWidget);
+    // Verify History Tab (3) always renders NotificationsCenterScreen
+    expect(find.byType(NotificationsCenterScreen), findsOneWidget);
+    expect(find.text('Trung Tâm Thông Báo'), findsOneWidget);
 
     // Tap Tab 0 (Trang chủ)
     await tester.tap(find.text('Trang chủ'));
@@ -71,6 +92,70 @@ void main() {
 
     expect(find.text('Bến xe Huế Portal'), findsOneWidget);
   });
+
+  testWidgets('History tab still shows NotificationsCenterScreen when linkedWallets is non-empty', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+
+    const wallet = VetcWallet(
+      id: 7,
+      walletCode: 'VETC_P0_01',
+      operatorName: 'Nhà xe P0',
+      walletType: 'enterprise',
+      billingType: 'prepaid',
+      billingCycle: 'monthly',
+      isPostpaid: false,
+      status: 'active',
+      balance: 500000,
+      creditLimit: 0,
+      usedCredit: 0,
+      availableBalance: 500000,
+      minThreshold: 0,
+      creditPercentage: 0,
+      transferSyntax: 'NAP VETC_P0_01',
+      vehicleCount: 1,
+    );
+
+    const session = AuthSession(
+      user: AuthUser(
+        id: 91,
+        name: 'Nhà xe P0',
+        email: 'fleet.p0@benxehue.vn',
+        role: 'fleet',
+      ),
+      capabilities: AuthCapabilities(
+        role: 'fleet',
+        canAccessVetcFleet: true,
+        canAccessStaffOps: false,
+        canAccessMerchant: false,
+        linkedWalletCount: 1,
+        hasCustomerProfile: false,
+      ),
+      linkedWallets: [wallet],
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          vetcRepositoryProvider.overrideWithValue(
+            _StaticWalletVetcRepository(wallet),
+          ),
+        ],
+        child: const MaterialApp(
+          home: AuthenticatedHomeScreen(session: session),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Lịch sử'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NotificationsCenterScreen), findsOneWidget);
+    expect(find.text('Trung Tâm Thông Báo'), findsOneWidget);
+  });
+
   testWidgets('InvoiceVatDetailScreen renders breakdown and actions', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
@@ -174,5 +259,35 @@ void main() {
     final exitBtn = find.text('Xác nhận Xuất Bến & Mở Barie Ra');
     await tester.scrollUntilVisible(exitBtn, 150.0);
     expect(exitBtn, findsOneWidget);
+  });
+
+  testWidgets('ParkingSessionDetailScreen shows dispatched slot for fleet session', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+
+    final session = FleetSession.fromJson({
+      'id': 31,
+      'session_uuid': 'S-31',
+      'plate_number': '75B-045.45',
+      'vehicle_type': 'minibus_16',
+      'is_active': true,
+      'parking_fee': 0,
+      'payment_status': 'unpaid',
+      'fusion_status': 'verified',
+      'parking_slot_code': 'P-45',
+      'parking_zone_name': 'Khu C - Xe 16 chỗ & Minibus',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: ParkingSessionDetailScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vị trí được điều độ:'), findsOneWidget);
+    expect(find.text('P-45 · Khu C - Xe 16 chỗ & Minibus'), findsOneWidget);
   });
 }

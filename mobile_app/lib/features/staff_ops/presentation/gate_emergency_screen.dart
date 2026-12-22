@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../data/staff_repository.dart';
@@ -11,7 +12,8 @@ class GateEmergencyScreen extends ConsumerStatefulWidget {
   const GateEmergencyScreen({super.key});
 
   @override
-  ConsumerState<GateEmergencyScreen> createState() => _GateEmergencyScreenState();
+  ConsumerState<GateEmergencyScreen> createState() =>
+      _GateEmergencyScreenState();
 }
 
 class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
@@ -19,15 +21,47 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   Timer? _pollingTimer;
+  DateTime? _lastSuccessAt;
+  bool _isFetching = false;
 
-  String _selectedGate = 'Cổng Ra A';
-  String _selectedReason = '🚑 Xe cứu thương 115 / Cứu hỏa 114';
+  String _selectedGateType = 'out';
+  String _selectedReason = 'Xe cứu thương 115 / Cứu hỏa 114';
   final List<String> _reasons = [
-    '🚑 Xe cứu thương 115 / Cứu hỏa 114',
-    '⚠️ Mất kết nối trạm thu phí SmartGate',
-    '🚗 Phương tiện chết máy tại cổng',
-    '👮 Lệnh điều động đặc biệt của Ban Giám Đốc',
+    'Xe cứu thương 115 / Cứu hỏa 114',
+    'Mất kết nối trạm thu phí SmartGate',
+    'Phương tiện chết máy tại cổng',
+    'Lệnh điều động đặc biệt của Ban Giám Đốc',
+    'Khôi phục chế độ tự động (Auto)',
   ];
+
+  bool get _laneInOnline =>
+      _summary != null && _summary!.rfidInOnline && _summary!.camInOnline;
+
+  bool get _laneOutOnline =>
+      _summary != null && _summary!.rfidOutOnline && _summary!.camOutOnline;
+
+  String _gateName(String gateType) =>
+      gateType == 'in' ? 'Làn Vào (Cổng IN)' : 'Làn Ra (Cổng OUT)';
+
+  String _laneStatusLabel(String gateType) {
+    if (_summary == null) {
+      return _isLoading ? 'Đang kết nối...' : 'Chưa có dữ liệu';
+    }
+    if (_errorMessage != null) return 'Dữ liệu cũ · mất kết nối';
+    final online = gateType == 'in' ? _laneInOnline : _laneOutOnline;
+    if (!online) return 'Mất kết nối thiết bị';
+    final lane = gateType == 'in' ? _summary!.laneIn : _summary!.laneOut;
+    return lane.isBarrierOpen
+        ? 'Trực tuyến · Barie mở'
+        : 'Trực tuyến · Barie đóng';
+  }
+
+  Color _laneStatusColor(String gateType) {
+    if (_summary == null) return AppTheme.textMuted;
+    if (_errorMessage != null) return AppTheme.dangerText;
+    final online = gateType == 'in' ? _laneInOnline : _laneOutOnline;
+    return online ? AppTheme.brandEmerald : AppTheme.dangerText;
+  }
 
   @override
   void initState() {
@@ -46,105 +80,180 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
   }
 
   Future<void> _loadLive({bool silent = false}) async {
+    if (_isFetching) return;
+    _isFetching = true;
     if (!silent) {
       setState(() => _isLoading = true);
     }
 
     try {
-      final res = await ref.read(staffRepositoryProvider).fetchGateMonitorLive();
+      final res = await ref
+          .read(staffRepositoryProvider)
+          .fetchGateMonitorLive();
       if (!mounted) return;
       setState(() {
         _summary = res;
         _isLoading = false;
         _errorMessage = null;
+        _lastSuccessAt = DateTime.now();
       });
     } catch (e) {
       if (!mounted) return;
-      if (!silent) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = e.toString();
-        });
-      }
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e is ApiException ? e.message : e.toString();
+      });
+    } finally {
+      _isFetching = false;
     }
   }
 
   Future<void> _promptBarrierOverride(String gateType, String gateName) async {
-    String selectedReason = '🚑 Xe cứu thương 115 khẩn cấp';
-    final List<String> reasons = [
-      '🚑 Xe cứu thương 115 khẩn cấp',
-      '🚒 Xe chữa cháy PCCC',
-      '⚠️ Sự cố kẹt barie / lỗi kỹ thuật',
-      '👮 Xe công vụ / Chỉ đạo Ban Quản Lý',
-      '🔄 Khôi phục tự động (Auto)',
-    ];
+    String selectedReason = _selectedReason;
+    String customNote = '';
+    final customNoteController = TextEditingController();
+    bool? confirmed;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setDlgState) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(Icons.warning, color: Colors.red, size: 28),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Mở Barie $gateName Khẩn Cấp')),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Lưu ý: Mọi lệnh can thiệp thủ công sẽ được ghi nhật ký an ninh (Audit Log) kèm tài khoản nhân viên.',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
+    try {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (context, setDlgState) {
+            final dialogReasons = _reasons.contains(selectedReason)
+                ? _reasons
+                : <String>[selectedReason, ..._reasons];
+            return AlertDialog(
+              scrollable: true,
+              title: Row(
+                children: [
+                  const Icon(
+                    Icons.warning,
+                    color: AppTheme.dangerText,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('Mở Barie $gateName Khẩn Cấp')),
+                ],
               ),
-              const SizedBox(height: 12),
-              const Text('Chọn lý do can thiệp:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: selectedReason,
-                items: reasons.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 13)))).toList(),
-                onChanged: (val) => setDlgState(() => selectedReason = val ?? selectedReason),
-                decoration: InputDecoration(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Lưu ý: Mọi lệnh can thiệp thủ công sẽ được ghi nhật ký an ninh kèm tài khoản nhân viên.',
+                    style: TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Chọn lý do can thiệp:',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: selectedReason,
+                    items: dialogReasons
+                        .map(
+                          (r) => DropdownMenuItem(
+                            value: r,
+                            child: Text(
+                              r,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) => setDlgState(
+                      () => selectedReason = val ?? selectedReason,
+                    ),
+                    decoration: InputDecoration(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'Ghi chú bổ sung (không bắt buộc):',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  TextField(
+                    controller: customNoteController,
+                    maxLength: 120,
+                    onChanged: (value) => customNote = value,
+                    decoration: InputDecoration(
+                      hintText: 'Ví dụ: Biển số xe, vị trí cổng...',
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Hủy Bỏ'),
                 ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Hủy Bỏ'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-              child: const Text('XÁC NHẬN MỞ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-            ),
-          ],
+                ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.dangerText,
+                  ),
+                  child: const Text(
+                    'XÁC NHẬN MỞ',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
-      ),
-    );
+      );
+    } finally {
+      customNoteController.dispose();
+    }
 
     if (confirmed == true && mounted) {
-      final action = selectedReason.contains('Khôi phục tự động') ? 'auto' : 'open';
+      final trimmedNote = customNote.trim();
+      final reasonToSend = trimmedNote.isEmpty
+          ? selectedReason
+          : '$selectedReason - $trimmedNote';
+      final action = selectedReason.contains('Khôi phục chế độ tự động')
+          ? 'auto'
+          : 'open';
       try {
-        final msg = await ref.read(staffRepositoryProvider).overrideBarrier(
+        final msg = await ref
+            .read(staffRepositoryProvider)
+            .overrideBarrier(
               gateType: gateType,
               action: action,
-              reason: selectedReason,
+              reason: reasonToSend,
             );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), backgroundColor: Colors.green),
+          SnackBar(content: Text(msg), backgroundColor: AppTheme.brandPrimary),
         );
         _loadLive(silent: true);
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Lỗi: $e'),
+            backgroundColor: AppTheme.dangerText,
+          ),
         );
       }
     }
@@ -155,16 +264,17 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Giám Sát Cổng Bến'),
-        backgroundColor: const Color(0xFF0F172A),
+        backgroundColor: AppTheme.darkSlate,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
+            tooltip: 'Làm mới dữ liệu cổng',
             onPressed: () => _loadLive(),
           ),
         ],
       ),
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: AppTheme.surfaceBg,
       body: _isLoading && _summary == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -172,10 +282,16 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
               children: [
                 if (_errorMessage != null)
                   Card(
-                    color: Colors.red.shade50,
+                    color: AppTheme.dangerBg,
                     child: Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Text(_errorMessage!, style: const TextStyle(color: Colors.red)),
+                      child: Text(
+                        _lastSuccessAt == null
+                            ? 'Không thể tải dữ liệu cổng: $_errorMessage'
+                            : 'Không thể cập nhật dữ liệu cổng: $_errorMessage\n'
+                                  'Đang hiển thị dữ liệu cũ từ lần đồng bộ gần nhất.',
+                        style: const TextStyle(color: AppTheme.dangerText),
+                      ),
                     ),
                   ),
 
@@ -184,14 +300,18 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   padding: const EdgeInsets.all(16),
                   margin: const EdgeInsets.only(bottom: 16),
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF991B1B), Color(0xFF7F1D1D)],
+                    gradient: LinearGradient(
+                      colors: [AppTheme.dangerText, const Color(0xFF991B1B)],
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                     ),
                     borderRadius: BorderRadius.circular(16),
-                    boxShadow: const [
-                      BoxShadow(color: Color(0x33DC2626), blurRadius: 10, offset: Offset(0, 4)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.dangerText.withAlpha(51),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
                     ],
                   ),
                   child: Column(
@@ -203,9 +323,15 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                             padding: const EdgeInsets.all(8),
                             decoration: BoxDecoration(
                               color: Colors.white.withAlpha(40),
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.radiusMedium,
+                              ),
                             ),
-                            child: const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 24),
+                            child: const Icon(
+                              Icons.warning_amber_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           const Expanded(
@@ -214,11 +340,19 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                               children: [
                                 Text(
                                   'ĐIỀU KHIỂN BARIE KHẨN CẤP',
-                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 0.5),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                    letterSpacing: 0.5,
+                                  ),
                                 ),
                                 Text(
                                   'Cứu thương 115 • PCCC 114 • Xe công vụ',
-                                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ],
                             ),
@@ -226,24 +360,43 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
-                      // Sanctum Operator Security Indicator (No hardcoded PIN)
+                      // Operator authorization indicator (no hardcoded PIN)
                       Row(
                         children: [
-                          const Icon(Icons.verified_user_outlined, color: Colors.white70, size: 15),
+                          const Icon(
+                            Icons.verified_user_outlined,
+                            color: Colors.white,
+                            size: 15,
+                          ),
                           const SizedBox(width: 6),
                           const Expanded(
                             child: Text(
-                              'Ủy quyền mở barie được ghi nhật ký Sanctum',
-                              style: TextStyle(color: Colors.white70, fontSize: 11),
+                              'Ủy quyền mở barie được ghi nhật ký an toàn',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF10B981),
-                              borderRadius: BorderRadius.circular(6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
                             ),
-                            child: const Text('SANCTUM TOKEN', style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold)),
+                            decoration: BoxDecoration(
+                              color: AppTheme.brandPrimary,
+                              borderRadius: BorderRadius.circular(
+                                AppTheme.radiusSmall,
+                              ),
+                            ),
+                            child: const Text(
+                              'ĐÃ XÁC THỰC',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -257,27 +410,37 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                    border: Border.all(color: AppTheme.cardBorder),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('1. Chọn cổng cần can thiệp', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Color(0xFF0F172A))),
+                      const Text(
+                        '1. Chọn cổng cần can thiệp',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          color: AppTheme.darkSlate,
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          _buildGateSelectButton('Cổng Vào 1', 'in'),
+                          _buildGateSelectButton(
+                            'Làn Vào (Cổng IN)',
+                            'in',
+                            statusLabel: _laneStatusLabel('in'),
+                            statusColor: _laneStatusColor('in'),
+                          ),
                           const SizedBox(width: 6),
-                          _buildGateSelectButton('Cổng Vào 2', 'in'),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          _buildGateSelectButton('Cổng Ra A', 'out', isAlert: true),
-                          const SizedBox(width: 6),
-                          _buildGateSelectButton('Cổng Ra B', 'out'),
+                          _buildGateSelectButton(
+                            'Làn Ra (Cổng OUT)',
+                            'out',
+                            isAlert: true,
+                            statusLabel: _laneStatusLabel('out'),
+                            statusColor: _laneStatusColor('out'),
+                          ),
                         ],
                       ),
                     ],
@@ -290,22 +453,52 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                    border: Border.all(color: AppTheme.cardBorder),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('2. Lý do can thiệp mở cổng', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Color(0xFF0F172A))),
+                      const Text(
+                        '2. Lý do can thiệp mở cổng',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          color: AppTheme.darkSlate,
+                        ),
+                      ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
                         isExpanded: true,
                         initialValue: _selectedReason,
-                        items: _reasons.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)))).toList(),
-                        onChanged: (val) => setState(() => _selectedReason = val ?? _selectedReason),
+                        items: _reasons
+                            .map(
+                              (r) => DropdownMenuItem(
+                                value: r,
+                                child: Text(
+                                  r,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) => setState(
+                          () => _selectedReason = val ?? _selectedReason,
+                        ),
                         decoration: InputDecoration(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: const BorderSide(
+                              color: AppTheme.slate300,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -319,20 +512,30 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   height: 48,
                   child: ElevatedButton.icon(
                     onPressed: () {
-                      final gateType = _selectedGate.contains('Vào') ? 'in' : 'out';
-                      _promptBarrierOverride(gateType, _selectedGate);
+                      _promptBarrierOverride(
+                        _selectedGateType,
+                        _gateName(_selectedGateType),
+                      );
                     },
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFDC2626),
+                      backgroundColor: AppTheme.dangerText,
                       foregroundColor: Colors.white,
                       elevation: 4,
-                      shadowColor: const Color(0x60DC2626),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      shadowColor: AppTheme.dangerText.withAlpha(96),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppTheme.radiusMedium,
+                        ),
+                      ),
                     ),
                     icon: const Icon(Icons.lock_open_rounded, size: 20),
                     label: const Text(
                       'XÁC NHẬN MỞ BARRIER CƯỠNG BỨC',
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, letterSpacing: 0.5),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 12.5,
+                        letterSpacing: 0.5,
+                      ),
                     ),
                   ),
                 ),
@@ -342,7 +545,7 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   title: 'CỔNG VÀO (LÀN 01)',
                   gateType: 'in',
                   laneInfo: _summary?.laneIn,
-                  cardColor: Colors.blue.shade900,
+                  cardColor: AppTheme.brandPrimary,
                 ),
                 const SizedBox(height: 16),
 
@@ -351,13 +554,15 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   title: 'CỔNG RA (LÀN 02)',
                   gateType: 'out',
                   laneInfo: _summary?.laneOut,
-                  cardColor: Colors.indigo.shade900,
+                  cardColor: AppTheme.darkSlate,
                 ),
                 const SizedBox(height: 16),
 
                 // Thẻ thông tin an ninh
                 Card(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
@@ -365,9 +570,18 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(Icons.shield_outlined, color: AppTheme.hueBlue),
+                            Icon(
+                              Icons.shield_outlined,
+                              color: AppTheme.brandPrimary,
+                            ),
                             SizedBox(width: 8),
-                            Text('Quy Chuẩn An Ninh Cổng Bến', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                            Text(
+                              'Quy Chuẩn An Ninh Cổng Bến',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -375,12 +589,20 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                           '• Barie tự động mở 90° khi xe khớp sóng RFID UHF + Biển số AI hợp lệ.\n'
                           '• Trong trường hợp khẩn cấp (cứu hỏa, cứu thương), nhân viên dùng nút Mở Khẩn Cấp trên màn hình này.\n'
                           '• Lệnh cưỡng chế giữ mở trong 30 giây, sau đó tự động trả về chế độ cảm biến thông minh.',
-                          style: TextStyle(fontSize: 12, color: Color(0xFF475569), height: 1.5),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.slate600,
+                            height: 1.5,
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'Thời gian máy chủ: ${_summary?.serverTime ?? 'Đang cập nhật...'}',
-                          style: const TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.black45),
+                          'Thời gian máy chủ: ${_summary?.serverTime ?? 'Đang cập nhật...'}${_errorMessage != null ? ' (dữ liệu cũ)' : ''}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontStyle: FontStyle.italic,
+                            color: AppTheme.slate500,
+                          ),
                         ),
                       ],
                     ),
@@ -397,13 +619,15 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
     required GateLaneInfo? laneInfo,
     required Color cardColor,
   }) {
-    final isOpen = laneInfo?.barrierState == 'open' || laneInfo?.barrierState == 'open_manual';
+    final isOpen =
+        laneInfo?.barrierState == 'open' ||
+        laneInfo?.barrierState == 'open_manual';
 
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 8, offset: Offset(0, 3))],
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
         children: [
@@ -412,28 +636,58 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: cardColor,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(AppTheme.radiusCard),
+              ),
             ),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isOpen ? Colors.green : Colors.red.shade700,
-                    borderRadius: BorderRadius.circular(12),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(isOpen ? Icons.lock_open : Icons.lock, size: 14, color: Colors.white),
-                      const SizedBox(width: 4),
-                      Text(
-                        isOpen ? 'BARIE MỞ' : 'BARIE ĐÓNG',
-                        style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                      ),
-                    ],
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  label: isOpen ? 'Barie đang mở' : 'Barie đang đóng',
+                  excludeSemantics: true,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isOpen
+                          ? AppTheme.brandPrimary
+                          : AppTheme.dangerText,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          isOpen ? Icons.lock_open : Icons.lock,
+                          size: 14,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          isOpen ? 'BARIE MỞ' : 'BARIE ĐÓNG',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -451,17 +705,19 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                   children: [
                     // Biển số xe dập nổi
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        border: Border.all(color: Colors.black87, width: 2),
+                        border: Border.all(color: AppTheme.darkSlate, width: 2),
                         borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
+                        boxShadow: AppTheme.cardShadow,
                       ),
                       child: Text(
                         laneInfo?.detectedPlate ?? 'CHỜ XE...',
                         style: const TextStyle(
-                          fontFamily: 'monospace',
                           fontWeight: FontWeight.w900,
                           fontSize: 18,
                           letterSpacing: 2,
@@ -470,34 +726,71 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                     ),
                     Text(
                       laneInfo?.eventTime ?? '---',
-                      style: const TextStyle(color: Colors.black45, fontSize: 13, fontWeight: FontWeight.w500),
+                      style: const TextStyle(
+                        color: AppTheme.slate500,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                Text('Đơn vị: ${laneInfo?.operatorName ?? 'Khách vãng lai'}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                Text(
+                  'Đơn vị: ${laneInfo?.operatorName ?? 'Khách vãng lai'}',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 if (gateType == 'out' && (laneInfo?.fee ?? 0) > 0) ...[
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      const Text('Cước phí bến: ', style: TextStyle(fontSize: 13, color: Colors.black54)),
+                      const Flexible(
+                        child: Text(
+                          'Cước phí bến: ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ),
                       Text(
                         CurrencyFormatter.formatVnd(laneInfo!.fee),
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.green),
+                        style: AppTheme.tabularNums(
+                          const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.brandPrimary,
+                          ),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
-                          color: laneInfo.paymentStatus == 'paid' ? Colors.green.shade50 : Colors.amber.shade50,
-                          borderRadius: BorderRadius.circular(6),
+                          color: laneInfo.paymentStatus == 'paid'
+                              ? AppTheme.brandPrimaryLight
+                              : AppTheme.warningBg,
+                          borderRadius: BorderRadius.circular(
+                            AppTheme.radiusSmall,
+                          ),
                         ),
                         child: Text(
-                          laneInfo.paymentStatus == 'paid' ? 'ĐÃ TRỪ VÍ' : 'CHỜ THU',
+                          laneInfo.paymentStatus == 'paid'
+                              ? 'ĐÃ TRỪ VÍ'
+                              : 'CHỜ THU',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.bold,
-                            color: laneInfo.paymentStatus == 'paid' ? Colors.green.shade800 : Colors.amber.shade900,
+                            color: laneInfo.paymentStatus == 'paid'
+                                ? AppTheme.brandPrimaryDark
+                                : AppTheme.warningText,
                           ),
                         ),
                       ),
@@ -509,17 +802,31 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
                 // Nút mở barie khẩn cấp
                 SizedBox(
                   width: double.infinity,
-                  height: 44,
-                  child: ElevatedButton.icon(
-                    onPressed: () => _promptBarrierOverride(gateType, title),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.red.shade700,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                    icon: const Icon(Icons.flash_on, color: Colors.white, size: 20),
-                    label: Text(
-                      'MỞ BARIE $title KHẨN CẤP',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: ElevatedButton.icon(
+                      onPressed: () => _promptBarrierOverride(gateType, title),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.dangerText,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.flash_on,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      label: Text(
+                        'MỞ BARIE $title KHẨN CẤP',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -531,35 +838,90 @@ class _GateEmergencyScreenState extends ConsumerState<GateEmergencyScreen> {
     );
   }
 
-  Widget _buildGateSelectButton(String name, String type, {bool isAlert = false}) {
-    final isSelected = _selectedGate == name;
+  Widget _buildGateSelectButton(
+    String name,
+    String type, {
+    bool isAlert = false,
+    required String statusLabel,
+    required Color statusColor,
+  }) {
+    final isSelected = _selectedGateType == type;
     return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _selectedGate = name),
-        borderRadius: BorderRadius.circular(10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: isSelected
-                ? (isAlert ? const Color(0xFFFFF1F2) : const Color(0xFFEFF6FF))
-                : const Color(0xFFF8FAFC),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: isSelected
-                  ? (isAlert ? const Color(0xFFE11D48) : const Color(0xFF2563EB))
-                  : const Color(0xFFCBD5E1),
-              width: isSelected ? 1.8 : 1,
-            ),
-          ),
-          child: Center(
-            child: Text(
-              name,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: 'Chọn $name',
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: () => setState(() => _selectedGateType = type),
+          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
                 color: isSelected
-                    ? (isAlert ? const Color(0xFF9F1239) : const Color(0xFF1D4ED8))
-                    : const Color(0xFF475569),
+                    ? (isAlert ? AppTheme.dangerBg : AppTheme.brandPrimaryLight)
+                    : AppTheme.slate50,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                border: Border.all(
+                  color: isSelected
+                      ? (isAlert ? AppTheme.dangerText : AppTheme.brandPrimary)
+                      : AppTheme.slate300,
+                  width: isSelected ? 1.8 : 1,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: isSelected
+                            ? FontWeight.w900
+                            : FontWeight.w600,
+                        color: isSelected
+                            ? (isAlert
+                                  ? AppTheme.dangerText
+                                  : AppTheme.brandPrimaryDark)
+                            : AppTheme.slate600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: statusColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            statusLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

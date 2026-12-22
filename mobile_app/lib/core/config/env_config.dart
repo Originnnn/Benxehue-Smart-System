@@ -3,7 +3,8 @@ import 'package:flutter/foundation.dart';
 /// Runtime environment configuration for the Hue Bus Station mobile app.
 ///
 /// Override at build/run time using:
-/// `flutter run --dart-define=API_BASE_URL=http://192.168.1.62:8000/api`
+/// `flutter run --dart-define=API_BASE_URL=http://<IP-LAN>:8000/api` (debug)
+/// `flutter build apk --release --dart-define=API_BASE_URL=https://api.<domain>/api`
 class EnvConfig {
   EnvConfig._();
 
@@ -17,47 +18,67 @@ class EnvConfig {
     defaultValue: false,
   );
 
+  /// Chỉ debug/profile: release luôn false kể cả khi truyền ENABLE_DEV_TOOLS,
+  /// để nhánh demo/simulate bị loại khỏi bản phát hành.
+  static const bool showDevTools = !kReleaseMode && enableDevTools;
+
   /// SHA-256 Base64/Hex certificate pin cho domain production (tùy chọn via --dart-define).
   static const String tlsCertPinSha256 = String.fromEnvironment(
     'TLS_CERT_PIN_SHA256',
     defaultValue: '',
   );
 
-  static const List<Map<String, String>> serverPresets = [
-    {
-      'label': 'Cloud Server Bến xe Huế (Chính thức)',
-      'url': 'https://benxehue.cloud/api',
-      'desc': 'Máy chủ Đám mây 24/7 - Hoạt động độc lập trên 4G/Wi-Fi',
-    },
-    {
-      'label': 'Wi-Fi LAN (Phòng Lab)',
-      'url': 'http://192.168.1.62:8000/api',
-      'desc': 'Chạy không dây khi PC & Điện thoại cùng bắt Wi-Fi',
-    },
-    {
-      'label': 'USB Cáp ADB Reverse',
-      'url': 'http://127.0.0.1:8000/api',
-      'desc': 'Cắm cáp và chạy adb reverse tcp:8000 tcp:8000',
-    },
-    {
-      'label': 'USB RNDIS Tethering',
-      'url': 'http://10.253.232.175:8000/api',
-      'desc': 'Chia sẻ mạng qua cáp USB',
-    },
-    {
-      'label': 'Android Emulator',
-      'url': 'http://10.0.2.2:8000/api',
-      'desc': 'Dành cho máy ảo Android Studio',
-    },
-  ];
+  /// Danh sách host API bổ sung, phân tách bằng dấu phẩy.
+  static const String _allowedApiHostsFromDefine = String.fromEnvironment(
+    'API_ALLOWED_HOSTS',
+    defaultValue: '',
+  );
 
-  /// Ẩn toàn bộ preset LAN/ADB/Emulator khỏi bản phát hành Production khi `!enableDevTools`.
-  static List<Map<String, String>> get visibleServerPresets {
-    if (enableDevTools || kDebugMode) {
-      return serverPresets;
+  /// Release/profile bắt buộc HTTPS. Chỉ bản debug mới cho phép HTTP LAN qua
+  /// API_BASE_URL/API_ALLOWED_HOSTS cấu hình lúc build; không cần DEV_TOOLS.
+  static bool get requireHttps => !kDebugMode;
+
+  /// Allowlist host cho tính năng đổi máy chủ. Chỉ lấy host từ API_BASE_URL và
+  /// API_ALLOWED_HOSTS — không nhúng IP LAN hard-code vào bản release.
+  static Set<String> get allowedApiHosts {
+    final hosts = <String>{};
+    final base = Uri.tryParse(apiBaseUrl);
+    if (base != null && base.host.isNotEmpty) {
+      hosts.add(base.host.toLowerCase());
     }
-    return serverPresets
-        .where((p) => (p['url'] ?? '').startsWith('https://'))
-        .toList();
+    for (final raw in _allowedApiHostsFromDefine.split(',')) {
+      final host = raw.trim().toLowerCase();
+      if (host.isNotEmpty) hosts.add(host);
+    }
+    return hosts;
   }
+
+  /// Mẫu địa chỉ được sinh từ cấu hình build-time, không có IP hard-code.
+  static List<Map<String, String>> get serverPresets {
+    final result = <Map<String, String>>[];
+    final base = Uri.tryParse(apiBaseUrl);
+    if (base != null && base.host.isNotEmpty) {
+      result.add({
+        'label': 'Máy chủ đã cấu hình (${base.host})',
+        'url': apiBaseUrl,
+        'desc': 'Endpoint từ API_BASE_URL lúc build',
+      });
+    }
+    final scheme = requireHttps
+        ? 'https'
+        : (base != null && base.scheme.isNotEmpty ? base.scheme : 'https');
+    for (final host in allowedApiHosts) {
+      if (base != null && base.host.toLowerCase() == host) continue;
+      result.add({
+        'label': 'Máy chủ cho phép ($host)',
+        'url': '$scheme://$host/api',
+        'desc': 'Host từ API_ALLOWED_HOSTS lúc build',
+      });
+    }
+    return result;
+  }
+
+  /// Giữ tên cũ cho tương thích; bản release không còn ẩn/hiện preset theo
+  /// ENABLE_DEV_TOOLS mà mọi endpoint đều phải thuộc allowlist build-time.
+  static List<Map<String, String>> get visibleServerPresets => serverPresets;
 }

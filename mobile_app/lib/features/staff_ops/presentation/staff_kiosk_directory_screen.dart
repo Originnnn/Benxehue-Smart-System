@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
@@ -13,10 +14,12 @@ class StaffKioskDirectoryScreen extends ConsumerStatefulWidget {
   const StaffKioskDirectoryScreen({super.key});
 
   @override
-  ConsumerState<StaffKioskDirectoryScreen> createState() => _StaffKioskDirectoryScreenState();
+  ConsumerState<StaffKioskDirectoryScreen> createState() =>
+      _StaffKioskDirectoryScreenState();
 }
 
-class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryScreen> {
+class _StaffKioskDirectoryScreenState
+    extends ConsumerState<StaffKioskDirectoryScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _selectedFloor = 'all';
   String _selectedStatus = 'all';
@@ -44,7 +47,9 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     });
 
     try {
-      final res = await ref.read(staffRepositoryProvider).fetchKiosksDirectory(
+      final res = await ref
+          .read(staffRepositoryProvider)
+          .fetchKiosksDirectory(
             floor: _selectedFloor,
             status: _selectedStatus,
             search: _searchController.text.trim(),
@@ -66,21 +71,35 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
   Future<void> _callCustomer(String? phone) async {
     if (phone == null || phone.trim().isEmpty || phone == '---') {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Không có số điện thoại liên hệ của chủ Kiosk.')),
+        const SnackBar(
+          content: Text('Không có số điện thoại liên hệ của chủ Kiosk.'),
+        ),
       );
       return;
     }
 
     HapticFeedback.selectionClick();
+    final sanitized = phone.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (sanitized.isNotEmpty) {
+      try {
+        final launched = await launchUrl(
+          Uri(scheme: 'tel', path: sanitized),
+          mode: LaunchMode.externalApplication,
+        );
+        if (launched) return;
+      } catch (_) {
+        // Thiết bị/emulator không có ứng dụng gọi điện: chuyển sang sao chép.
+      }
+    }
+
     await Clipboard.setData(ClipboardData(text: phone));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Đã sao chép SĐT chủ hộ: $phone (Sẵn sàng gọi điện)'),
-          action: SnackBarAction(
-            label: 'ĐÃ HIỂU',
-            onPressed: () {},
+          content: Text(
+            'Không mở được ứng dụng gọi điện. Đã sao chép SĐT chủ hộ: $phone',
           ),
+          action: SnackBarAction(label: 'ĐÃ HIỂU', onPressed: () {}),
         ),
       );
     }
@@ -124,7 +143,11 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
             if (_isLoading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
-                child: Center(child: CircularProgressIndicator(color: AppTheme.brandPrimary)),
+                child: Center(
+                  child: CircularProgressIndicator(
+                    color: AppTheme.brandPrimary,
+                  ),
+                ),
               )
             else if (_errorMessage != null)
               _buildErrorCard()
@@ -145,14 +168,12 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF0F172A), Color(0xFF1E293B)],
+          colors: [AppTheme.darkSlate, AppTheme.slate700],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(color: Color(0x1A000000), blurRadius: 8, offset: Offset(0, 3)),
-        ],
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        boxShadow: AppTheme.elevatedShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -163,12 +184,20 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
               const Expanded(
                 child: Row(
                   children: [
-                    Icon(Icons.storefront_rounded, color: Color(0xFF38BDF8), size: 20),
+                    Icon(
+                      Icons.storefront_rounded,
+                      color: AppTheme.brandEmerald,
+                      size: 20,
+                    ),
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         'Hiện Trạng Mặt Bằng Kiosk',
-                        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13.5),
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -185,7 +214,13 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                 ),
                 child: Text(
                   '${summary.totalKiosks} Kiosk',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 11),
+                  style: AppTheme.tabularNums(
+                    const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -196,19 +231,19 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
               _buildSummaryStatItem(
                 label: 'Đang thuê',
                 value: '${summary.occupiedKiosks}',
-                color: const Color(0xFF34D399),
+                color: AppTheme.brandEmerald,
               ),
               const SizedBox(width: 8),
               _buildSummaryStatItem(
                 label: 'Còn trống',
                 value: '${summary.availableKiosks}',
-                color: const Color(0xFF60A5FA),
+                color: AppTheme.slate300,
               ),
               const SizedBox(width: 8),
               _buildSummaryStatItem(
                 label: 'Bảo trì / Sửa',
                 value: '${summary.maintenanceKiosks}',
-                color: const Color(0xFFFBBF24),
+                color: AppTheme.brandAmber,
               ),
             ],
           ),
@@ -217,7 +252,11 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     );
   }
 
-  Widget _buildSummaryStatItem({required String label, required String value, required Color color}) {
+  Widget _buildSummaryStatItem({
+    required String label,
+    required String value,
+    required Color color,
+  }) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
@@ -230,12 +269,21 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
           children: [
             Text(
               value,
-              style: TextStyle(color: color, fontSize: 18, fontWeight: FontWeight.w900),
+              style: AppTheme.tabularNums(
+                TextStyle(
+                  color: color,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10.5,
+              ),
               textAlign: TextAlign.center,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -250,11 +298,9 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
         border: Border.all(color: AppTheme.cardBorder),
-        boxShadow: const [
-          BoxShadow(color: Color(0x06000000), blurRadius: 4, offset: Offset(0, 1)),
-        ],
+        boxShadow: AppTheme.cardShadow,
       ),
       child: TextField(
         controller: _searchController,
@@ -263,9 +309,14 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
         decoration: InputDecoration(
           hintText: 'Tìm theo mã KS-101, tên quầy, chủ hộ...',
           hintStyle: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
-          prefixIcon: const Icon(Icons.search, color: AppTheme.brandPrimary, size: 20),
+          prefixIcon: const Icon(
+            Icons.search,
+            color: AppTheme.brandPrimary,
+            size: 20,
+          ),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
+                  tooltip: 'Xóa từ khóa tìm kiếm',
                   icon: const Icon(Icons.clear, size: 18),
                   onPressed: () {
                     _searchController.clear();
@@ -274,14 +325,17 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 12,
+            horizontal: 14,
+          ),
         ),
       ),
     );
   }
 
   Widget _buildFilterChips() {
-    final floors = ['all', 'Tầng 1', 'Tầng 2', 'Ngoài trời'];
+    final floors = _floorFilters();
     final statuses = [
       {'val': 'all', 'label': 'Tất cả trạng thái'},
       {'val': 'occupied', 'label': 'Đang thuê'},
@@ -338,7 +392,7 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                   labelStyle: TextStyle(
                     fontSize: 11,
                     fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                    color: isSel ? const Color(0xFFB45309) : AppTheme.textMuted,
+                    color: isSel ? AppTheme.warningText : AppTheme.textMuted,
                   ),
                   onSelected: (_) {
                     setState(() => _selectedStatus = val);
@@ -353,9 +407,49 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     );
   }
 
+  List<String> _floorFilters() {
+    if (_bundle == null) {
+      return const ['all', 'Tầng 1', 'Tầng 2', 'Ngoài trời'];
+    }
+
+    final floors = <String>['all'];
+    for (final floor in _bundle!.summary.availableFloors) {
+      final trimmed = floor.trim();
+      if (trimmed.isNotEmpty && !floors.contains(trimmed)) {
+        floors.add(trimmed);
+      }
+    }
+    return floors;
+  }
+
+  String _billingPeriodLabel(StaffKioskItem kiosk) {
+    final raw = (kiosk.billingPeriod ?? _bundle?.summary.billingPeriod ?? '')
+        .trim();
+    if (raw.isEmpty) return 'kỳ hiện tại';
+
+    final iso = RegExp(r'^(\d{4})-(\d{1,2})$').firstMatch(raw);
+    if (iso != null) {
+      final month = int.tryParse(iso.group(2)!);
+      if (month != null && month >= 1 && month <= 12) {
+        return 'T$month/${iso.group(1)}';
+      }
+    }
+
+    final vn = RegExp(r'^(\d{1,2})[-/](\d{4})$').firstMatch(raw);
+    if (vn != null) {
+      final month = int.tryParse(vn.group(1)!);
+      if (month != null && month >= 1 && month <= 12) {
+        return 'T$month/${vn.group(2)}';
+      }
+    }
+
+    return raw;
+  }
+
   Widget _buildKioskCard(StaffKioskItem kiosk) {
     final hasOccupant = kiosk.isOccupied && kiosk.customerName != null;
     final isBilled = kiosk.isBilledThisMonth;
+    final billingPeriod = _billingPeriodLabel(kiosk);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -365,12 +459,10 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: kiosk.pendingViolationsCount > 0
-              ? AppTheme.brandDanger.withAlpha(150)
+              ? AppTheme.dangerText.withAlpha(150)
               : AppTheme.cardBorder,
         ),
-        boxShadow: const [
-          BoxShadow(color: Color(0x06000000), blurRadius: 6, offset: Offset(0, 2)),
-        ],
+        boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,8 +474,10 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppTheme.brandPrimary.withAlpha(20),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppTheme.brandPrimary.withAlpha(80)),
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                  border: Border.all(
+                    color: AppTheme.brandPrimary.withAlpha(80),
+                  ),
                 ),
                 child: Text(
                   kiosk.code,
@@ -398,7 +492,13 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
               Expanded(
                 child: Text(
                   '${kiosk.floor} • ${kiosk.area.toStringAsFixed(1)} m²',
-                  style: const TextStyle(fontSize: 11.5, color: AppTheme.textMuted, fontWeight: FontWeight.w500),
+                  style: AppTheme.tabularNums(
+                    const TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.textMuted,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -412,7 +512,11 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
           // Tên quầy thương mại
           Text(
             kiosk.name,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: AppTheme.darkSlate),
+            style: const TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 14.5,
+              color: AppTheme.darkSlate,
+            ),
           ),
           const SizedBox(height: 6),
 
@@ -420,31 +524,63 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
           if (hasOccupant) ...[
             Row(
               children: [
-                const Icon(Icons.person_outline, size: 15, color: AppTheme.textMuted),
+                const Icon(
+                  Icons.person_outline,
+                  size: 15,
+                  color: AppTheme.textMuted,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
                     'Chủ hộ: ${kiosk.customerName!}',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.darkSlate),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.darkSlate,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (kiosk.customerPhone != null)
-                  InkWell(
-                    onTap: () => _callCustomer(kiosk.customerPhone),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.phone, size: 13, color: Color(0xFF2563EB)),
-                          const SizedBox(width: 3),
-                          Text(
-                            kiosk.customerPhone!,
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF2563EB), fontWeight: FontWeight.bold),
+                  Semantics(
+                    button: true,
+                    label:
+                        'Gọi điện thoại chủ hộ ${kiosk.customerPhone}',
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: InkWell(
+                        onTap: () => _callCustomer(kiosk.customerPhone),
+                        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 10,
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.phone,
+                                size: 13,
+                                color: AppTheme.brandPrimary,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                kiosk.customerPhone!,
+                                style: AppTheme.tabularNums(
+                                  const TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.brandPrimary,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -454,14 +590,22 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
           ] else ...[
             Row(
               children: [
-                const Icon(Icons.info_outline, size: 14, color: Color(0xFF3B82F6)),
+                const Icon(
+                  Icons.info_outline,
+                  size: 14,
+                  color: AppTheme.brandPrimary,
+                ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Text(
-                    kiosk.isMaintenance ? 'Mặt bằng đang được bảo trì kỹ thuật' : 'Mặt bằng sẵn sàng cho thuê mới',
+                    kiosk.isMaintenance
+                        ? 'Mặt bằng đang được bảo trì kỹ thuật'
+                        : 'Mặt bằng sẵn sàng cho thuê mới',
                     style: TextStyle(
                       fontSize: 11.5,
-                      color: kiosk.isMaintenance ? const Color(0xFFD97706) : const Color(0xFF2563EB),
+                      color: kiosk.isMaintenance
+                          ? AppTheme.warningText
+                          : AppTheme.brandPrimary,
                       fontStyle: FontStyle.italic,
                     ),
                     maxLines: 1,
@@ -480,31 +624,50 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
             children: [
               if (hasOccupant)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
                   decoration: BoxDecoration(
-                    color: isBilled ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
-                    borderRadius: BorderRadius.circular(6),
+                    color: isBilled
+                        ? AppTheme.brandPrimaryLight
+                        : AppTheme.warningBg,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                     border: Border.all(
-                      color: isBilled ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                      color: isBilled
+                          ? AppTheme.brandEmerald
+                          : AppTheme.brandAmber,
                     ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        isBilled ? Icons.check_circle : Icons.warning_amber_rounded,
+                        isBilled
+                            ? Icons.check_circle
+                            : Icons.warning_amber_rounded,
                         size: 13,
-                        color: isBilled ? const Color(0xFF059669) : const Color(0xFFD97706),
+                        color: isBilled
+                            ? AppTheme.brandPrimary
+                            : AppTheme.warningText,
                       ),
                       const SizedBox(width: 4),
-                      Text(
-                        isBilled
-                            ? 'Đã chốt T${DateTime.now().month} (${CurrencyFormatter.formatVnd(kiosk.thisMonthBillAmount)})'
-                            : 'Chưa chốt số T${DateTime.now().month}',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: isBilled ? const Color(0xFF047857) : const Color(0xFFB45309),
+                      Flexible(
+                        child: Text(
+                          isBilled
+                              ? 'Đã chốt $billingPeriod (${CurrencyFormatter.formatVnd(kiosk.thisMonthBillAmount)})'
+                              : 'Chưa chốt số $billingPeriod',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.tabularNums(
+                            TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: isBilled
+                                  ? AppTheme.brandPrimaryDark
+                                  : AppTheme.warningText,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -512,23 +675,38 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                 ),
               if (kiosk.pendingViolationsCount > 0)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFFECDD3)),
+                    color: AppTheme.dangerBg,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                    border: Border.all(
+                      color: AppTheme.dangerText.withAlpha(70),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.report_problem, size: 13, color: Color(0xFFDC2626)),
+                      const Icon(
+                        Icons.report_problem,
+                        size: 13,
+                        color: AppTheme.dangerText,
+                      ),
                       const SizedBox(width: 4),
-                      Text(
-                        'Có ${kiosk.pendingViolationsCount} vi phạm trật tự',
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFFB91C1C),
+                      Flexible(
+                        child: Text(
+                          'Có ${kiosk.pendingViolationsCount} vi phạm trật tự',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTheme.tabularNums(
+                            const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.dangerText,
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -542,7 +720,7 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
           Container(
             padding: const EdgeInsets.only(top: 8),
             decoration: const BoxDecoration(
-              border: Border(top: BorderSide(color: Color(0xFFF1F5F9))),
+              border: Border(top: BorderSide(color: AppTheme.slate100)),
             ),
             child: Row(
               children: [
@@ -551,17 +729,32 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       side: const BorderSide(color: AppTheme.cardBorder),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => ViolationReportScreen(initialKioskCode: kiosk.code),
+                          builder: (_) => ViolationReportScreen(
+                            initialKioskCode: kiosk.code,
+                          ),
                         ),
                       );
                     },
-                    icon: const Icon(Icons.assignment_late_outlined, size: 14, color: AppTheme.brandDanger),
-                    label: const Text('Lập Biên Bản', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.darkSlate)),
+                    icon: const Icon(
+                      Icons.assignment_late_outlined,
+                      size: 14,
+                      color: AppTheme.dangerText,
+                    ),
+                    label: const Text(
+                      'Lập Biên Bản',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.darkSlate,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -570,17 +763,27 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.brandPrimary,
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                     onPressed: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => UtilityRecordingScreen(initialKioskCode: kiosk.code),
+                          builder: (_) => UtilityRecordingScreen(
+                            initialKioskCode: kiosk.code,
+                          ),
                         ),
                       );
                     },
                     icon: const Icon(Icons.speed, size: 14),
-                    label: const Text('Ghi Điện Nước', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    label: const Text(
+                      'Ghi Điện Nước',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -597,16 +800,16 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     String label;
 
     if (kiosk.isOccupied) {
-      bg = const Color(0xFFECFDF5);
-      text = const Color(0xFF047857);
+      bg = AppTheme.brandPrimaryLight;
+      text = AppTheme.brandPrimaryDark;
       label = 'Đang thuê';
     } else if (kiosk.isMaintenance) {
-      bg = const Color(0xFFFFFBEB);
-      text = const Color(0xFFB45309);
+      bg = AppTheme.warningBg;
+      text = AppTheme.warningText;
       label = 'Bảo trì';
     } else {
-      bg = const Color(0xFFEFF6FF);
-      text = const Color(0xFF1D4ED8);
+      bg = AppTheme.brandPrimaryLight;
+      text = AppTheme.brandPrimary;
       label = 'Còn trống';
     }
 
@@ -614,11 +817,15 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
       ),
       child: Text(
         label,
-        style: TextStyle(color: text, fontSize: 10, fontWeight: FontWeight.w800),
+        style: TextStyle(
+          color: text,
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
@@ -633,11 +840,19 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
       ),
       child: Column(
         children: [
-          Icon(Icons.storefront_outlined, size: 48, color: Colors.grey.shade400),
+          const Icon(
+            Icons.storefront_outlined,
+            size: 48,
+            color: AppTheme.slate300,
+          ),
           const SizedBox(height: 12),
           const Text(
             'Không tìm thấy Kiosk phù hợp',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.darkSlate),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: AppTheme.darkSlate,
+            ),
           ),
           const SizedBox(height: 4),
           const Text(
@@ -654,27 +869,32 @@ class _StaffKioskDirectoryScreenState extends ConsumerState<StaffKioskDirectoryS
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: const Color(0xFFFEF2F2),
+        color: AppTheme.dangerBg,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFECDD3)),
+        border: Border.all(color: AppTheme.dangerText.withAlpha(70)),
       ),
       child: Column(
         children: [
-          const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 36),
+          const Icon(Icons.error_outline, color: AppTheme.dangerText, size: 36),
           const SizedBox(height: 8),
           const Text(
             'Lỗi tải danh bạ Kiosk',
-            style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFB91C1C)),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: AppTheme.dangerText,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             _errorMessage ?? '',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: Color(0xFF991B1B)),
+            style: const TextStyle(fontSize: 12, color: AppTheme.dangerText),
           ),
           const SizedBox(height: 12),
           ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.brandPrimary),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.brandPrimary,
+            ),
             onPressed: _loadDirectory,
             icon: const Icon(Icons.refresh, size: 16),
             label: const Text('Thử Lại'),

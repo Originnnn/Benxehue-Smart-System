@@ -35,15 +35,15 @@ class MockStaffRepository extends Fake implements StaffRepository {
 }
 
 void main() {
-  testWidgets('StaffOpsHubScreen renders 3 operational action cards', (tester) async {
+  testWidgets('StaffOpsHubScreen renders 3 operational action cards', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           staffRepositoryProvider.overrideWithValue(MockStaffRepository()),
         ],
-        child: const MaterialApp(
-          home: StaffOpsHubScreen(),
-        ),
+        child: const MaterialApp(home: StaffOpsHubScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -51,19 +51,22 @@ void main() {
     expect(find.text('Tác Nghiệp Hiện Trường'), findsOneWidget);
     expect(find.text('Ghi Chỉ Số Điện & Nước'), findsOneWidget);
     expect(find.text('Lập Biên Bản Vi Phạm Trật Tự'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Giám Sát Cổng & Mở Barie Khẩn'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Giám Sát Cổng & Mở Barie Khẩn'), findsOneWidget);
     expect(find.text('ĐIỆN NƯỚC'), findsOneWidget);
     expect(find.text('VI PHẠM'), findsOneWidget);
     expect(find.text('BARIE KHẨN'), findsOneWidget);
   });
 
-  testWidgets('UtilityRecordingScreen renders initial search field', (tester) async {
+  testWidgets('UtilityRecordingScreen renders initial search field', (
+    tester,
+  ) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: UtilityRecordingScreen(),
-        ),
-      ),
+      const ProviderScope(child: MaterialApp(home: UtilityRecordingScreen())),
     );
 
     expect(find.text('Ghi Chỉ Số Điện Nước'), findsOneWidget);

@@ -17,8 +17,6 @@ Future<void> showVietQrTopupSheet({
   required BuildContext context,
   required VetcWallet wallet,
   required bool isAuthenticated,
-  String? plateNumber,
-  VietQrPayload? initialQr,
   required VoidCallback onTopupCompleted,
 }) {
   return showModalBottomSheet<void>(
@@ -27,13 +25,13 @@ Future<void> showVietQrTopupSheet({
     useSafeArea: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppTheme.radiusSheet),
+      ),
     ),
     builder: (ctx) => _VietQrTopupSheet(
       wallet: wallet,
       isAuthenticated: isAuthenticated,
-      plateNumber: plateNumber,
-      initialQr: initialQr,
       onTopupCompleted: onTopupCompleted,
     ),
   );
@@ -44,14 +42,10 @@ class _VietQrTopupSheet extends ConsumerStatefulWidget {
     required this.wallet,
     required this.isAuthenticated,
     required this.onTopupCompleted,
-    this.plateNumber,
-    this.initialQr,
   });
 
   final VetcWallet wallet;
   final bool isAuthenticated;
-  final String? plateNumber;
-  final VietQrPayload? initialQr;
   final VoidCallback onTopupCompleted;
 
   @override
@@ -59,7 +53,14 @@ class _VietQrTopupSheet extends ConsumerStatefulWidget {
 }
 
 class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
-  static const List<int> _presetAmounts = [100000, 200000, 500000, 1000000, 2000000, 5000000];
+  static const List<int> _presetAmounts = [
+    100000,
+    200000,
+    500000,
+    1000000,
+    2000000,
+    5000000,
+  ];
 
   late int _selectedAmount;
   late TextEditingController _amountController;
@@ -69,45 +70,56 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
   bool _isPaid = false;
   String? _errorMessage;
   String? _successMessage;
+  bool _needsReview = false;
 
   Timer? _pollTimer;
   Timer? _countdownTimer;
   Timer? _autoCloseTimer;
-  int _secondsLeft = 300; // 5 minutes countdown
-  late double _initialBalance;
-  int? _initialLatestTxId;
-  bool _baselineFetched = false;
+  int _secondsLeft = 300;
+  bool _isCheckingStatus = false;
+  bool _isExpired = false;
+  int _trackingGeneration = 0;
+  int _consecutivePollFailures = 0;
 
   @override
   void initState() {
     super.initState();
-    _selectedAmount = widget.initialQr?.amount ?? 500000;
+    _selectedAmount = 500000;
     _amountController = TextEditingController(text: _selectedAmount.toString());
-    _qrPayload = widget.initialQr;
-    _initialBalance = widget.wallet.balance;
-
-    _startCountdown();
-    _initBaselineAndStartPolling();
-    if (_qrPayload == null) {
-      _generateQr(_selectedAmount);
-    }
+    _generateQr(_selectedAmount);
   }
 
-  void _startCountdown() {
+  int _remainingSeconds(VietQrPayload qr) {
+    final expiresAt = qr.expiresAt;
+    if (expiresAt == null) return 300;
+    return expiresAt
+        .difference(DateTime.now().toUtc())
+        .inSeconds
+        .clamp(0, 3600)
+        .toInt();
+  }
+
+  void _startCountdown(VietQrPayload qr) {
     _countdownTimer?.cancel();
-    _secondsLeft = 300;
+    _secondsLeft = _remainingSeconds(qr);
+    _isExpired = false;
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      if (_secondsLeft > 0) {
-        setState(() => _secondsLeft--);
-      } else {
+      if (!mounted || _isPaid || _needsReview || _isExpired) return;
+      if (_secondsLeft <= 1) {
         _countdownTimer?.cancel();
+        if (mounted) setState(() => _secondsLeft = 0);
+        // Hết giờ hiển thị chỉ là tín hiệu hỏi lại server. Trạng thái hết hạn
+        // thật do trạng thái đơn nạp trên server quyết định.
+        _checkTopupStatus();
+      } else {
+        setState(() => _secondsLeft--);
       }
     });
   }
 
   @override
   void dispose() {
+    _trackingGeneration++;
     _autoCloseTimer?.cancel();
     _pollTimer?.cancel();
     _countdownTimer?.cancel();
@@ -115,58 +127,106 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
     super.dispose();
   }
 
-  Future<void> _initBaselineAndStartPolling() async {
-    try {
-      final baseline = await ref.read(vetcRepositoryProvider).pollWalletStatus(widget.wallet.walletCode);
-      if (!mounted) return;
-      if (!_isPaid && !_isSimulating && (baseline.balance - _initialBalance).abs() < 0.01) {
-        _initialBalance = baseline.balance;
-        _initialLatestTxId = baseline.latestTransactionId;
-        _baselineFetched = true;
-      }
-    } catch (_) {
-      // Keep wallet initial balance fallback if baseline poll fails once.
-    }
-
-    if (!mounted || _isPaid) return;
-    _pollTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) => _checkWalletStatus());
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _consecutivePollFailures = 0;
+    _pollTimer = Timer.periodic(
+      const Duration(milliseconds: 2500),
+      (_) => _checkTopupStatus(),
+    );
+    _checkTopupStatus();
   }
 
-  Future<void> _checkWalletStatus() async {
-    if (!mounted || _isPaid) return;
-
+  Future<void> _checkTopupStatus() async {
+    final qr = _qrPayload;
+    final topupCode = qr?.topupCode;
+    if (!mounted ||
+        _isPaid ||
+        _isCheckingStatus ||
+        _isExpired ||
+        _needsReview ||
+        qr == null ||
+        topupCode == null ||
+        topupCode.isEmpty) {
+      return;
+    }
+    final generation = _trackingGeneration;
+    _isCheckingStatus = true;
     try {
-      final status = await ref.read(vetcRepositoryProvider).pollWalletStatus(widget.wallet.walletCode);
-      if (!mounted) return;
+      final status = await ref
+          .read(vetcRepositoryProvider)
+          .pollTopupOrder(topupCode);
+      if (!mounted || generation != _trackingGeneration || _isPaid) return;
+      _consecutivePollFailures = 0;
 
-      final balanceChanged = (status.balance - _initialBalance).abs() > 0.01;
-      final txChanged = _baselineFetched &&
-          status.latestTransactionId != null &&
-          status.latestTransactionId != _initialLatestTxId;
-
-      if (balanceChanged || txChanged) {
+      if (status.isPaid) {
         _pollTimer?.cancel();
         _countdownTimer?.cancel();
         HapticFeedback.heavyImpact();
-        final addedAmount = status.balance - _initialBalance;
+        final balance = status.walletBalance;
+        final balanceText = balance == null
+            ? ''
+            : ' Số dư hiện tại: ${CurrencyFormatter.formatVnd(balance)}.';
         setState(() {
           _isPaid = true;
-          _successMessage = addedAmount > 0
-              ? 'Ví đã được cộng ${CurrencyFormatter.formatVnd(addedAmount)}! Số dư hiện tại: ${CurrencyFormatter.formatVnd(status.balance)}.'
-              : 'Giao dịch đã được ghi nhận vào ví ${status.walletCode}!';
+          _successMessage =
+              'Ví đã được cộng ${CurrencyFormatter.formatVnd(status.amount)}!'
+              '$balanceText Mã đơn: ${status.topupCode}.';
         });
         widget.onTopupCompleted();
 
-        // Tự động đóng sheet sau 1.8 giây hoàn tất vòng lặp trải nghiệm
         _autoCloseTimer?.cancel();
         _autoCloseTimer = Timer(const Duration(milliseconds: 1800), () {
           if (mounted && Navigator.canPop(context)) {
             Navigator.of(context).pop();
           }
         });
+        return;
+      }
+
+      if (status.isExpired) {
+        _pollTimer?.cancel();
+        _countdownTimer?.cancel();
+        setState(() {
+          _secondsLeft = 0;
+          _isExpired = true;
+          _errorMessage = 'Mã VietQR đã hết hạn. Vui lòng tạo mã mới.';
+        });
+        return;
+      }
+
+      if (status.needsReview) {
+        _pollTimer?.cancel();
+        _countdownTimer?.cancel();
+        setState(() {
+          _needsReview = true;
+          _errorMessage =
+              'Giao dịch của đơn nạp này đang được đối soát. '
+              'Vui lòng không chuyển thêm và liên hệ trực ban.';
+        });
+        return;
+      }
+
+      if (status.isPending && status.expiresAt != null && mounted) {
+        setState(() {
+          _secondsLeft = status.expiresAt!
+              .difference(DateTime.now().toUtc())
+              .inSeconds
+              .clamp(0, 3600)
+              .toInt();
+        });
       }
     } catch (_) {
-      // Ignore transient polling failures cleanly while user keeps QR open.
+      // Lỗi mạng tạm thời không được coi là đã thanh toán hay hết hạn.
+      _consecutivePollFailures++;
+      if (mounted && _consecutivePollFailures >= 3) {
+        setState(() {
+          _errorMessage =
+              'Chưa kiểm tra được trạng thái đơn nạp. Đang thử lại...';
+        });
+      }
+    } finally {
+      _isCheckingStatus = false;
     }
   }
 
@@ -176,32 +236,55 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
       return;
     }
 
+    _pollTimer?.cancel();
+    _countdownTimer?.cancel();
+    _autoCloseTimer?.cancel();
+    _trackingGeneration++;
+    _isCheckingStatus = false;
     setState(() {
       _isGenerating = true;
       _errorMessage = null;
+      _successMessage = null;
+      _isPaid = false;
+      _isExpired = false;
+      _needsReview = false;
+      _qrPayload = null;
+      _consecutivePollFailures = 0;
       _selectedAmount = amount;
       _amountController.text = amount.toString();
     });
 
     try {
-      final qr = await ref.read(vetcRepositoryProvider).generateTopupQr(
+      final qr = await ref
+          .read(vetcRepositoryProvider)
+          .generateTopupQr(
             isAuthenticated: widget.isAuthenticated,
             walletId: widget.wallet.id,
             walletCode: widget.wallet.walletCode,
-            plateNumber: widget.plateNumber,
             amount: amount,
           );
       if (!mounted) return;
+      if (qr.topupCode == null || qr.topupCode!.isEmpty) {
+        setState(() {
+          _isGenerating = false;
+          _errorMessage = 'Máy chủ chưa trả về mã đơn nạp. Vui lòng thử lại.';
+        });
+        return;
+      }
       setState(() {
         _qrPayload = qr;
         _isGenerating = false;
+        _secondsLeft = _remainingSeconds(qr);
       });
-      _startCountdown();
+      _startCountdown(qr);
+      _startPolling();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isGenerating = false;
-        _errorMessage = e is ApiException ? e.message : 'Không tạo được mã VietQR.';
+        _errorMessage = e is ApiException
+            ? e.message
+            : 'Không tạo được mã VietQR.';
       });
     }
   }
@@ -216,15 +299,16 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
     });
 
     try {
-      await ref.read(vetcRepositoryProvider).simulateBankTransfer(
-            content: qr.transferSyntax,
-            amount: qr.amount,
-          );
-      await _checkWalletStatus();
+      await ref
+          .read(vetcRepositoryProvider)
+          .simulateBankTransfer(content: qr.transferSyntax, amount: qr.amount);
+      await _checkTopupStatus();
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e is ApiException ? e.message : 'Giả lập chuyển khoản thất bại.';
+        _errorMessage = e is ApiException
+            ? e.message
+            : 'Giả lập chuyển khoản thất bại.';
       });
     } finally {
       if (mounted) {
@@ -266,8 +350,8 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                 width: 44,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
+                  color: AppTheme.slate300,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusPill),
                 ),
               ),
             ),
@@ -280,7 +364,11 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                     color: AppTheme.brandEmerald.withAlpha(25),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(Icons.qr_code_scanner, color: AppTheme.brandEmerald, size: 22),
+                  child: const Icon(
+                    Icons.qr_code_scanner,
+                    color: AppTheme.brandEmerald,
+                    size: 22,
+                  ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -289,17 +377,25 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                     children: [
                       Text(
                         'Nạp quỹ VietQR • ${widget.wallet.walletCode}',
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.darkSlate),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.darkSlate,
+                        ),
                       ),
                       const Text(
                         'VietQR Động Napas 247 • Tự động ghi nhận 24/7',
-                        style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.textMuted,
+                        ),
                       ),
                     ],
                   ),
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(context).pop(),
+                  tooltip: 'Đóng bảng nạp quỹ',
                   icon: const Icon(Icons.close, color: AppTheme.textMuted),
                 ),
               ],
@@ -316,9 +412,9 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: const Color(0xFFECFDF5),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFA7F3D0)),
+        color: AppTheme.brandPrimaryLight,
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        border: Border.all(color: AppTheme.brandEmerald.withAlpha(70)),
       ),
       child: Column(
         children: [
@@ -328,7 +424,11 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
               color: Colors.white,
               shape: BoxShape.circle,
             ),
-            child: const Icon(Icons.check_circle, color: AppTheme.brandEmerald, size: 48),
+            child: const Icon(
+              Icons.check_circle,
+              color: AppTheme.brandEmerald,
+              size: 48,
+            ),
           ),
           const SizedBox(height: 14),
           const Text(
@@ -336,21 +436,26 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w800,
-              color: Color(0xFF065F46),
+              color: AppTheme.brandPrimaryDark,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             _successMessage ?? '',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF047857), height: 1.4),
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppTheme.brandPrimary,
+              height: 1.4,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
           ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: const Color(0xFFD1FAE5),
-              borderRadius: BorderRadius.circular(20),
+              color: AppTheme.brandPrimaryLight,
+              borderRadius: BorderRadius.circular(AppTheme.radiusPill),
             ),
             child: const Row(
               mainAxisSize: MainAxisSize.min,
@@ -358,7 +463,10 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                 SizedBox(
                   width: 12,
                   height: 12,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF047857)),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.brandPrimary,
+                  ),
                 ),
                 SizedBox(width: 6),
                 Flexible(
@@ -366,7 +474,11 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                     'Đang tự động hoàn tất...',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.brandPrimary,
+                    ),
                   ),
                 ),
               ],
@@ -396,7 +508,11 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
       children: [
         const Text(
           'Chọn nhanh mệnh giá nạp:',
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.darkSlate),
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppTheme.darkSlate,
+          ),
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -411,7 +527,10 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                 fontWeight: selected ? FontWeight.bold : FontWeight.w500,
                 fontSize: 12,
               ),
-              label: Text(CurrencyFormatter.formatVnd(amt)),
+              label: Text(
+                CurrencyFormatter.formatVnd(amt),
+                style: AppTheme.tabularNums(),
+              ),
               selected: selected,
               onSelected: _isGenerating ? null : (_) => _generateQr(amt),
             );
@@ -441,7 +560,10 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                   ? null
                   : () {
                       final parsed = int.tryParse(
-                        _amountController.text.replaceAll(RegExp(r'[^0-9]'), ''),
+                        _amountController.text.replaceAll(
+                          RegExp(r'[^0-9]'),
+                          '',
+                        ),
                       );
                       if (parsed != null) {
                         _generateQr(parsed);
@@ -449,7 +571,10 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                         setState(() => _errorMessage = 'Số tiền không hợp lệ.');
                       }
                     },
-              child: const Text('Tạo QR', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text(
+                'Tạo QR',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
@@ -457,11 +582,13 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
           const SizedBox(height: 10),
           Text(
             _errorMessage!,
-            style: const TextStyle(color: AppTheme.brandDanger, fontSize: 13),
+            style: const TextStyle(color: AppTheme.dangerText, fontSize: 13),
           ),
         ],
         const SizedBox(height: 14),
-        if (_isGenerating || qr == null)
+        if (_isExpired || _needsReview)
+          _buildTerminalCard()
+        else if (_isGenerating || qr == null)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: AppShimmer(
@@ -498,31 +625,58 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF003B71),
+                            color: AppTheme.brandPrimary,
                             borderRadius: AppTheme.roundedSmall,
                           ),
-                          child: const Text('VietinBank', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10)),
+                          child: Text(
+                            qr.bankName.isNotEmpty ? qr.bankName : 'VietQR',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 10,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 6),
-                        const Text('VietQR Napas247', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.textMuted)),
+                        const Text(
+                          'VietQR Napas247',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
                       ],
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
                       decoration: BoxDecoration(
-                        color: _secondsLeft < 60 ? AppTheme.brandDanger.withAlpha(30) : AppTheme.brandAmber.withAlpha(30),
+                        color: _secondsLeft < 60
+                            ? AppTheme.brandDanger.withAlpha(30)
+                            : AppTheme.brandAmber.withAlpha(30),
                         borderRadius: AppTheme.roundedSmall,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.timer_outlined, size: 12, color: _secondsLeft < 60 ? AppTheme.brandDanger : AppTheme.brandAmber),
+                          Icon(
+                            Icons.timer_outlined,
+                            size: 12,
+                            color: _secondsLeft < 60
+                                ? AppTheme.brandDanger
+                                : AppTheme.warningText,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             _formatCountdown(_secondsLeft),
                             style: CurrencyFormatter.tabularStyle(
                               TextStyle(
-                                color: _secondsLeft < 60 ? AppTheme.brandDanger : Colors.orange.shade900,
+                                color: _secondsLeft < 60
+                                    ? AppTheme.dangerText
+                                    : AppTheme.warningText,
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -543,27 +697,45 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                     borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: AppTheme.cardBorder, width: 1.5),
                   ),
-                  child: QrImageView(
-                    data: qr.emvCoPayload.isNotEmpty ? qr.emvCoPayload : qr.transferSyntax,
-                    size: 190,
-                    backgroundColor: Colors.white,
+                  child: Semantics(
+                    image: true,
+                    excludeSemantics: true,
+                    label:
+                        'Mã VietQR thanh toán ${CurrencyFormatter.formatVnd(qr.amount)} cho ${qr.transferSyntax}',
+                    child: QrImageView(
+                      data: qr.emvCoPayload.isNotEmpty
+                          ? qr.emvCoPayload
+                          : qr.transferSyntax,
+                      size: 190,
+                      backgroundColor: Colors.white,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
                 Text(
                   CurrencyFormatter.formatVnd(qr.amount),
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: AppTheme.brandPrimary,
+                  style: AppTheme.tabularNums(
+                    const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.brandPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
                 const Divider(height: 16),
                 _buildCopyRow('Ngân hàng', qr.bankName),
-                _buildCopyRow('Số tài khoản', qr.accountNo, copyValue: qr.accountNo),
+                _buildCopyRow(
+                  'Số tài khoản',
+                  qr.accountNo,
+                  copyValue: qr.accountNo,
+                ),
                 _buildCopyRow('Chủ tài khoản', qr.accountName),
-                _buildCopyRow('Nội dung CK', qr.transferSyntax, copyValue: qr.transferSyntax),
+                _buildCopyRow(
+                  'Nội dung CK',
+                  qr.transferSyntax,
+                  copyValue: qr.transferSyntax,
+                ),
               ],
             ),
           ),
@@ -571,34 +743,41 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
+              color: AppTheme.brandPrimaryLight,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFBBF7D0)),
+              border: Border.all(color: AppTheme.brandEmerald.withAlpha(70)),
             ),
             child: const Row(
               children: [
                 SizedBox(
                   width: 14,
                   height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.brandEmerald),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.brandEmerald,
+                  ),
                 ),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Hệ thống đang tự động kiểm tra số dư mỗi 3 giây...',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF166534), fontWeight: FontWeight.w600),
+                    'Hệ thống đang tự động kiểm tra trạng thái đơn nạp...',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.brandPrimaryDark,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          if (EnvConfig.enableDevTools) ...[
+          if (EnvConfig.showDevTools) ...[
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _isSimulating ? null : _simulateTransfer,
               style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFF7C3AED),
-                side: const BorderSide(color: Color(0xFFC4B5FD)),
+                foregroundColor: AppTheme.brandPrimary,
+                side: const BorderSide(color: AppTheme.cardBorder),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               icon: _isSimulating
@@ -609,13 +788,68 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
                     )
                   : const Icon(Icons.flash_on),
               label: Text(
-                _isSimulating ? 'Đang gửi webhook ngân hàng...' : '⚡ Test Giả lập tiền về (Dev)',
+                _isSimulating
+                    ? 'Đang gửi webhook ngân hàng...'
+                    : '⚡ Test Giả lập tiền về (Dev)',
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ),
           ],
         ],
       ],
+    );
+  }
+
+  Widget _buildTerminalCard() {
+    final review = _needsReview;
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: review ? AppTheme.warningBg : AppTheme.slate100,
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        border: Border.all(
+          color: review ? AppTheme.warningText : AppTheme.cardBorder,
+        ),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            review ? Icons.support_agent : Icons.timer_off_outlined,
+            size: 40,
+            color: review ? AppTheme.warningText : AppTheme.slate600,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            review ? 'Giao dịch cần đối soát' : 'Mã VietQR đã hết hạn',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: AppTheme.darkSlate,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            review
+                ? 'Vui lòng không chuyển thêm tiền cho đến khi trực ban xác nhận.'
+                : 'Mã cũ không còn được hệ thống chấp nhận. Hãy tạo mã mới để nạp quỹ.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppTheme.slate600,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: review
+                ? () => Navigator.of(context).pop()
+                : (_isGenerating ? null : () => _generateQr(_selectedAmount)),
+            icon: Icon(review ? Icons.close : Icons.refresh),
+            label: Text(review ? 'Đóng' : 'Tạo mã mới'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -628,32 +862,65 @@ class _VietQrTopupSheetState extends ConsumerState<_VietQrTopupSheet> {
             width: 96,
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.darkSlate),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.darkSlate,
+              ),
             ),
           ),
           if (copyValue != null)
-            InkWell(
-              borderRadius: BorderRadius.circular(6),
-              onTap: () => _copy(label, copyValue),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.brandPrimary.withAlpha(20),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.copy, size: 12, color: AppTheme.brandPrimary),
-                    SizedBox(width: 4),
-                    Text('Chép', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppTheme.brandPrimary)),
-                  ],
+            Tooltip(
+              message: 'Sao chép $label',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                onTap: () => _copy(label, copyValue),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppTheme.brandPrimary.withAlpha(20),
+                      borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                    ),
+                    child: const Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.copy,
+                            size: 12,
+                            color: AppTheme.brandPrimary,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Chép',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.brandPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

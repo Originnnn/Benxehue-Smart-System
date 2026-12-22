@@ -11,10 +11,12 @@ class MerchantViolationsScreen extends ConsumerStatefulWidget {
   const MerchantViolationsScreen({super.key});
 
   @override
-  ConsumerState<MerchantViolationsScreen> createState() => _MerchantViolationsScreenState();
+  ConsumerState<MerchantViolationsScreen> createState() =>
+      _MerchantViolationsScreenState();
 }
 
-class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScreen> {
+class _MerchantViolationsScreenState
+    extends ConsumerState<MerchantViolationsScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   List<MerchantViolation> _violations = const [];
@@ -62,7 +64,7 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: AppTheme.slate50,
       appBar: AppBar(
         title: const Text('Biên Bản Vi Phạm & Giải Trình'),
         actions: [
@@ -89,9 +91,17 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Icons.error_outline, size: 48, color: AppTheme.dangerRed),
+              const Icon(
+                Icons.error_outline,
+                size: 48,
+                color: AppTheme.dangerText,
+              ),
               const SizedBox(height: 12),
-              Text(_errorMessage!, textAlign: TextAlign.center, style: const TextStyle(color: AppTheme.dangerRed)),
+              Text(
+                _errorMessage!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: AppTheme.dangerText),
+              ),
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: _loadViolations,
@@ -111,12 +121,20 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.verified_user_outlined, size: 64, color: AppTheme.vetcGreen),
+              Icon(
+                Icons.verified_user_outlined,
+                size: 64,
+                color: AppTheme.brandEmerald,
+              ),
               SizedBox(height: 12),
               Text(
                 'Quầy Kiosk của bạn tuân thủ nội quy rất tốt!\nKhông có biên bản vi phạm nào được ghi nhận.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: Color(0xFF475569), height: 1.4),
+                style: TextStyle(
+                  fontSize: 15,
+                  color: AppTheme.slate600,
+                  height: 1.4,
+                ),
               ),
             ],
           ),
@@ -142,11 +160,11 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
       margin: const EdgeInsets.only(bottom: 16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFFECDD3)), // subtle rose border
-        boxShadow: const [
-          BoxShadow(color: Color(0x060B1C30), blurRadius: 6, offset: Offset(0, 2)),
-        ],
+        borderRadius: BorderRadius.circular(AppTheme.radiusCard),
+        border: Border.all(
+          color: AppTheme.dangerText.withAlpha(70),
+        ), // subtle rose border
+        boxShadow: AppTheme.cardShadow,
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -156,27 +174,49 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('SỐ BIÊN BẢN VI PHẠM', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF94A3B8))),
-                    const SizedBox(height: 1),
-                    Text(
-                      v.referenceCode,
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14, color: Color(0xFFBE123C), fontFamily: 'monospace'),
-                    ),
-                  ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'SỐ BIÊN BẢN VI PHẠM',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        v.referenceCode,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w900,
+                          fontSize: 14,
+                          color: AppTheme.dangerText,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFE4E6),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFFDA4AF)),
+                    color: AppTheme.dangerBg,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                    border: Border.all(color: AppTheme.dangerText),
                   ),
                   child: Text(
                     'PHẠT ${v.fineAmountFormatted}',
-                    style: const TextStyle(color: Color(0xFF9F1239), fontSize: 10.5, fontWeight: FontWeight.w900),
+                    style: AppTheme.tabularNums(
+                      const TextStyle(
+                        color: AppTheme.dangerText,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -190,25 +230,39 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
             const SizedBox(height: 4),
             _buildSpecRow('Thời gian lập:', v.createdAt ?? '--'),
             const SizedBox(height: 4),
-            _buildSpecRow('Đối tượng vi phạm:', '${v.kioskCode.isNotEmpty ? v.kioskCode : "Hiện trường"} (${v.kioskName})'),
+            _buildSpecRow(
+              'Đối tượng vi phạm:',
+              '${v.kioskCode.isNotEmpty ? v.kioskCode : "Hiện trường"} (${v.kioskName})',
+            ),
             const SizedBox(height: 10),
 
             // Hành vi vi phạm box
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFFFF1F2),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFECDD3)),
+                color: AppTheme.dangerBg,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                border: Border.all(color: AppTheme.dangerText.withAlpha(70)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Hành vi vi phạm:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF9F1239))),
+                  const Text(
+                    'Hành vi vi phạm:',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.dangerText,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
                     v.description,
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF881337), height: 1.3),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppTheme.dangerText,
+                      height: 1.3,
+                    ),
                   ),
                 ],
               ),
@@ -219,9 +273,9 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: AppTheme.slate50,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                border: Border.all(color: AppTheme.slate200),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,15 +283,35 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('BẰNG CHỨNG HIỆN TRƯỜNG BQL', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
-                      Text('${v.evidenceUrls.length} ảnh', style: const TextStyle(fontSize: 9.5, color: Color(0xFF64748B), fontFamily: 'monospace')),
+                      const Expanded(
+                        child: Text(
+                          'BẰNG CHỨNG HIỆN TRƯỜNG BQL',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${v.evidenceUrls.length} ảnh',
+                        style: AppTheme.tabularNums(
+                          const TextStyle(
+                            fontSize: 9.5,
+                            color: AppTheme.textMuted,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   if (v.evidenceUrls.isEmpty)
                     const Text(
                       'Không có ảnh hiện trường đính kèm.',
-                      style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+                      style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
                     )
                   else
                     SizedBox(
@@ -258,8 +332,11 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
                               errorBuilder: (_, _, _) => Container(
                                 width: 110,
                                 height: 86,
-                                color: const Color(0xFFE2E8F0),
-                                child: const Icon(Icons.broken_image_outlined, color: Color(0xFF64748B)),
+                                color: AppTheme.slate200,
+                                child: const Icon(
+                                  Icons.broken_image_outlined,
+                                  color: AppTheme.textMuted,
+                                ),
                               ),
                             ),
                           );
@@ -276,25 +353,51 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFECFDF5),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFA7F3D0)),
+                  color: AppTheme.brandPrimaryLight,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                  border: Border.all(color: AppTheme.brandEmerald),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.check_circle, size: 14, color: Color(0xFF059669)),
+                        const Icon(
+                          Icons.check_circle,
+                          size: 14,
+                          color: AppTheme.brandPrimary,
+                        ),
                         const SizedBox(width: 4),
-                        const Text('Giải trình đã gửi:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF065F46))),
-                        const Spacer(),
+                        const Expanded(
+                          child: Text(
+                            'Giải trình đã gửi:',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.brandPrimaryDark,
+                            ),
+                          ),
+                        ),
                         if (v.feedbackSubmittedAt != null)
-                          Text(v.feedbackSubmittedAt!, style: const TextStyle(fontSize: 9.5, color: Color(0xFF047857))),
+                          Text(
+                            v.feedbackSubmittedAt!,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              color: AppTheme.brandPrimaryDark,
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 4),
-                    Text(v.tenantFeedback!, style: const TextStyle(fontSize: 11, color: Color(0xFF064E3B))),
+                    Text(
+                      v.tenantFeedback!,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.brandPrimaryDark,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -308,14 +411,22 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
                 child: ElevatedButton.icon(
                   onPressed: () => _openFeedbackSheet(v),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF12A480),
+                    backgroundColor: AppTheme.brandPrimary,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 11),
                     elevation: 1,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                   icon: const Icon(Icons.send_rounded, size: 16),
-                  label: const Text('Gửi Giải Trình & Minh Chứng Khắc Phục', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5)),
+                  label: const Text(
+                    'Gửi Giải Trình & Minh Chứng Khắc Phục',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 11.5,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -329,8 +440,28 @@ class _MerchantViolationsScreenState extends ConsumerState<MerchantViolationsScr
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 11, color: Color(0xFF64748B))),
-        Text(value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.end,
+            style: AppTheme.tabularNums(
+              const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.darkSlate,
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -346,10 +477,12 @@ class _ViolationFeedbackSheet extends ConsumerStatefulWidget {
   final VoidCallback onFeedbackSuccess;
 
   @override
-  ConsumerState<_ViolationFeedbackSheet> createState() => _ViolationFeedbackSheetState();
+  ConsumerState<_ViolationFeedbackSheet> createState() =>
+      _ViolationFeedbackSheetState();
 }
 
-class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet> {
+class _ViolationFeedbackSheetState
+    extends ConsumerState<_ViolationFeedbackSheet> {
   final TextEditingController _feedbackController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
   final List<XFile> _selectedImages = [];
@@ -364,21 +497,28 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
   Future<void> _pickImages(ImageSource source) async {
     try {
       if (source == ImageSource.camera) {
-        final photo = await _picker.pickImage(source: ImageSource.camera, maxWidth: 1200, imageQuality: 80);
+        final photo = await _picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: 1200,
+          imageQuality: 80,
+        );
         if (photo != null) {
           setState(() => _selectedImages.add(photo));
         }
       } else {
-        final photos = await _picker.pickMultiImage(maxWidth: 1200, imageQuality: 80);
+        final photos = await _picker.pickMultiImage(
+          maxWidth: 1200,
+          imageQuality: 80,
+        );
         if (photos.isNotEmpty) {
           setState(() => _selectedImages.addAll(photos));
         }
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi chọn ảnh: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Lỗi chọn ảnh: $e')));
     }
   }
 
@@ -386,7 +526,9 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
     final text = _feedbackController.text.trim();
     if (text.length < 5) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập nội dung giải trình tối thiểu 5 ký tự.')),
+        const SnackBar(
+          content: Text('Vui lòng nhập nội dung giải trình tối thiểu 5 ký tự.'),
+        ),
       );
       return;
     }
@@ -394,7 +536,9 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
     setState(() => _isSubmitting = true);
 
     try {
-      await ref.read(merchantRepositoryProvider).submitViolationFeedback(
+      await ref
+          .read(merchantRepositoryProvider)
+          .submitViolationFeedback(
             violationId: widget.violation.id,
             tenantFeedback: text,
             feedbackImages: _selectedImages,
@@ -406,15 +550,20 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Đã gửi giải trình thành công. BQL sẽ rà soát và phản hồi sớm.'),
-          backgroundColor: AppTheme.vetcGreen,
+          content: Text(
+            'Đã gửi giải trình thành công. BQL sẽ rà soát và phản hồi sớm.',
+          ),
+          backgroundColor: AppTheme.brandPrimary,
         ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmitting = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Lỗi: $e'), backgroundColor: AppTheme.dangerRed),
+        SnackBar(
+          content: Text('Lỗi: $e'),
+          backgroundColor: AppTheme.dangerText,
+        ),
       );
     }
   }
@@ -422,11 +571,13 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
       child: Container(
         decoration: const BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(AppTheme.radiusSheet)),
         ),
         padding: const EdgeInsets.all(20),
         child: SingleChildScrollView(
@@ -438,21 +589,35 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
                 child: Container(
                   width: 40,
                   height: 4,
-                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+                  decoration: BoxDecoration(
+                    color: AppTheme.slate300,
+                    borderRadius: AppTheme.roundedPill,
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Icon(Icons.rate_review_outlined, color: AppTheme.hueBlue, size: 24),
+                  const Icon(
+                    Icons.rate_review_outlined,
+                    color: AppTheme.brandPrimary,
+                    size: 24,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Giải Trình Biên Bản: ${widget.violation.referenceCode}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
                     ),
                   ),
-                  IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.of(context).pop()),
+                  IconButton(
+                    tooltip: 'Đóng bảng giải trình',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
                 ],
               ),
               const Divider(height: 16),
@@ -465,25 +630,37 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
                 controller: _feedbackController,
                 maxLines: 4,
                 decoration: InputDecoration(
-                  hintText: 'Mô tả chi tiết phương án và kết quả khắc phục vi phạm...',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  hintText:
+                      'Mô tả chi tiết phương án và kết quả khắc phục vi phạm...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                  ),
                   filled: true,
-                  fillColor: const Color(0xFFF8FAFC),
+                  fillColor: AppTheme.slate50,
                 ),
               ),
               const SizedBox(height: 14),
               Row(
                 children: [
-                  const Text('Ảnh chụp minh chứng', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  const Text(
+                    'Ảnh chụp minh chứng',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
                   const Spacer(),
                   IconButton(
                     tooltip: 'Chụp ảnh',
-                    icon: const Icon(Icons.camera_alt, color: AppTheme.hueBlue),
+                    icon: const Icon(
+                      Icons.camera_alt,
+                      color: AppTheme.brandPrimary,
+                    ),
                     onPressed: () => _pickImages(ImageSource.camera),
                   ),
                   IconButton(
                     tooltip: 'Thư viện ảnh',
-                    icon: const Icon(Icons.photo_library, color: AppTheme.hueBlue),
+                    icon: const Icon(
+                      Icons.photo_library,
+                      color: AppTheme.brandPrimary,
+                    ),
                     onPressed: () => _pickImages(ImageSource.gallery),
                   ),
                 ],
@@ -506,24 +683,51 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
                               builder: (context, snapshot) {
                                 if (!snapshot.hasData) {
                                   return Container(
-                                    color: Colors.grey.shade200,
-                                    child: const Center(child: CircularProgressIndicator(strokeWidth: 1.5)),
+                                    color: AppTheme.slate200,
+                                    child: const Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.5,
+                                      ),
+                                    ),
                                   );
                                 }
-                                return Image.memory(snapshot.data!, fit: BoxFit.cover);
+                                return Image.memory(
+                                  snapshot.data!,
+                                  fit: BoxFit.cover,
+                                );
                               },
                             ),
                           ),
                         ),
                         Positioned(
-                          right: -4,
-                          top: -4,
-                          child: InkWell(
-                            onTap: () => setState(() => _selectedImages.removeAt(i)),
-                            child: const CircleAvatar(
-                              radius: 10,
-                              backgroundColor: Colors.red,
-                              child: Icon(Icons.close, size: 12, color: Colors.white),
+                          right: -14,
+                          top: -14,
+                          child: Semantics(
+                            button: true,
+                            label: 'Xóa ảnh minh chứng ${i + 1}',
+                            child: Tooltip(
+                              message: 'Xóa ảnh minh chứng ${i + 1}',
+                              child: InkWell(
+                                onTap: () => setState(
+                                  () => _selectedImages.removeAt(i),
+                                ),
+                                customBorder: const CircleBorder(),
+                                child: const SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: CircleAvatar(
+                                      radius: 10,
+                                      backgroundColor: AppTheme.dangerText,
+                                      child: Icon(
+                                        Icons.close,
+                                        size: 12,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -535,22 +739,32 @@ class _ViolationFeedbackSheetState extends ConsumerState<_ViolationFeedbackSheet
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
-                height: 46,
+                height: 48,
                 child: ElevatedButton(
                   onPressed: _isSubmitting ? null : _submit,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.hueBlue,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    backgroundColor: AppTheme.brandPrimary,
+                    minimumSize: const Size(48, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                    ),
                   ),
                   child: _isSubmitting
                       ? const SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
                         )
                       : const Text(
                           'GỬI GIẢI TRÌNH CHO BAN QUẢN LÝ',
-                          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
                         ),
                 ),
               ),

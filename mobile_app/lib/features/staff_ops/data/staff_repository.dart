@@ -24,7 +24,10 @@ class StaffRepository {
       final data = ApiClient.unwrapDataMap(response);
       return UtilityPreviewBundle.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được thông tin Kiosk $kioskCode.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được thông tin Kiosk $kioskCode.',
+      );
     }
   }
 
@@ -37,6 +40,7 @@ class StaffRepository {
     bool isMeterReset = false,
     String? notes,
     XFile? meterPhoto,
+    String? idempotencyKey,
   }) async {
     try {
       final mapData = <String, dynamic>{
@@ -44,15 +48,20 @@ class StaffRepository {
         'electricity_new_index': electricityNewIndex,
         'water_new_index': waterNewIndex,
         'is_meter_reset': isMeterReset ? 1 : 0,
-        if (billingMonth != null && billingMonth.isNotEmpty) 'billing_month': billingMonth,
+        if (billingMonth != null && billingMonth.isNotEmpty)
+          'billing_month': billingMonth,
         if (notes != null && notes.isNotEmpty) 'notes': notes,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'idempotency_key': idempotencyKey,
       };
 
       if (meterPhoto != null) {
         final bytes = await meterPhoto.readAsBytes();
         mapData['meter_photo'] = MultipartFile.fromBytes(
           bytes,
-          filename: meterPhoto.name.isNotEmpty ? meterPhoto.name : 'meter_photo.jpg',
+          filename: meterPhoto.name.isNotEmpty
+              ? meterPhoto.name
+              : 'meter_photo.jpg',
         );
       }
 
@@ -65,7 +74,10 @@ class StaffRepository {
       final data = ApiClient.unwrapDataMap(response);
       return UtilityBillSubmissionResult.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không lưu được chỉ số điện nước.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không lưu được chỉ số điện nước.',
+      );
     }
   }
 
@@ -78,7 +90,10 @@ class StaffRepository {
       final data = ApiClient.unwrapDataMap(response);
       return ViolationsMetaBundle.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh mục vi phạm.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh mục vi phạm.',
+      );
     }
   }
 
@@ -93,17 +108,22 @@ class StaffRepository {
     String? title,
     double? fineAmount,
     List<XFile> evidenceImages = const [],
+    String? idempotencyKey,
   }) async {
     try {
       final mapData = <String, dynamic>{
         'target_type': targetType,
         'kiosk_id': ?kioskId,
-        if (vehiclePlate != null && vehiclePlate.trim().isNotEmpty) 'vehicle_plate': vehiclePlate.trim(),
-        if (violatorName != null && violatorName.trim().isNotEmpty) 'violator_name': violatorName.trim(),
+        if (vehiclePlate != null && vehiclePlate.trim().isNotEmpty)
+          'vehicle_plate': vehiclePlate.trim(),
+        if (violatorName != null && violatorName.trim().isNotEmpty)
+          'violator_name': violatorName.trim(),
         'violation_catalog_id': violationCatalogId,
         'description': description,
         if (title != null && title.isNotEmpty) 'title': title,
         'fine_amount': ?fineAmount,
+        if (idempotencyKey != null && idempotencyKey.isNotEmpty)
+          'idempotency_key': idempotencyKey,
       };
 
       if (evidenceImages.isNotEmpty) {
@@ -129,7 +149,10 @@ class StaffRepository {
       final data = ApiClient.unwrapDataMap(response);
       return ViolationSubmissionResult.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không lập được biên bản vi phạm.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không lập được biên bản vi phạm.',
+      );
     }
   }
 
@@ -145,7 +168,10 @@ class StaffRepository {
       }
       return GateMonitorSummary.fromJson(body);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được dữ liệu giám sát cổng.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được dữ liệu giám sát cổng.',
+      );
     }
   }
 
@@ -170,7 +196,10 @@ class StaffRepository {
       }
       return 'Đã kích hoạt lệnh can thiệp barie thành công.';
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không thực hiện được lệnh can thiệp barie.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không thực hiện được lệnh can thiệp barie.',
+      );
     }
   }
 
@@ -183,7 +212,8 @@ class StaffRepository {
     try {
       final queryParams = <String, dynamic>{
         if (floor != null && floor.isNotEmpty && floor != 'all') 'floor': floor,
-        if (status != null && status.isNotEmpty && status != 'all') 'status': status,
+        if (status != null && status.isNotEmpty && status != 'all')
+          'status': status,
         if (search != null && search.trim().isNotEmpty) 'search': search.trim(),
       };
 
@@ -198,17 +228,25 @@ class StaffRepository {
       }
       return StaffKioskDirectoryBundle.fromJson(body);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh bạ mặt bằng Kiosk.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh bạ mặt bằng Kiosk.',
+      );
     }
   }
 
   /// Lấy danh sách chốt số điện nước & biên bản vi phạm gần đây
   Future<Map<String, dynamic>> fetchRecentRecords() async {
     try {
-      final response = await _apiClient.dio.get<Map<String, dynamic>>('/v1/staff/recent-records');
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/staff/recent-records',
+      );
       return ApiClient.unwrapDataMap(response);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được nhật ký tác nghiệp.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được nhật ký tác nghiệp.',
+      );
     }
   }
 }

@@ -24,10 +24,22 @@ class SitemapPingResult {
 
 /// Normalized API error with a Vietnamese user-facing message.
 class ApiException implements Exception {
-  const ApiException(this.message, {this.statusCode});
+  const ApiException(this.message, {this.statusCode, this.code});
 
   final String message;
   final int? statusCode;
+  final String? code;
+
+  /// Lỗi mạng/timeout hoặc 5xx/408/429: có thể thử lại an toàn bằng hàng đợi offline.
+  /// Lỗi xác thực (401/403), validation (422) hay 4xx khác thì không được lưu offline.
+  bool get isRetryableNetworkError {
+    final status = statusCode;
+    return status == null ||
+        status == 408 ||
+        status == 425 ||
+        status == 429 ||
+        status >= 500;
+  }
 
   @override
   String toString() => message;
@@ -40,40 +52,36 @@ class ApiClient {
     String baseUrl = EnvConfig.apiBaseUrl,
     Dio? dio,
     this.onUnauthorized,
-  }) : _dio = dio ??
-            Dio(
-              BaseOptions(
-                baseUrl: baseUrl,
-                connectTimeout: const Duration(seconds: 8),
-                receiveTimeout: const Duration(seconds: 12),
-                headers: const <String, dynamic>{
-                  'Accept': 'application/json',
-                },
-              ),
-            ) {
+    this.onPasswordChangeRequired,
+    this._allowedServerHosts,
+    this.probeDioFactory,
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               baseUrl: baseUrl,
+               connectTimeout: const Duration(seconds: 8),
+               receiveTimeout: const Duration(seconds: 12),
+               headers: const <String, dynamic>{'Accept': 'application/json'},
+             ),
+           ) {
     // Bật TLS Certificate Pinning nếu cấu hình TLS_CERT_PIN_SHA256 qua --dart-define
-    if (dio == null && !kIsWeb && EnvConfig.tlsCertPinSha256.trim().isNotEmpty) {
+    if (dio == null &&
+        !kIsWeb &&
+        EnvConfig.tlsCertPinSha256.trim().isNotEmpty) {
       _dio.httpClientAdapter = IOHttpClientAdapter(
         validateCertificate: (cert, host, port) {
           if (cert == null) return false;
-          if (host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2') {
-            return true;
-          }
           return matchesSha256Pin(cert.der, EnvConfig.tlsCertPinSha256);
         },
       );
     }
 
-    // Khôi phục URL máy chủ tùy biến (nếu đã lưu)
-    _tokenStore.readServerUrl().then((saved) {
-      if (saved != null && saved.isNotEmpty) {
-        _dio.options.baseUrl = saved;
-      }
-    });
-
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
+          await _ensureSavedServerUrlLoaded();
+          options.baseUrl = _dio.options.baseUrl;
           final token = await _tokenStore.readToken();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
@@ -81,9 +89,23 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
-          if (error.response?.statusCode == 401) {
+          final path = error.requestOptions.path;
+          if (error.response?.statusCode == 401 &&
+              !path.contains('/auth/login')) {
             await _tokenStore.clearToken();
             onUnauthorized?.call();
+          }
+          if (error.response?.statusCode == 403) {
+            final data = error.response?.data;
+            if (data is Map) {
+              final rawError = data['error'];
+              final code =
+                  data['code']?.toString() ??
+                  (rawError is Map ? rawError['code']?.toString() : null);
+              if (code == 'MUST_CHANGE_PASSWORD') {
+                onPasswordChangeRequired?.call();
+              }
+            }
           }
           handler.next(error);
         },
@@ -94,6 +116,36 @@ class ApiClient {
   final TokenStore _tokenStore;
   final Dio _dio;
   final void Function()? onUnauthorized;
+  final void Function()? onPasswordChangeRequired;
+  final Set<String>? _allowedServerHosts;
+
+  /// Factory tạo Dio tạm cho thao tác kiểm tra kết nối (không đụng _dio/token).
+  final Dio Function(String baseUrl)? probeDioFactory;
+
+  /// Host được phép đổi máy chủ; mặc định lấy theo cấu hình build hiện tại.
+  Set<String> get allowedServerHosts =>
+      _allowedServerHosts ?? EnvConfig.allowedApiHosts;
+  Future<void>? _serverUrlLoadFuture;
+  int _baseUrlRevision = 0;
+
+  Future<void> _ensureSavedServerUrlLoaded() {
+    return _serverUrlLoadFuture ??= _loadSavedServerUrl();
+  }
+
+  Future<void> _loadSavedServerUrl() async {
+    final revision = _baseUrlRevision;
+    final saved = await _tokenStore.readServerUrl();
+    if (revision == _baseUrlRevision && saved != null && saved.isNotEmpty) {
+      final normalized = normalizeBaseUrl(saved);
+      if (isAllowedBaseUrl(normalized)) {
+        _dio.options.baseUrl = normalized;
+      } else {
+        // URL lưu cũ không còn nằm trong allowlist: không dùng nó và không
+        // giữ token có thể đã gắn với host đó.
+        await _tokenStore.clearToken();
+      }
+    }
+  }
 
   /// Đối chiếu chứng chỉ X.509 DER với 1 hoặc nhiều mã pin SHA-256 (Hex hoặc Base64, phân tách dấu phẩy).
   static bool matchesSha256Pin(List<int> derBytes, String configuredPins) {
@@ -121,26 +173,55 @@ class ApiClient {
 
   String get currentBaseUrl => _dio.options.baseUrl;
 
-  /// Cập nhật địa chỉ IP / URL máy chủ mới và lưu vào storage
-  Future<void> updateBaseUrl(String newUrl) async {
-    var clean = newUrl.trim();
+  /// Chuẩn hoá URL API và bỏ dấu / cuối để so sánh host không bị coi là đổi.
+  static String normalizeBaseUrl(String raw) {
+    var clean = raw.trim();
     if (!clean.endsWith('/api') && !clean.endsWith('/api/')) {
       clean = clean.endsWith('/') ? '${clean}api' : '$clean/api';
     }
+    return clean.replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  bool isAllowedBaseUrl(String raw, {bool? requireHttps}) {
+    final uri = Uri.tryParse(normalizeBaseUrl(raw));
+    if (uri == null || uri.host.isEmpty) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return false;
+    final mustHttps = requireHttps ?? EnvConfig.requireHttps;
+    if (mustHttps && scheme != 'https') return false;
+    return allowedServerHosts.contains(uri.host.toLowerCase());
+  }
+
+  /// Cập nhật địa chỉ IP / URL máy chủ mới và lưu vào storage
+  Future<bool> updateBaseUrl(String newUrl) async {
+    final clean = normalizeBaseUrl(newUrl);
+    if (!isAllowedBaseUrl(clean)) {
+      throw const ApiException('Máy chủ không nằm trong danh sách được phép.');
+    }
+    if (clean == normalizeBaseUrl(_dio.options.baseUrl)) {
+      return false;
+    }
+    _baseUrlRevision++;
     _dio.options.baseUrl = clean;
     await _tokenStore.writeServerUrl(clean);
+    _baseUrlRevision++;
+    _serverUrlLoadFuture = Future<void>.value();
+    // Token cũ thuộc về máy chủ cũ: xoá trước khi bất kỳ request nào tới host mới.
+    await _tokenStore.clearToken();
+    onUnauthorized?.call();
+    return true;
   }
 
   /// Khởi tạo URL từ cấu hình đã lưu
   Future<void> initCustomBaseUrl() async {
-    final saved = await _tokenStore.readServerUrl();
-    if (saved != null && saved.isNotEmpty) {
-      _dio.options.baseUrl = saved;
-    }
+    await _ensureSavedServerUrlLoaded();
   }
 
   /// Converts Dio/Laravel errors into a readable [ApiException].
-  static ApiException parseError(Object error, {String fallback = 'Đã xảy ra lỗi kết nối máy chủ.'}) {
+  static ApiException parseError(
+    Object error, {
+    String fallback = 'Đã xảy ra lỗi kết nối máy chủ.',
+  }) {
     if (error is ApiException) {
       return error;
     }
@@ -148,29 +229,45 @@ class ApiClient {
     if (error is DioException) {
       final statusCode = error.response?.statusCode;
       final data = error.response?.data;
+      String? code;
 
       if (data is Map<String, dynamic>) {
         final errorObj = data['error'];
-        if (errorObj is Map<String, dynamic> && errorObj['message'] is String) {
-          return ApiException(errorObj['message'] as String, statusCode: statusCode);
+        code = data['code']?.toString();
+        if (code == null && errorObj is Map<String, dynamic>) {
+          code = errorObj['code']?.toString();
         }
-        if (data['message'] is String && (data['message'] as String).isNotEmpty) {
-          return ApiException(data['message'] as String, statusCode: statusCode);
+        if (errorObj is Map<String, dynamic> && errorObj['message'] is String) {
+          return ApiException(
+            errorObj['message'] as String,
+            statusCode: statusCode,
+            code: code,
+          );
+        }
+        if (data['message'] is String &&
+            (data['message'] as String).isNotEmpty) {
+          return ApiException(
+            data['message'] as String,
+            statusCode: statusCode,
+            code: code,
+          );
         }
       }
 
       if (error.type == DioExceptionType.connectionTimeout ||
           error.type == DioExceptionType.receiveTimeout) {
-        return const ApiException('Kết nối tới máy chủ Laravel bị quá thời gian.');
+        return const ApiException(
+          'Kết nối tới máy chủ Laravel bị quá thời gian.',
+        );
       }
 
       if (error.type == DioExceptionType.connectionError) {
         return const ApiException(
-          'Không thể kết nối tới máy chủ Laravel. Hãy kiểm tra adb reverse tcp:8000 tcp:8000 hoặc API URL.',
+          'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.',
         );
       }
 
-      return ApiException(fallback, statusCode: statusCode);
+      return ApiException(fallback, statusCode: statusCode, code: code);
     }
 
     return ApiException(fallback);
@@ -180,14 +277,19 @@ class ApiClient {
   static Map<String, dynamic> unwrapDataMap(Response<dynamic> response) {
     final body = response.data;
     if (body is! Map<String, dynamic>) {
-      throw const ApiException('Phản hồi từ máy chủ không đúng định dạng JSON.');
+      throw const ApiException(
+        'Phản hồi từ máy chủ không đúng định dạng JSON.',
+      );
     }
     if (body['success'] != true) {
       final err = body['error'];
       final msg = err is Map<String, dynamic> && err['message'] is String
           ? err['message'] as String
           : (body['message'] as String? ?? 'Yêu cầu thất bại.');
-      throw ApiException(msg, statusCode: response.statusCode);
+      final code =
+          body['code']?.toString() ??
+          (err is Map<String, dynamic> ? err['code']?.toString() : null);
+      throw ApiException(msg, statusCode: response.statusCode, code: code);
     }
     final data = body['data'];
     if (data is Map<String, dynamic>) {
@@ -200,14 +302,19 @@ class ApiClient {
   static List<dynamic> unwrapDataList(Response<dynamic> response) {
     final body = response.data;
     if (body is! Map<String, dynamic>) {
-      throw const ApiException('Phản hồi từ máy chủ không đúng định dạng JSON.');
+      throw const ApiException(
+        'Phản hồi từ máy chủ không đúng định dạng JSON.',
+      );
     }
     if (body['success'] != true) {
       final err = body['error'];
       final msg = err is Map<String, dynamic> && err['message'] is String
           ? err['message'] as String
           : (body['message'] as String? ?? 'Yêu cầu thất bại.');
-      throw ApiException(msg, statusCode: response.statusCode);
+      final code =
+          body['code']?.toString() ??
+          (err is Map<String, dynamic> ? err['code']?.toString() : null);
+      throw ApiException(msg, statusCode: response.statusCode, code: code);
     }
     final data = body['data'];
     if (data is List<dynamic>) {
@@ -219,6 +326,27 @@ class ApiClient {
   /// Verifies backend reachability against Laravel's public `/api/sitemap` endpoint.
   Future<SitemapPingResult> pingSitemap() async {
     final response = await _dio.get<Map<String, dynamic>>('/sitemap');
+    return _parseSitemapResponse(response);
+  }
+
+  /// Kiểm tra một URL bằng Dio tạm, không ghi storage và không gắn token hiện tại.
+  Future<SitemapPingResult> pingSitemapAt(String baseUrl) async {
+    final normalized = normalizeBaseUrl(baseUrl);
+    final probe =
+        probeDioFactory?.call(normalized) ??
+        Dio(
+          BaseOptions(
+            baseUrl: normalized,
+            connectTimeout: const Duration(seconds: 8),
+            receiveTimeout: const Duration(seconds: 12),
+            headers: const <String, dynamic>{'Accept': 'application/json'},
+          ),
+        );
+    final response = await probe.get<Map<String, dynamic>>('/sitemap');
+    return _parseSitemapResponse(response);
+  }
+
+  SitemapPingResult _parseSitemapResponse(Response<dynamic> response) {
     final body = response.data ?? const <String, dynamic>{};
     final success = body['success'] == true;
     final data = body['data'];
@@ -239,7 +367,8 @@ class ApiClient {
       success: true,
       kioskCount: kiosks,
       zoneCount: zones,
-      message: 'Kết nối Laravel API thành công ($kiosks kiosk, $zones khu vực).',
+      message:
+          'Kết nối Laravel API thành công ($kiosks kiosk, $zones khu vực).',
     );
   }
 }

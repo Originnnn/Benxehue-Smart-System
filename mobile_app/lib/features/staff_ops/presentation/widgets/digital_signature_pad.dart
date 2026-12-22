@@ -3,9 +3,18 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../../core/theme/app_theme.dart';
+
+/// Màu mực ký đặc trưng (xanh mực) — ngoại lệ nhận diện được phép của chữ ký.
+const Color _signatureInkColor = Color(0xFF1E3A8A);
+
 /// Đại diện cho một nét vẽ chữ ký gồm danh sách các tọa độ điểm.
 class SignatureStroke {
-  SignatureStroke({required this.points, this.color = const Color(0xFF1E3A8A), this.width = 3.0});
+  SignatureStroke({
+    required this.points,
+    this.color = _signatureInkColor,
+    this.width = 3.0,
+  });
 
   final List<Offset> points;
   final Color color;
@@ -15,7 +24,7 @@ class SignatureStroke {
 /// Controller quản lý các nét vẽ của chữ ký điện tử cảm ứng.
 class DigitalSignatureController extends ChangeNotifier {
   DigitalSignatureController({
-    this.strokeColor = const Color(0xFF1E3A8A),
+    this.strokeColor = _signatureInkColor,
     this.strokeWidth = 3.0,
   });
 
@@ -26,7 +35,9 @@ class DigitalSignatureController extends ChangeNotifier {
   SignatureStroke? _currentStroke;
 
   List<SignatureStroke> get strokes => List.unmodifiable(_strokes);
-  bool get isEmpty => _strokes.isEmpty && (_currentStroke == null || _currentStroke!.points.isEmpty);
+  bool get isEmpty =>
+      _strokes.isEmpty &&
+      (_currentStroke == null || _currentStroke!.points.isEmpty);
   bool get isNotEmpty => !isEmpty;
 
   void startStroke(Offset point) {
@@ -75,7 +86,7 @@ class DigitalSignatureController extends ChangeNotifier {
 
     // 2. Vẽ đường kẻ ký tên (Baseline)
     final linePaint = Paint()
-      ..color = const Color(0xFFCBD5E1)
+      ..color = AppTheme.slate300
       ..strokeWidth = 1.0;
     canvas.drawLine(
       Offset(24, height - 44),
@@ -97,7 +108,10 @@ class DigitalSignatureController extends ChangeNotifier {
         ),
         textDirection: ui.TextDirection.ltr,
       )..layout();
-      textPainter.paint(canvas, Offset((width - textPainter.width) / 2, height - 28));
+      textPainter.paint(
+        canvas,
+        Offset((width - textPainter.width) / 2, height - 28),
+      );
     }
 
     // 4. Vẽ các nét chữ ký
@@ -143,7 +157,7 @@ class _SignaturePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     // Đường baseline mờ
     final baselinePaint = Paint()
-      ..color = const Color(0xFFE2E8F0)
+      ..color = AppTheme.slate200
       ..strokeWidth = 1.0;
     canvas.drawLine(
       Offset(16, size.height - 36),
@@ -197,59 +211,68 @@ class DigitalSignatureCanvas extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: height,
-      width: double.infinity,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFCBD5E1), width: 1.5),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Gợi ý khi chưa có nét vẽ (không bắt cảm ứng)
-            IgnorePointer(
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) {
-                  if (controller.isNotEmpty) return const SizedBox.shrink();
-                  return const Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.edit_outlined, size: 28, color: Color(0xFF94A3B8)),
-                        SizedBox(height: 6),
-                        Text(
-                          'Ký tên vào vùng này bằng ngón tay hoặc bút cảm ứng',
-                          style: TextStyle(
-                            color: Color(0xFF94A3B8),
-                            fontSize: 12,
-                            fontStyle: FontStyle.italic,
+    return Semantics(
+      label: 'Vùng ký tên cảm ứng. Ký bằng ngón tay hoặc bút cảm ứng.',
+      child: Container(
+        height: height,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppTheme.slate300, width: 1.5),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Gợi ý khi chưa có nét vẽ (không bắt cảm ứng)
+              IgnorePointer(
+                child: ListenableBuilder(
+                  listenable: controller,
+                  builder: (context, _) {
+                    if (controller.isNotEmpty) return const SizedBox.shrink();
+                    return const Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 28,
+                            color: AppTheme.textMuted,
                           ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            // GestureDetector bắt nét vẽ phủ kín toàn bộ canvas
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onPanStart: (details) => controller.startStroke(details.localPosition),
-                onPanUpdate: (details) => controller.appendPoint(details.localPosition),
-                onPanEnd: (_) => controller.endStroke(),
-                child: CustomPaint(
-                  painter: _SignaturePainter(controller: controller),
+                          SizedBox(height: 6),
+                          Text(
+                            'Ký tên vào vùng này bằng ngón tay hoặc bút cảm ứng',
+                            style: TextStyle(
+                              color: AppTheme.textMuted,
+                              fontSize: 12,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
-            ),
-          ],
+
+              // GestureDetector bắt nét vẽ phủ kín toàn bộ canvas
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanStart: (details) =>
+                      controller.startStroke(details.localPosition),
+                  onPanUpdate: (details) =>
+                      controller.appendPoint(details.localPosition),
+                  onPanEnd: (_) => controller.endStroke(),
+                  child: CustomPaint(
+                    painter: _SignaturePainter(controller: controller),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -292,10 +315,12 @@ class DigitalSignatureBottomSheet extends StatefulWidget {
   }
 
   @override
-  State<DigitalSignatureBottomSheet> createState() => _DigitalSignatureBottomSheetState();
+  State<DigitalSignatureBottomSheet> createState() =>
+      _DigitalSignatureBottomSheetState();
 }
 
-class _DigitalSignatureBottomSheetState extends State<DigitalSignatureBottomSheet> {
+class _DigitalSignatureBottomSheetState
+    extends State<DigitalSignatureBottomSheet> {
   late final DigitalSignatureController _controller;
   bool _ownsController = false;
   bool _isExporting = false;
@@ -323,7 +348,9 @@ class _DigitalSignatureBottomSheetState extends State<DigitalSignatureBottomShee
   Future<void> _handleConfirm() async {
     if (_controller.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng ký tên vào khung trước khi xác nhận.')),
+        const SnackBar(
+          content: Text('Vui lòng ký tên vào khung trước khi xác nhận.'),
+        ),
       );
       return;
     }
@@ -339,165 +366,221 @@ class _DigitalSignatureBottomSheetState extends State<DigitalSignatureBottomShee
   @override
   Widget build(BuildContext context) {
     final nowStr = DateFormat('HH:mm - dd/MM/yyyy').format(DateTime.now());
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.92;
 
-    return Container(
-      padding: EdgeInsets.only(
-        top: 16,
-        left: 18,
-        right: 18,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Thanh kéo modal
-          Center(
-            child: Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: const Color(0xFFCBD5E1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Container(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppTheme.radiusSheet),
           ),
-          const SizedBox(height: 14),
-
-          // Header
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
-                  borderRadius: BorderRadius.circular(10),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Thanh kéo modal
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: AppTheme.slate300,
+                      borderRadius: AppTheme.roundedPill,
+                    ),
+                  ),
                 ),
-                child: const Icon(Icons.draw_rounded, color: Color(0xFF1D4ED8), size: 24),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                const SizedBox(height: 14),
+
+                // Header
+                Row(
                   children: [
-                    const Text(
-                      'Ký Xác Nhận Biên Bản Điện Tử',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF0F172A),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: AppTheme.brandPrimaryLight,
+                        borderRadius: BorderRadius.circular(
+                          AppTheme.radiusMedium,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.draw_rounded,
+                        color: AppTheme.brandPrimary,
+                        size: 24,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${widget.roleTitle}: ${widget.signerName}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF475569),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Ký Xác Nhận Biên Bản Điện Tử',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.darkSlate,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${widget.roleTitle}: ${widget.signerName}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.slate600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Đóng bảng ký tên',
+                      icon: const Icon(
+                        Icons.close_rounded,
+                        color: AppTheme.textMuted,
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                if (widget.organizationText != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    widget.organizationText!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+
+                // Khung vẽ chữ ký
+                DigitalSignatureCanvas(controller: _controller, height: 220),
+                const SizedBox(height: 10),
+
+                // Thông tin thời gian & Nút Xóa
+                Row(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.access_time_rounded,
+                            size: 14,
+                            color: AppTheme.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              'Thời điểm: $nowStr',
+                              style: AppTheme.tabularNums(
+                                const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.textMuted,
+                                ),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'Xóa toàn bộ nét ký đã vẽ',
+                      child: TextButton.icon(
+                        onPressed: () => _controller.clear(),
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: AppTheme.dangerText,
+                        ),
+                        label: const Text(
+                          'Xóa nét ký',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.dangerText,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          if (widget.organizationText != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              widget.organizationText!,
-              style: const TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-            ),
-          ],
-          const SizedBox(height: 12),
+                const SizedBox(height: 14),
 
-          // Khung vẽ chữ ký
-          DigitalSignatureCanvas(
-            controller: _controller,
-            height: 220,
-          ),
-          const SizedBox(height: 10),
-
-          // Thông tin thời gian & Nút Xóa
-          Row(
-            children: [
-              Expanded(
-                child: Row(
+                // Nút bấm hành động
+                Row(
                   children: [
-                    const Icon(Icons.access_time_rounded, size: 14, color: Color(0xFF64748B)),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        'Thời điểm: $nowStr',
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                        overflow: TextOverflow.ellipsis,
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          side: const BorderSide(color: AppTheme.slate300),
+                        ),
+                        child: const Text(
+                          'Hủy bỏ',
+                          style: TextStyle(
+                            color: AppTheme.slate600,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: ElevatedButton.icon(
+                        onPressed: _isExporting ? null : _handleConfirm,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.brandPrimary,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: _isExporting
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_outline, size: 18),
+                        label: const Text(
+                          'Xác Nhận Chữ Ký',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 8),
-              TextButton.icon(
-                onPressed: () => _controller.clear(),
-                icon: const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFFDC2626)),
-                label: const Text(
-                  'Xóa nét ký',
-                  style: TextStyle(fontSize: 12, color: Color(0xFFDC2626), fontWeight: FontWeight.bold),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 14),
-
-          // Nút bấm hành động
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                  ),
-                  child: const Text('Hủy bỏ', style: TextStyle(color: Color(0xFF475569), fontWeight: FontWeight.bold)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 2,
-                child: ElevatedButton.icon(
-                  onPressed: _isExporting ? null : _handleConfirm,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1D4ED8),
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  icon: _isExporting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text(
-                    'Xác Nhận Chữ Ký',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -537,12 +620,10 @@ class DigitalSignatureCard extends StatelessWidget {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: hasSignature ? const Color(0xFF10B981) : const Color(0xFFCBD5E1),
+          color: hasSignature ? AppTheme.brandEmerald : AppTheme.slate300,
           width: hasSignature ? 1.5 : 1,
         ),
-        boxShadow: const [
-          BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-        ],
+        boxShadow: AppTheme.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -552,20 +633,30 @@ class DigitalSignatureCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Color(0xFF0F172A)),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 12,
+                    color: AppTheme.darkSlate,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: hasSignature ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(6),
+                  color: hasSignature
+                      ? AppTheme.brandPrimaryLight
+                      : AppTheme.slate100,
+                  borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
                 ),
                 child: Text(
-                  hasSignature ? 'Đã ký cảm ứng ✓' : (isOptional ? 'Không bắt buộc' : 'Chờ ký tên'),
+                  hasSignature
+                      ? 'Đã ký cảm ứng ✓'
+                      : (isOptional ? 'Không bắt buộc' : 'Chờ ký tên'),
                   style: TextStyle(
-                    color: hasSignature ? const Color(0xFF047857) : const Color(0xFF64748B),
+                    color: hasSignature
+                        ? AppTheme.brandPrimaryDark
+                        : AppTheme.textMuted,
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
                   ),
@@ -576,43 +667,64 @@ class DigitalSignatureCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '$roleLabel: $signerName',
-            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF475569)),
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.slate600,
+            ),
           ),
           const SizedBox(height: 10),
 
           if (!hasSignature) ...[
-            InkWell(
-              onTap: onTapSign,
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FAFC),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFCBD5E1), style: BorderStyle.solid),
-                ),
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.draw_rounded, color: Color(0xFF2563EB), size: 30),
-                    SizedBox(height: 6),
-                    Text(
-                      'CHẠM ĐỂ MỞ BẢNG KÝ TÊN CẢM ỨNG',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
-                        color: Color(0xFF1D4ED8),
-                        letterSpacing: 0.3,
+            Semantics(
+              button: true,
+              label: 'Mở bảng ký tên cảm ứng cho $signerName',
+              child: InkWell(
+                onTap: onTapSign,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 20,
+                    horizontal: 16,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.slate50,
+                    borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                    border: Border.all(
+                      color: AppTheme.slate300,
+                      style: BorderStyle.solid,
+                    ),
+                  ),
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.draw_rounded,
+                        color: AppTheme.brandPrimary,
+                        size: 30,
                       ),
-                    ),
-                    SizedBox(height: 2),
-                    Text(
-                      'Người vi phạm hoặc đại diện Kiosk ký xác nhận tại hiện trường',
-                      style: TextStyle(fontSize: 10.5, color: Color(0xFF64748B)),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
+                      SizedBox(height: 6),
+                      Text(
+                        'CHẠM ĐỂ MỞ BẢNG KÝ TÊN CẢM ỨNG',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.brandPrimary,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Người vi phạm hoặc đại diện Kiosk ký xác nhận tại hiện trường',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppTheme.textMuted,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -622,41 +734,67 @@ class DigitalSignatureCard extends StatelessWidget {
               height: 100,
               padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
+                color: AppTheme.slate50,
+                borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+                border: Border.all(color: AppTheme.slate200),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Image.memory(
-                  signatureBytes!,
-                  fit: BoxFit.contain,
-                ),
+                borderRadius: BorderRadius.circular(AppTheme.radiusSmall),
+                child: Image.memory(signatureBytes!, fit: BoxFit.contain),
               ),
             ),
             const SizedBox(height: 8),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 if (signedAtText != null)
-                  Text(
-                    'Đã ghi nhận: $signedAtText',
-                    style: const TextStyle(fontSize: 10.5, color: Color(0xFF047857), fontWeight: FontWeight.w600),
+                  Expanded(
+                    child: Text(
+                      'Đã ghi nhận: $signedAtText',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.tabularNums(
+                        const TextStyle(
+                          fontSize: 10.5,
+                          color: AppTheme.brandPrimaryDark,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   )
                 else
-                  const SizedBox.shrink(),
+                  const Spacer(),
+                const SizedBox(width: 6),
                 Row(
                   children: [
-                    TextButton.icon(
-                      onPressed: onTapSign,
-                      icon: const Icon(Icons.edit_outlined, size: 14),
-                      label: const Text('Ký lại', style: TextStyle(fontSize: 11)),
+                    Tooltip(
+                      message: 'Ký lại chữ ký',
+                      child: TextButton.icon(
+                        onPressed: onTapSign,
+                        icon: const Icon(Icons.edit_outlined, size: 14),
+                        label: const Text(
+                          'Ký lại',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ),
                     ),
                     if (onTapClear != null)
-                      TextButton.icon(
-                        onPressed: onTapClear,
-                        icon: const Icon(Icons.delete_outline, size: 14, color: Color(0xFFDC2626)),
-                        label: const Text('Xóa', style: TextStyle(fontSize: 11, color: Color(0xFFDC2626))),
+                      Tooltip(
+                        message: 'Xóa chữ ký đã ký',
+                        child: TextButton.icon(
+                          onPressed: onTapClear,
+                          icon: const Icon(
+                            Icons.delete_outline,
+                            size: 14,
+                            color: AppTheme.dangerText,
+                          ),
+                          label: const Text(
+                            'Xóa',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.dangerText,
+                            ),
+                          ),
+                        ),
                       ),
                   ],
                 ),

@@ -29,7 +29,9 @@ class VetcRepository {
 
   Future<List<VetcPreset>> fetchPresets() async {
     try {
-      final response = await _apiClient.dio.get<Map<String, dynamic>>('/v1/public/vetc/presets');
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/public/vetc/presets',
+      );
       final data = ApiClient.unwrapDataMap(response);
       final list = data['presets'] as List? ?? const [];
       return list
@@ -37,11 +39,17 @@ class VetcRepository {
           .map(VetcPreset.fromJson)
           .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách gợi ý.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách gợi ý.',
+      );
     }
   }
 
-  Future<VetcCardBundle> lookupPublic(String keyword, {int topupAmount = 500000}) async {
+  Future<VetcCardBundle> lookupPublic(
+    String keyword, {
+    int topupAmount = 500000,
+  }) async {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/v1/public/vetc/lookup',
@@ -52,13 +60,18 @@ class VetcRepository {
       );
       return VetcCardBundle.fromJson(ApiClient.unwrapDataMap(response));
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tìm thấy Ví VETC phù hợp.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tìm thấy Ví VETC phù hợp.',
+      );
     }
   }
 
   Future<List<VetcWallet>> fetchFleetWallets() async {
     try {
-      final response = await _apiClient.dio.get<Map<String, dynamic>>('/v1/fleet/wallets');
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/fleet/wallets',
+      );
       final data = ApiClient.unwrapDataMap(response);
       final list = data['wallets'] as List? ?? const [];
       return list
@@ -66,7 +79,10 @@ class VetcRepository {
           .map(VetcWallet.fromJson)
           .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách Ví VETC.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách Ví VETC.',
+      );
     }
   }
 
@@ -74,7 +90,9 @@ class VetcRepository {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/v1/fleet/vehicles',
-        queryParameters: walletId != null ? <String, dynamic>{'wallet_id': walletId} : null,
+        queryParameters: walletId != null
+            ? <String, dynamic>{'wallet_id': walletId}
+            : null,
       );
       final data = ApiClient.unwrapDataMap(response);
       final list = data['items'] as List? ?? const [];
@@ -83,11 +101,17 @@ class VetcRepository {
           .map(VetcVehicle.fromJson)
           .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách phương tiện.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách phương tiện.',
+      );
     }
   }
 
-  Future<List<FleetSession>> fetchFleetSessions({int? walletId, bool activeOnly = false}) async {
+  Future<List<FleetSession>> fetchFleetSessions({
+    int? walletId,
+    bool activeOnly = false,
+  }) async {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/v1/fleet/sessions',
@@ -103,11 +127,17 @@ class VetcRepository {
           .map(FleetSession.fromJson)
           .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách phiên ra vào bến.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách phiên ra vào bến.',
+      );
     }
   }
 
-  Future<VetcCardBundle> fetchFleetWalletDetail(int walletId, {int topupAmount = 500000}) async {
+  Future<VetcCardBundle> fetchFleetWalletDetail(
+    int walletId, {
+    int topupAmount = 500000,
+  }) async {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/v1/fleet/wallets/$walletId',
@@ -115,7 +145,10 @@ class VetcRepository {
       );
       return VetcCardBundle.fromJson(ApiClient.unwrapDataMap(response));
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được chi tiết Ví VETC.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được chi tiết Ví VETC.',
+      );
     }
   }
 
@@ -133,12 +166,14 @@ class VetcRepository {
           'page': page,
           'per_page': perPage,
           if (type != null && type.isNotEmpty && type != 'all') 'type': type,
-          if (plateNumber != null && plateNumber.isNotEmpty) 'plate_number': plateNumber,
+          if (plateNumber != null && plateNumber.isNotEmpty)
+            'plate_number': plateNumber,
         },
       );
       final data = ApiClient.unwrapDataMap(response);
       final itemsRaw = data['items'] as List? ?? const [];
-      final pagination = data['pagination'] as Map<String, dynamic>? ?? const {};
+      final pagination =
+          data['pagination'] as Map<String, dynamic>? ?? const {};
 
       return VetcTransactionPage(
         items: itemsRaw
@@ -150,7 +185,10 @@ class VetcRepository {
         total: (pagination['total'] as num?)?.toInt() ?? itemsRaw.length,
       );
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được lịch sử giao dịch.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được lịch sử giao dịch.',
+      );
     }
   }
 
@@ -158,32 +196,38 @@ class VetcRepository {
     required bool isAuthenticated,
     int? walletId,
     required String walletCode,
-    String? plateNumber,
     required int amount,
   }) async {
     try {
       if (isAuthenticated && walletId != null && walletId > 0) {
         final response = await _apiClient.dio.post<Map<String, dynamic>>(
           '/v1/fleet/wallets/$walletId/topup-qr',
-          data: <String, dynamic>{
-            'amount': amount,
-            if (plateNumber != null && plateNumber.isNotEmpty) 'plate_number': plateNumber,
-          },
+          data: <String, dynamic>{'amount': amount},
         );
         return VietQrPayload.fromJson(ApiClient.unwrapDataMap(response));
       }
 
       final response = await _apiClient.dio.post<Map<String, dynamic>>(
         '/v1/public/vetc/topup-qr',
-        data: <String, dynamic>{
-          'wallet_code': walletCode,
-          'amount': amount,
-          if (plateNumber != null && plateNumber.isNotEmpty) 'plate_number': plateNumber,
-        },
+        data: <String, dynamic>{'wallet_code': walletCode, 'amount': amount},
       );
       return VietQrPayload.fromJson(ApiClient.unwrapDataMap(response));
     } catch (e) {
       throw ApiClient.parseError(e, fallback: 'Không khởi tạo được mã VietQR.');
+    }
+  }
+
+  Future<VetcTopupOrder> pollTopupOrder(String topupCode) async {
+    try {
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/fleet/topup-orders/${Uri.encodeComponent(topupCode)}',
+      );
+      return VetcTopupOrder.fromJson(ApiClient.unwrapDataMap(response));
+    } catch (e) {
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không kiểm tra được trạng thái đơn nạp.',
+      );
     }
   }
 
@@ -199,7 +243,10 @@ class VetcRepository {
       }
       return VetcWalletStatus.fromJson(body);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không kiểm tra được trạng thái ví.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không kiểm tra được trạng thái ví.',
+      );
     }
   }
 
@@ -210,17 +257,17 @@ class VetcRepository {
     try {
       final response = await _apiClient.dio.post<Map<String, dynamic>>(
         '/v1/payment/simulate-transfer',
-        data: <String, dynamic>{
-          'content': content,
-          'amount': amount,
-        },
+        data: <String, dynamic>{'content': content, 'amount': amount},
       );
       final body = response.data;
       if (body is! Map<String, dynamic> || body['success'] != true) {
-        final msg = body is Map<String, dynamic> ? body['message'] as String? : null;
+        final msg = body is Map<String, dynamic>
+            ? body['message'] as String?
+            : null;
         throw ApiException(msg ?? 'Giả lập chuyển khoản thất bại.');
       }
-      return (body['message'] ?? 'Đã ghi nhận giao dịch ngân hàng thành công.').toString();
+      return (body['message'] ?? 'Đã ghi nhận giao dịch ngân hàng thành công.')
+          .toString();
     } catch (e) {
       throw ApiClient.parseError(e, fallback: 'Lỗi khi giả lập tiền về.');
     }
@@ -233,7 +280,10 @@ class VetcRepository {
       );
       return FleetSession.fromJson(ApiClient.unwrapDataMap(response));
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được chi tiết phiên đỗ xe.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được chi tiết phiên đỗ xe.',
+      );
     }
   }
 

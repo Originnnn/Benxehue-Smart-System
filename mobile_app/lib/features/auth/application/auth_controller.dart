@@ -55,18 +55,32 @@ class AuthController extends Notifier<AuthState> {
       await ref.read(apiClientProvider).initCustomBaseUrl();
     } catch (_) {}
     final repo = ref.read(authRepositoryProvider);
-    final restored = await repo.restoreSession();
-    state = state.copyWith(
-      isRestoring: false,
-      session: restored,
-      clearSession: restored == null,
-      clearError: true,
-    );
-    if (restored != null) {
-      Future.microtask(() {
-        ref.read(pushNotificationClientProvider).registerDeviceToken();
-        ref.read(notificationsListProvider.notifier).fetchNotifications();
-      });
+    try {
+      final restored = await repo.restoreSession();
+      ref.read(navigationBadgeProvider.notifier).reset();
+      state = state.copyWith(
+        isRestoring: false,
+        session: restored,
+        clearSession: restored == null,
+        clearError: true,
+      );
+      if (restored != null) {
+        Future.microtask(() {
+          ref.read(pushNotificationClientProvider).registerDeviceToken();
+          ref.read(notificationsListProvider.notifier).fetchNotifications();
+        });
+      }
+    } catch (error) {
+      // Token vẫn được giữ lại trong storage để có thể khôi phục khi mạng báo lại.
+      final message = error is ApiException ? error.message : null;
+      state = state.copyWith(
+        isRestoring: false,
+        isLoading: false,
+        clearSession: true,
+        errorMessage: (message == null || message.isEmpty)
+            ? 'Không thể kết nối máy chủ. Phiên đăng nhập vẫn được giữ lại, vui lòng thử lại.'
+            : 'Không thể kết nối máy chủ. $message',
+      );
     }
   }
 
@@ -76,15 +90,11 @@ class AuthController extends Notifier<AuthState> {
   }) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final session = await ref.read(authRepositoryProvider).login(
-            identifier: identifier,
-            password: password,
-          );
-      state = AuthState(
-        isRestoring: false,
-        isLoading: false,
-        session: session,
-      );
+      final session = await ref
+          .read(authRepositoryProvider)
+          .login(identifier: identifier, password: password);
+      ref.read(navigationBadgeProvider.notifier).reset();
+      state = AuthState(isRestoring: false, isLoading: false, session: session);
       Future.microtask(() {
         ref.read(pushNotificationClientProvider).registerDeviceToken();
         ref.read(notificationsListProvider.notifier).fetchNotifications();
@@ -113,10 +123,53 @@ class AuthController extends Notifier<AuthState> {
 
   Future<void> logout() async {
     state = state.copyWith(isLoading: true, clearError: true);
-    await ref.read(authRepositoryProvider).logout();
+    // Gỡ FCM token của thiết bị trước khi access token bị thu hồi. Nếu mất
+    // mạng, lỗi được bỏ qua bên trong client và logout cục bộ vẫn tiếp tục.
+    final pushClient = ref.read(pushNotificationClientProvider);
+    await Future.wait([
+      pushClient.unregisterDeviceToken(),
+      ref.read(authRepositoryProvider).logout(),
+    ]);
     ref.read(notificationsListProvider.notifier).clearLocal();
-    ref.read(navigationBadgeProvider.notifier).clearAllNotifications();
-    state = const AuthState(isRestoring: false, isLoading: false, session: null);
+    ref.read(navigationBadgeProvider.notifier).reset();
+    state = const AuthState(
+      isRestoring: false,
+      isLoading: false,
+      session: null,
+    );
+  }
+
+  void handleUnauthorized() {
+    if (state.session == null) return;
+    // Access token đã mất hiệu lực: gỡ token FCM khỏi backend bằng token
+    // thiết bị (endpoint detach công khai, có throttle).
+    Future.microtask(() async {
+      try {
+        await ref.read(pushNotificationClientProvider).unregisterDeviceToken();
+      } catch (_) {}
+    });
+    ref.read(notificationsListProvider.notifier).clearLocal();
+    ref.read(navigationBadgeProvider.notifier).reset();
+    state = const AuthState(
+      isRestoring: false,
+      isLoading: false,
+      session: null,
+      errorMessage: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+    );
+  }
+
+  /// Backend trả 403 MUST_CHANGE_PASSWORD khi phiên hiện tại phải đổi mật khẩu trước.
+  void handlePasswordChangeRequired() {
+    final session = state.session;
+    if (session == null || session.user.mustChangePassword) return;
+    state = state.copyWith(
+      session: AuthSession(
+        user: session.user.copyWith(mustChangePassword: true),
+        capabilities: session.capabilities,
+        linkedWallets: session.linkedWallets,
+      ),
+      clearError: true,
+    );
   }
 
   Future<String> changePassword({
@@ -124,11 +177,28 @@ class AuthController extends Notifier<AuthState> {
     required String password,
     required String passwordConfirmation,
   }) async {
-    return ref.read(authRepositoryProvider).changePassword(
+    final message = await ref
+        .read(authRepositoryProvider)
+        .changePassword(
           currentPassword: currentPassword,
           password: password,
           passwordConfirmation: passwordConfirmation,
         );
+    // Backend đã đổi mật khẩu thành công: hạ cờ cục bộ ngay để không bị kẹt
+    // màn hình buộc đổi mật khẩu nếu request refresh session gặp lỗi mạng.
+    final session = state.session;
+    if (session != null) {
+      state = state.copyWith(
+        session: AuthSession(
+          user: session.user.copyWith(mustChangePassword: false),
+          capabilities: session.capabilities,
+          linkedWallets: session.linkedWallets,
+        ),
+        clearError: true,
+      );
+    }
+    await refreshSession();
+    return message;
   }
 
   void clearError() {

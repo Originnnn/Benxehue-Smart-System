@@ -1,7 +1,10 @@
+import 'utility_meter_math.dart';
+
 /// Mô hình dữ liệu bản ghi chỉ số công tơ điện nước lưu nháp ngoại tuyến.
 class OfflineUtilityDraft {
   const OfflineUtilityDraft({
     required this.id,
+    this.idempotencyKey = '',
     required this.contractId,
     required this.kioskCode,
     required this.kioskName,
@@ -20,6 +23,7 @@ class OfflineUtilityDraft {
   });
 
   final String id;
+  final String idempotencyKey;
   final int contractId;
   final String kioskCode;
   final String kioskName;
@@ -38,18 +42,21 @@ class OfflineUtilityDraft {
   final String syncStatus;
   final String? errorMessage;
 
-  double get electricityUsage =>
-      (isMeterReset || electricityNewIndex >= electricityOldIndex)
-          ? (electricityNewIndex - electricityOldIndex).clamp(0.0, 999999.0)
-          : 0.0;
+  double get electricityUsage => UtilityMeterMath.usage(
+    oldIndex: electricityOldIndex,
+    newIndex: electricityNewIndex,
+    isMeterReset: isMeterReset,
+  );
 
-  double get waterUsage =>
-      (isMeterReset || waterNewIndex >= waterOldIndex)
-          ? (waterNewIndex - waterOldIndex).clamp(0.0, 999999.0)
-          : 0.0;
+  double get waterUsage => UtilityMeterMath.usage(
+    oldIndex: waterOldIndex,
+    newIndex: waterNewIndex,
+    isMeterReset: isMeterReset,
+  );
 
   OfflineUtilityDraft copyWith({
     String? id,
+    String? idempotencyKey,
     int? contractId,
     String? kioskCode,
     String? kioskName,
@@ -68,6 +75,7 @@ class OfflineUtilityDraft {
   }) {
     return OfflineUtilityDraft(
       id: id ?? this.id,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       contractId: contractId ?? this.contractId,
       kioskCode: kioskCode ?? this.kioskCode,
       kioskName: kioskName ?? this.kioskName,
@@ -89,6 +97,7 @@ class OfflineUtilityDraft {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'idempotency_key': idempotencyKey,
       'contract_id': contractId,
       'kiosk_code': kioskCode,
       'kiosk_name': kioskName,
@@ -110,13 +119,16 @@ class OfflineUtilityDraft {
   factory OfflineUtilityDraft.fromJson(Map<String, dynamic> json) {
     return OfflineUtilityDraft(
       id: (json['id'] ?? '').toString(),
+      idempotencyKey: (json['idempotency_key'] ?? json['id'] ?? '').toString(),
       contractId: (json['contract_id'] as num?)?.toInt() ?? 0,
       kioskCode: (json['kiosk_code'] ?? '---').toString(),
       kioskName: (json['kiosk_name'] ?? '---').toString(),
       customerName: (json['customer_name'] ?? '---').toString(),
-      electricityOldIndex: (json['electricity_old_index'] as num?)?.toDouble() ?? 0.0,
+      electricityOldIndex:
+          (json['electricity_old_index'] as num?)?.toDouble() ?? 0.0,
       waterOldIndex: (json['water_old_index'] as num?)?.toDouble() ?? 0.0,
-      electricityNewIndex: (json['electricity_new_index'] as num?)?.toDouble() ?? 0.0,
+      electricityNewIndex:
+          (json['electricity_new_index'] as num?)?.toDouble() ?? 0.0,
       waterNewIndex: (json['water_new_index'] as num?)?.toDouble() ?? 0.0,
       billingMonth: json['billing_month'] as String?,
       isMeterReset: json['is_meter_reset'] as bool? ?? false,

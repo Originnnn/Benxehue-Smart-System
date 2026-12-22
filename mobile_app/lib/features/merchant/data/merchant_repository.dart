@@ -24,7 +24,10 @@ class MerchantRepository {
       final data = ApiClient.unwrapDataMap(response);
       return MerchantOverview.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được tổng quan Tiểu thương.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được tổng quan Tiểu thương.',
+      );
     }
   }
 
@@ -38,7 +41,8 @@ class MerchantRepository {
       final queryParams = <String, dynamic>{
         if (status != null && status.isNotEmpty) 'status': status,
         'kiosk_id': ?kioskId,
-        if (billingMonth != null && billingMonth.isNotEmpty) 'billing_month': billingMonth,
+        if (billingMonth != null && billingMonth.isNotEmpty)
+          'billing_month': billingMonth,
       };
 
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
@@ -46,9 +50,14 @@ class MerchantRepository {
         queryParameters: queryParams,
       );
       final list = ApiClient.unwrapDataList(response);
-      return list.map((e) => MerchantUtilityBill.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((e) => MerchantUtilityBill.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách hóa đơn điện nước.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách hóa đơn điện nước.',
+      );
     }
   }
 
@@ -61,7 +70,10 @@ class MerchantRepository {
       final data = ApiClient.unwrapDataMap(response);
       return MerchantBillQrResult.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tạo được mã VietQR cho hóa đơn này.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tạo được mã VietQR cho hóa đơn này.',
+      );
     }
   }
 
@@ -70,7 +82,9 @@ class MerchantRepository {
     try {
       final response = await _apiClient.dio.get<Map<String, dynamic>>(
         '/v1/merchant/rent-schedules',
-        queryParameters: kioskId != null ? <String, dynamic>{'kiosk_id': kioskId} : null,
+        queryParameters: kioskId != null
+            ? <String, dynamic>{'kiosk_id': kioskId}
+            : null,
       );
       final list = ApiClient.unwrapDataList(response);
       return list
@@ -78,7 +92,10 @@ class MerchantRepository {
           .map(MerchantRentSchedule.fromJson)
           .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được lịch thanh toán tiền thuê.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được lịch thanh toán tiền thuê.',
+      );
     }
   }
 
@@ -97,10 +114,15 @@ class MerchantRepository {
         kioskName: (data['kiosk_code'] ?? 'Kiosk').toString(),
         status: 'pending',
         totalAmount: (data['total_amount'] as num?)?.toDouble() ?? 0.0,
-        vietqr: MerchantVietQrData.fromJson(data['vietqr'] as Map<String, dynamic>? ?? const {}),
+        vietqr: MerchantVietQrData.fromJson(
+          data['vietqr'] as Map<String, dynamic>? ?? const {},
+        ),
       );
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tạo được mã VietQR cho kỳ thanh toán này.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tạo được mã VietQR cho kỳ thanh toán này.',
+      );
     }
   }
 
@@ -119,9 +141,13 @@ class MerchantRepository {
         },
       );
       final data = ApiClient.unwrapDataMap(response);
-      return (data['message'] ?? 'Đã gửi yêu cầu gia hạn hợp đồng thành công.').toString();
+      return (data['message'] ?? 'Đã gửi yêu cầu gia hạn hợp đồng thành công.')
+          .toString();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không gửi được yêu cầu gia hạn hợp đồng.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không gửi được yêu cầu gia hạn hợp đồng.',
+      );
     }
   }
 
@@ -137,7 +163,10 @@ class MerchantRepository {
       final data = ApiClient.unwrapDataMap(response);
       return MerchantInvoiceDetail.fromJson(data);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được chi tiết hóa đơn.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được chi tiết hóa đơn.',
+      );
     }
   }
 
@@ -148,9 +177,14 @@ class MerchantRepository {
         '/v1/merchant/violations',
       );
       final list = ApiClient.unwrapDataList(response);
-      return list.map((e) => MerchantViolation.fromJson(e as Map<String, dynamic>)).toList();
+      return list
+          .map((e) => MerchantViolation.fromJson(e as Map<String, dynamic>))
+          .toList();
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được danh sách vi phạm.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được danh sách vi phạm.',
+      );
     }
   }
 
@@ -161,9 +195,7 @@ class MerchantRepository {
     List<XFile>? feedbackImages,
   }) async {
     try {
-      final mapData = <String, dynamic>{
-        'tenant_feedback': tenantFeedback,
-      };
+      final mapData = <String, dynamic>{'tenant_feedback': tenantFeedback};
 
       if (feedbackImages != null && feedbackImages.isNotEmpty) {
         final multiFiles = <MultipartFile>[];
@@ -172,7 +204,9 @@ class MerchantRepository {
           multiFiles.add(
             MultipartFile.fromBytes(
               bytes,
-              filename: img.name.isNotEmpty ? img.name : 'feedback_${DateTime.now().millisecondsSinceEpoch}.jpg',
+              filename: img.name.isNotEmpty
+                  ? img.name
+                  : 'feedback_${DateTime.now().millisecondsSinceEpoch}.jpg',
             ),
           );
         }
@@ -187,27 +221,10 @@ class MerchantRepository {
 
       return ApiClient.unwrapDataMap(response);
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không gửi được phản hồi giải trình.');
-    }
-  }
-
-  /// Đăng ký FCM Device Token
-  Future<void> registerDeviceToken({
-    required String fcmToken,
-    String platform = 'android',
-    String? deviceName,
-  }) async {
-    try {
-      await _apiClient.dio.post<Map<String, dynamic>>(
-        '/v1/devices/register-token',
-        data: {
-          'fcm_token': fcmToken,
-          'platform': platform,
-          'device_name': ?deviceName,
-        },
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không gửi được phản hồi giải trình.',
       );
-    } catch (e) {
-      // Ghi log nhẹ hoặc bỏ qua nếu lỗi mạng, không chặn flow người dùng
     }
   }
 
@@ -227,7 +244,10 @@ class MerchantRepository {
       }
       return bytes;
     } catch (e) {
-      throw ApiClient.parseError(e, fallback: 'Không tải được file PDF chứng từ.');
+      throw ApiClient.parseError(
+        e,
+        fallback: 'Không tải được file PDF chứng từ.',
+      );
     }
   }
 }

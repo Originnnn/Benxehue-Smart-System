@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/enum_labels.dart';
 import '../data/vetc_repository.dart';
 import '../domain/vetc_models.dart';
 
@@ -23,6 +24,7 @@ class ParkingSessionDetailScreen extends ConsumerStatefulWidget {
     this.fusionStatus = 'verified',
     this.paymentStatus = 'unpaid',
     this.snapshotUrl,
+    this.exitSnapshotUrl,
   });
 
   final FleetSession? session;
@@ -38,12 +40,15 @@ class ParkingSessionDetailScreen extends ConsumerStatefulWidget {
   final String fusionStatus;
   final String paymentStatus;
   final String? snapshotUrl;
+  final String? exitSnapshotUrl;
 
   @override
-  ConsumerState<ParkingSessionDetailScreen> createState() => _ParkingSessionDetailScreenState();
+  ConsumerState<ParkingSessionDetailScreen> createState() =>
+      _ParkingSessionDetailScreenState();
 }
 
-class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetailScreen> {
+class _ParkingSessionDetailScreenState
+    extends ConsumerState<ParkingSessionDetailScreen> {
   Timer? _timer;
   late int _secondsElapsed;
   FleetSession? _liveSession;
@@ -53,20 +58,37 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
   FleetSession? get _effectiveSession => _liveSession ?? widget.session;
   int? get _effectiveSessionId => _effectiveSession?.id ?? widget.sessionId;
   bool get _isActive => _effectiveSession?.isActive ?? widget.isActive;
-  String get _plate => _effectiveSession?.plateNumber.isNotEmpty == true ? _effectiveSession!.plateNumber : widget.plateNumber;
+  String get _plate => _effectiveSession?.plateNumber.isNotEmpty == true
+      ? _effectiveSession!.plateNumber
+      : widget.plateNumber;
   String get _lane => _effectiveSession?.lane ?? widget.lane;
-  String get _checkInTime => _effectiveSession?.entryTimeFormatted ?? widget.checkInTime;
-  String get _vehicleType => _effectiveSession?.vehicleType ?? widget.vehicleType;
+  String get _checkInTime =>
+      _effectiveSession?.entryTimeFormatted ?? widget.checkInTime;
+  String get _vehicleType =>
+      _effectiveSession?.vehicleType ?? widget.vehicleType;
   double get _parkingFee => _effectiveSession?.parkingFee ?? widget.parkingFee;
-  String get _fusionStatus => _effectiveSession?.fusionStatus ?? widget.fusionStatus;
-  String get _paymentStatus => _effectiveSession?.paymentStatus ?? widget.paymentStatus;
-  String? get _snapshotUrl => _effectiveSession?.snapshotUrl ?? widget.snapshotUrl;
+  String get _fusionStatus =>
+      _effectiveSession?.fusionStatus ?? widget.fusionStatus;
+  String get _paymentStatus =>
+      _effectiveSession?.paymentStatus ?? widget.paymentStatus;
+  String? get _snapshotUrl =>
+      _effectiveSession?.snapshotUrl ?? widget.snapshotUrl;
+  String? get _exitSnapshotUrl =>
+      _effectiveSession?.exitSnapshotUrl ?? widget.exitSnapshotUrl;
+  String get _assignedSlotLabel {
+    final code = _effectiveSession?.parkingSlotCode;
+    if (code == null || code.isEmpty) return 'Chưa được điều độ';
+    final zone = _effectiveSession?.parkingZoneName;
+    if (zone == null || zone.isEmpty) return code;
+    return '$code · $zone';
+  }
 
   @override
   void initState() {
     super.initState();
     _liveSession = widget.session;
-    final mins = _effectiveSession?.durationMinutes ?? widget.durationMinutes ?? 0;
+    final mins =
+        _effectiveSession?.durationMinutes ?? widget.durationMinutes ?? 0;
     _secondsElapsed = mins > 0 ? mins * 60 : 0;
     if (_isActive) {
       _timer = Timer.periodic(const Duration(seconds: 1), (_) {
@@ -75,7 +97,9 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
         }
       });
     }
-    if (widget.session == null && widget.sessionId != null && widget.sessionId! > 0) {
+    if (widget.session == null &&
+        widget.sessionId != null &&
+        widget.sessionId! > 0) {
       Future.microtask(_refreshSession);
     }
   }
@@ -85,14 +109,20 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
     if (sid == null || sid <= 0) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Phiên xe này chưa có mã phiên trên máy chủ để làm mới.')),
+          const SnackBar(
+            content: Text(
+              'Phiên xe này chưa có mã phiên trên máy chủ để làm mới.',
+            ),
+          ),
         );
       }
       return;
     }
     setState(() => _isRefreshing = true);
     try {
-      final fetched = await ref.read(vetcRepositoryProvider).fetchSessionDetail(sid);
+      final fetched = await ref
+          .read(vetcRepositoryProvider)
+          .fetchSessionDetail(sid);
       if (!mounted) return;
       setState(() {
         _liveSession = fetched;
@@ -101,13 +131,15 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
         if (mins > 0) _secondsElapsed = mins * 60;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã đồng bộ trạng thái phiên đỗ mới nhất từ máy chủ.')),
+        const SnackBar(
+          content: Text('Đã đồng bộ trạng thái phiên đỗ mới nhất từ máy chủ.'),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isRefreshing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        SnackBar(content: Text('$e'), backgroundColor: AppTheme.dangerText),
       );
     }
   }
@@ -116,13 +148,17 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
     final sid = _effectiveSessionId;
     if (sid == null || sid <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Chưa xác định được mã phiên để gửi yêu cầu hỗ trợ.')),
+        const SnackBar(
+          content: Text('Chưa xác định được mã phiên để gửi yêu cầu hỗ trợ.'),
+        ),
       );
       return;
     }
     setState(() => _isSubmittingIssue = true);
     try {
-      final msg = await ref.read(vetcRepositoryProvider).reportSessionIssue(
+      final msg = await ref
+          .read(vetcRepositoryProvider)
+          .reportSessionIssue(
             sid,
             issueType: issueType,
             description: description,
@@ -130,13 +166,13 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
       if (!mounted) return;
       setState(() => _isSubmittingIssue = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg), backgroundColor: const Color(0xFF059669)),
+        SnackBar(content: Text(msg), backgroundColor: AppTheme.brandPrimary),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() => _isSubmittingIssue = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e'), backgroundColor: Colors.red),
+        SnackBar(content: Text('$e'), backgroundColor: AppTheme.dangerText),
       );
     }
   }
@@ -148,17 +184,30 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
+          scrollable: true,
           title: const Text('Báo Sự Cố Tại Cổng'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               DropdownButtonFormField<String>(
                 initialValue: selectedType,
-                decoration: const InputDecoration(labelText: 'Loại sự cố', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  labelText: 'Loại sự cố',
+                  border: OutlineInputBorder(),
+                ),
                 items: const [
-                  DropdownMenuItem(value: 'barrier_stuck', child: Text('Barie không mở / Kẹt cổng')),
-                  DropdownMenuItem(value: 'wrong_plate', child: Text('Sai nhận diện biển số')),
-                  DropdownMenuItem(value: 'fee_dispute', child: Text('Khiếu nại cước lưu bến')),
+                  DropdownMenuItem(
+                    value: 'barrier_stuck',
+                    child: Text('Barie không mở / Kẹt cổng'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'wrong_plate',
+                    child: Text('Sai nhận diện biển số'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'fee_dispute',
+                    child: Text('Khiếu nại cước lưu bến'),
+                  ),
                   DropdownMenuItem(value: 'other', child: Text('Sự cố khác')),
                 ],
                 onChanged: (v) {
@@ -177,8 +226,14 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
             ],
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Gửi Trực Ban')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Gửi Trực Ban'),
+            ),
           ],
         ),
       ),
@@ -212,7 +267,11 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
           IconButton(
             tooltip: 'Làm mới',
             icon: _isRefreshing
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.refresh),
             onPressed: _isRefreshing ? null : _refreshSession,
           ),
@@ -226,11 +285,11 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [AppTheme.brandPrimary, Color(0xFF004D3B)],
+                colors: [AppTheme.brandPrimary, AppTheme.brandPrimaryDark],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               ),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(AppTheme.radiusCard),
               boxShadow: [
                 BoxShadow(
                   color: AppTheme.brandPrimary.withAlpha(50),
@@ -248,39 +307,66 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
                   runSpacing: 4,
                   children: [
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.white24,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
                         _lane,
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: _isActive ? AppTheme.brandEmerald : Colors.white24,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(_isActive ? Icons.check_circle : Icons.history, color: Colors.white, size: 14),
-                          const SizedBox(width: 4),
-                          Text(
-                            _isActive ? 'ĐANG LƯU BẾN' : 'ĐÃ XUẤT BẾN',
-                            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                          ),
-                        ],
+                    Semantics(
+                      label:
+                          'Trạng thái phiên: ${_isActive ? 'đang lưu bến' : 'đã xuất bến'}',
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _isActive
+                              ? AppTheme.brandPrimary
+                              : Colors.white24,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              _isActive ? Icons.check_circle : Icons.history,
+                              color: Colors.white,
+                              size: 14,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              _isActive ? 'ĐANG LƯU BẾN' : 'ĐÃ XUẤT BẾN',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 16),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(8),
@@ -288,24 +374,35 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
                   ),
                   child: Text(
                     _plate.isNotEmpty ? _plate : '---',
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 2,
+                    style: AppTheme.tabularNums(
+                      const TextStyle(
+                        color: Colors.black,
+                        fontSize: 26,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('THỜI GIAN ĐỖ HIỆN TẠI', style: TextStyle(color: Colors.white70, fontSize: 11, letterSpacing: 1)),
+                const Text(
+                  'THỜI GIAN ĐỖ HIỆN TẠI',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    letterSpacing: 1,
+                  ),
+                ),
                 const SizedBox(height: 4),
                 Text(
                   _formatDuration(_secondsElapsed),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 32,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.5,
+                  style: AppTheme.tabularNums(
+                    const TextStyle(
+                      color: Colors.white,
+                      fontSize: 32,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.5,
+                    ),
                   ),
                 ),
               ],
@@ -326,10 +423,20 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.camera_alt_outlined, color: AppTheme.brandPrimary, size: 20),
+                      Icon(
+                        Icons.camera_alt_outlined,
+                        color: AppTheme.brandPrimary,
+                        size: 20,
+                      ),
                       SizedBox(width: 8),
                       Expanded(
-                        child: Text('Thông Tin Nhận Diện ANPR Cổng Vào', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        child: Text(
+                          'Thông Tin Nhận Diện ANPR Cổng Vào',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
                       ),
                     ],
                   ),
@@ -337,41 +444,85 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
                   // ANPR Camera Snapshot or Status Box
                   if (_snapshotUrl != null && _snapshotUrl!.isNotEmpty)
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(
+                        AppTheme.radiusMedium,
+                      ),
                       child: Image.network(
                         _snapshotUrl!,
                         width: double.infinity,
                         height: 150,
                         fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) => _buildAnprStatusBox(),
+                        errorBuilder: (context, error, stackTrace) =>
+                            _buildAnprStatusBox(),
                       ),
                     )
                   else
                     _buildAnprStatusBox(),
+                  if (_exitSnapshotUrl != null &&
+                      _exitSnapshotUrl!.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Ảnh nhận diện ANPR Cổng Ra',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(
+                        AppTheme.radiusMedium,
+                      ),
+                      child: Image.network(
+                        _exitSnapshotUrl!,
+                        width: double.infinity,
+                        height: 150,
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stackTrace) =>
+                            _buildAnprStatusBox(),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   _buildDetailRow('Thời điểm vào:', _checkInTime),
                   _buildDetailRow('Làn barie:', _lane),
-                  _buildDetailRow('Đối soát ANPR/RFID:', _fusionStatus.toUpperCase()),
-                  _buildDetailRow('Loại phương tiện:', _vehicleType),
-                  _buildDetailRow('Trạng thái phiên:', _isActive ? 'Đang lưu bến' : 'Đã hoàn tất'),
+                  _buildDetailRow('Vị trí được điều độ:', _assignedSlotLabel),
+                  _buildDetailRow(
+                    'Đối soát ANPR/RFID:',
+                    EnumLabels.fusionStatus(_fusionStatus),
+                  ),
+                  _buildDetailRow(
+                    'Loại phương tiện:',
+                    EnumLabels.vehicleType(_vehicleType),
+                  ),
+                  _buildDetailRow(
+                    'Trạng thái phiên:',
+                    _isActive ? 'Đang lưu bến' : 'Đã hoàn tất',
+                  ),
                   const SizedBox(height: 12),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
+                      color: AppTheme.slate100,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.image_outlined, color: AppTheme.brandPrimary),
+                        const Icon(
+                          Icons.image_outlined,
+                          color: AppTheme.brandPrimary,
+                        ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
                             _snapshotUrl != null && _snapshotUrl!.isNotEmpty
                                 ? 'Ảnh chụp camera đối soát lúc xe qua cổng đã được đồng bộ.'
                                 : 'Chưa có ảnh chụp đính kèm cho phiên ra vào này.',
-                            style: const TextStyle(fontSize: 12, color: AppTheme.darkSlate),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.darkSlate,
+                            ),
                           ),
                         ),
                       ],
@@ -396,28 +547,53 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.receipt_outlined, color: AppTheme.brandEmerald, size: 20),
+                      Icon(
+                        Icons.receipt_outlined,
+                        color: AppTheme.brandEmerald,
+                        size: 20,
+                      ),
                       SizedBox(width: 8),
                       Expanded(
-                        child: Text('Cước Phí & Trừ Ví VETC', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                        child: Text(
+                          'Cước Phí & Trừ Ví VETC',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                   const Divider(height: 24),
                   _buildDetailRow('Tài khoản liên kết:', widget.walletCode),
-                  _buildDetailRow('Trạng thái thanh toán:', _paymentStatus == 'paid' ? 'Đã thanh toán' : 'Chờ đối soát / Thanh toán'),
+                  _buildDetailRow(
+                    'Trạng thái thanh toán:',
+                    _paymentStatus == 'paid'
+                        ? 'Đã thanh toán'
+                        : 'Chờ đối soát / Thanh toán',
+                  ),
                   _buildDetailRow('Hình thức:', 'VETC Tự động (Không dừng)'),
                   const Divider(height: 20),
                   Row(
                     children: [
-                      const Expanded(child: Text('TỔNG CƯỚC TẠM TÍNH:', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                      const Expanded(
+                        child: Text(
+                          'TỔNG CƯỚC TẠM TÍNH:',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         '${CurrencyFormatter.formatVnd(_parkingFee.round()).replaceAll(' VNĐ', '')} đ',
-                        style: const TextStyle(
-                          color: AppTheme.brandPrimary,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 18,
+                        style: AppTheme.tabularNums(
+                          const TextStyle(
+                            color: AppTheme.brandPrimary,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                          ),
                         ),
                       ),
                     ],
@@ -437,16 +613,21 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
             onPressed: _isSubmittingIssue
                 ? null
                 : () => _submitIssue(
-                      'support_exit',
-                      description: 'Nhà xe xác nhận chuẩn bị xuất bến cho xe $_plate',
-                    ),
+                    'support_exit',
+                    description:
+                        'Nhà xe xác nhận chuẩn bị xuất bến cho xe $_plate',
+                  ),
             icon: const Icon(Icons.exit_to_app),
-            label: Text(_isSubmittingIssue ? 'Đang gửi yêu cầu...' : 'Xác nhận Xuất Bến & Mở Barie Ra'),
+            label: Text(
+              _isSubmittingIssue
+                  ? 'Đang gửi yêu cầu...'
+                  : 'Xác nhận Xuất Bến & Mở Barie Ra',
+            ),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppTheme.brandDanger,
+              foregroundColor: AppTheme.dangerText,
               side: const BorderSide(color: AppTheme.cardBorder),
               padding: const EdgeInsets.symmetric(vertical: 12),
             ),
@@ -465,22 +646,22 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
       decoration: BoxDecoration(
-        color: const Color(0xFF0F172A),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        color: AppTheme.darkSlate,
+        borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+        border: Border.all(color: AppTheme.slate700),
       ),
       child: Column(
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFF10B981), width: 1.5),
+              border: Border.all(color: AppTheme.brandEmerald, width: 1.5),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              '[ ${_plate.isNotEmpty ? _plate : "---"} ] • ${_fusionStatus.toUpperCase()}',
+              '[ ${_plate.isNotEmpty ? _plate : "---"} ] • ${EnumLabels.fusionStatus(_fusionStatus)}',
               style: const TextStyle(
-                color: Color(0xFF10B981),
+                color: AppTheme.brandEmerald,
                 fontWeight: FontWeight.w900,
                 fontSize: 12,
                 letterSpacing: 1,
@@ -490,7 +671,7 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
           const SizedBox(height: 8),
           Text(
             _checkInTime,
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            style: const TextStyle(color: Colors.white, fontSize: 11),
           ),
         ],
       ),
@@ -503,13 +684,24 @@ class _ParkingSessionDetailScreenState extends ConsumerState<ParkingSessionDetai
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13, color: AppTheme.textMuted))),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, color: AppTheme.textMuted),
+            ),
+          ),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppTheme.darkSlate),
+              style: AppTheme.tabularNums(
+                const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.darkSlate,
+                ),
+              ),
             ),
           ),
         ],

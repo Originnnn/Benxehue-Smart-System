@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+
+import 'notification_deep_link_router.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -21,6 +25,7 @@ class FcmBootstrap {
 
   static bool isInitialized = false;
   static String? _latestToken;
+  static bool Function()? _shouldHandleMessage;
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
@@ -28,14 +33,18 @@ class FcmBootstrap {
     void Function(RemoteMessage message)? onForegroundMessage,
     void Function(RemoteMessage message)? onMessageOpenedApp,
     void Function(String token)? onTokenRefresh,
+    bool Function()? shouldHandleMessage,
   }) async {
     if (isInitialized) return;
+    _shouldHandleMessage = shouldHandleMessage;
 
     try {
       await Firebase.initializeApp();
       isInitialized = true;
     } catch (e) {
-      debugPrint('[FCM] Bỏ qua khởi tạo Firebase (môi trường test/chưa cấu hình): $e');
+      debugPrint(
+        '[FCM] Bỏ qua khởi tạo Firebase (môi trường test/chưa cấu hình): $e',
+      );
       return;
     }
 
@@ -50,13 +59,15 @@ class FcmBootstrap {
       await _initLocalNotifications();
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+        if (_shouldHandleMessage != null && !_shouldHandleMessage!()) return;
         await _showForegroundBanner(message);
         onForegroundMessage?.call(message);
       });
 
       if (onMessageOpenedApp != null) {
         FirebaseMessaging.onMessageOpenedApp.listen(onMessageOpenedApp);
-        final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
+        final initialMessage = await FirebaseMessaging.instance
+            .getInitialMessage();
         if (initialMessage != null) {
           onMessageOpenedApp(initialMessage);
         }
@@ -73,18 +84,37 @@ class FcmBootstrap {
   }
 
   static Future<void> _initLocalNotifications() async {
-    const androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const darwinSettings = DarwinInitializationSettings();
     const initSettings = InitializationSettings(
       android: androidSettings,
       iOS: darwinSettings,
     );
 
-    await _localNotifications.initialize(initSettings);
+    await _localNotifications.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        final rawPayload = response.payload;
+        if (rawPayload == null || rawPayload.trim().isEmpty) return;
+        try {
+          final decoded = jsonDecode(rawPayload);
+          if (decoded is Map) {
+            NotificationDeepLinkRouter.openFromPayload(
+              decoded.map((key, value) => MapEntry(key.toString(), value)),
+            );
+          }
+        } catch (e) {
+          debugPrint('[FCM] Bỏ qua payload thông báo cục bộ không hợp lệ: $e');
+        }
+      },
+    );
 
     final androidPlugin = _localNotifications
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     if (androidPlugin != null) {
       await androidPlugin.createNotificationChannel(
         const AndroidNotificationChannel(
@@ -99,7 +129,10 @@ class FcmBootstrap {
 
   static Future<void> _showForegroundBanner(RemoteMessage message) async {
     final notification = message.notification;
-    final title = notification?.title ?? message.data['title']?.toString() ?? 'Bến xe Huế';
+    final title =
+        notification?.title ??
+        message.data['title']?.toString() ??
+        'Bến xe Huế';
     final body = notification?.body ?? message.data['body']?.toString() ?? '';
     if (body.isEmpty && notification == null) return;
 
@@ -119,6 +152,7 @@ class FcmBootstrap {
       title,
       body,
       details,
+      payload: jsonEncode(message.data),
     );
   }
 

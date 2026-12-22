@@ -109,7 +109,7 @@ void main() {
       ),
       capabilities: AuthCapabilities(
         role: 'staff',
-        canAccessVetcFleet: false,
+        canAccessVetcFleet: true,
         canAccessStaffOps: false,
         canAccessMerchant: false,
         linkedWalletCount: 0,

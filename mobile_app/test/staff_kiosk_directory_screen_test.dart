@@ -91,7 +91,7 @@ void main() {
     expect(find.text('Cafe Bến Nam'), findsOneWidget);
     expect(find.textContaining('Chủ hộ: Trần Văn Chủ'), findsOneWidget);
     expect(find.text('0988776655'), findsOneWidget);
-    expect(find.text('Chưa chốt số T${DateTime.now().month}'), findsOneWidget);
+    expect(find.text('Chưa chốt số kỳ hiện tại'), findsOneWidget);
     expect(find.textContaining('vi phạm trật tự'), findsOneWidget);
 
     // 4. Kiểm tra Kiosk còn trống

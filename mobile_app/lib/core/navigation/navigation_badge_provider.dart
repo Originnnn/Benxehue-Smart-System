@@ -20,7 +20,8 @@ class NavigationBadgeState {
   final int unreadNotificationsCount;
 
   /// Tổng số lượng các việc cần chú ý trên toàn hệ thống
-  int get totalPending => merchantPendingCount + staffOpsPendingCount + unreadNotificationsCount;
+  int get totalPending =>
+      merchantPendingCount + staffOpsPendingCount + unreadNotificationsCount;
 
   NavigationBadgeState copyWith({
     int? merchantPendingCount,
@@ -30,7 +31,8 @@ class NavigationBadgeState {
     return NavigationBadgeState(
       merchantPendingCount: merchantPendingCount ?? this.merchantPendingCount,
       staffOpsPendingCount: staffOpsPendingCount ?? this.staffOpsPendingCount,
-      unreadNotificationsCount: unreadNotificationsCount ?? this.unreadNotificationsCount,
+      unreadNotificationsCount:
+          unreadNotificationsCount ?? this.unreadNotificationsCount,
     );
   }
 
@@ -52,6 +54,8 @@ class NavigationBadgeState {
 
 /// Notifier quản lý cập nhật huy hiệu (Badge) phản ứng nhanh trên thanh Navigation Bar.
 class NavigationBadgeNotifier extends Notifier<NavigationBadgeState> {
+  int _sessionGeneration = 0;
+
   @override
   NavigationBadgeState build() {
     return const NavigationBadgeState(
@@ -59,6 +63,12 @@ class NavigationBadgeNotifier extends Notifier<NavigationBadgeState> {
       staffOpsPendingCount: 0,
       unreadNotificationsCount: 0,
     );
+  }
+
+  /// Xoá toàn bộ badge khi đăng nhập/đăng xuất/401 hoặc đổi tài khoản.
+  void reset() {
+    _sessionGeneration++;
+    state = const NavigationBadgeState();
   }
 
   void updateMerchantPending(int count) {
@@ -75,7 +85,9 @@ class NavigationBadgeNotifier extends Notifier<NavigationBadgeState> {
 
   void markNotificationAsRead() {
     if (state.unreadNotificationsCount > 0) {
-      state = state.copyWith(unreadNotificationsCount: state.unreadNotificationsCount - 1);
+      state = state.copyWith(
+        unreadNotificationsCount: state.unreadNotificationsCount - 1,
+      );
     }
   }
 
@@ -85,10 +97,15 @@ class NavigationBadgeNotifier extends Notifier<NavigationBadgeState> {
 
   /// Tự động đồng bộ số lượng công nợ & vi phạm Kiosk từ MerchantRepository
   Future<void> refreshMerchantBadges() async {
+    final generation = _sessionGeneration;
     try {
       final merchantRepo = ref.read(merchantRepositoryProvider);
       final overview = await merchantRepo.fetchOverview();
-      final total = overview.summary.unpaidBillsCount + overview.summary.activeViolationsCount;
+      if (generation != _sessionGeneration) return;
+      final total =
+          overview.summary.unpaidBillsCount +
+          overview.summary.unpaidRentCount +
+          overview.summary.activeViolationsCount;
       updateMerchantPending(total);
     } catch (_) {
       // Giữ nguyên trạng thái an toàn nếu mạng chập chờn
@@ -98,5 +115,5 @@ class NavigationBadgeNotifier extends Notifier<NavigationBadgeState> {
 
 final navigationBadgeProvider =
     NotifierProvider<NavigationBadgeNotifier, NavigationBadgeState>(
-  NavigationBadgeNotifier.new,
-);
+      NavigationBadgeNotifier.new,
+    );

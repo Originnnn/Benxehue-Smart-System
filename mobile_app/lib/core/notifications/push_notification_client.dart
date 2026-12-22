@@ -49,26 +49,31 @@ class AppNotificationItem {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'body': body,
-        'type': type,
-        'timestamp': timestamp.toIso8601String(),
-        'payload': payload,
-        'isRead': isRead,
-      };
+    'id': id,
+    'title': title,
+    'body': body,
+    'type': type,
+    'timestamp': timestamp.toIso8601String(),
+    'payload': payload,
+    'isRead': isRead,
+  };
 
   factory AppNotificationItem.fromJson(Map<String, dynamic> json) {
     final rawTime = (json['created_at'] ?? json['timestamp'])?.toString();
     final rawPayload = json['meta'] ?? json['payload'];
-    final rawRead = json.containsKey('is_read') ? json['is_read'] : json['isRead'];
+    final rawRead = json.containsKey('is_read')
+        ? json['is_read']
+        : json['isRead'];
 
     return AppNotificationItem(
-      id: (json['id'] ?? 'notif_${DateTime.now().millisecondsSinceEpoch}').toString(),
+      id: (json['id'] ?? 'notif_${DateTime.now().millisecondsSinceEpoch}')
+          .toString(),
       title: (json['title'] ?? 'Thông báo mới').toString(),
       body: (json['body'] ?? '').toString(),
       type: (json['type'] ?? 'general').toString(),
-      timestamp: rawTime != null ? DateTime.tryParse(rawTime) ?? DateTime.now() : DateTime.now(),
+      timestamp: rawTime != null
+          ? DateTime.tryParse(rawTime) ?? DateTime.now()
+          : DateTime.now(),
       payload: rawPayload is Map<String, dynamic> ? rawPayload : const {},
       isRead: rawRead == true,
     );
@@ -130,13 +135,33 @@ class PushNotificationClient {
   /// Đăng ký FCM Device Token lên máy chủ trung tâm Bến xe Huế
   Future<bool> registerDeviceToken({String? customToken}) async {
     try {
-      final token = customToken ?? await getDeviceToken();
+      String? token = customToken?.trim();
+      if (token == null || token.isEmpty) {
+        if (externalFcmTokenProvider != null) {
+          String? realToken;
+          try {
+            realToken = await externalFcmTokenProvider!();
+          } catch (_) {
+            return false;
+          }
+          token = realToken?.trim();
+          if (token == null || token.isEmpty) {
+            return false;
+          }
+          await saveExternalToken(token);
+        } else {
+          token = (await getDeviceToken()).trim();
+          if (token.isEmpty) return false;
+        }
+      }
 
       final response = await apiClient.dio.post<Map<String, dynamic>>(
         '/v1/devices/register-token',
         data: {
           'fcm_token': token,
-          'platform': defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+          'platform': defaultTargetPlatform == TargetPlatform.iOS
+              ? 'ios'
+              : 'android',
           'device_name': 'BenXeHue Client (${defaultTargetPlatform.name})',
         },
       );
@@ -147,10 +172,39 @@ class PushNotificationClient {
       return false;
     }
   }
+
+  /// Gỡ token thiết bị khỏi backend khi đăng xuất hoặc phiên hết hạn.
+  /// Chỉ dùng token thật đã biết; không sinh token giả trong trường hợp này.
+  Future<bool> unregisterDeviceToken() async {
+    try {
+      String? token;
+      if (externalFcmTokenProvider != null) {
+        try {
+          final realToken = await externalFcmTokenProvider!();
+          if (realToken != null && realToken.trim().isNotEmpty) {
+            token = realToken.trim();
+            await saveExternalToken(token);
+          }
+        } catch (_) {}
+      }
+      token ??= prefs?.getString(_tokenStorageKey) ?? _inMemoryToken;
+      if (token == null || token.trim().isEmpty) return false;
+
+      final response = await apiClient.dio.post<Map<String, dynamic>>(
+        '/v1/devices/detach-token',
+        data: {'fcm_token': token.trim()},
+      );
+      return response.statusCode == 200 && response.data?['success'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 /// Notifier quản lý danh sách thông báo và số lượng chưa đọc
 class NotificationsListNotifier extends Notifier<List<AppNotificationItem>> {
+  int _sessionGeneration = 0;
+
   @override
   List<AppNotificationItem> build() {
     return const [];
@@ -160,20 +214,26 @@ class NotificationsListNotifier extends Notifier<List<AppNotificationItem>> {
 
   /// Đồng bộ danh sách thông báo thật từ máy chủ /v1/notifications
   Future<void> fetchNotifications() async {
+    final generation = _sessionGeneration;
     try {
       final apiClient = ref.read(apiClientProvider);
-      final response = await apiClient.dio.get<Map<String, dynamic>>('/v1/notifications');
+      final response = await apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/notifications',
+      );
       final data = ApiClient.unwrapDataMap(response);
       final rawItems = data['items'] as List? ?? const [];
       final parsed = rawItems
           .whereType<Map<String, dynamic>>()
           .map(AppNotificationItem.fromJson)
           .toList();
+      if (generation != _sessionGeneration) return;
       state = parsed;
       final serverUnread = (data['unread_count'] as num?)?.toInt();
       if (serverUnread != null) {
         try {
-          ref.read(navigationBadgeProvider.notifier).updateUnreadNotifications(serverUnread);
+          ref
+              .read(navigationBadgeProvider.notifier)
+              .updateUnreadNotifications(serverUnread);
         } catch (_) {}
       } else {
         _syncBadge();
@@ -199,7 +259,10 @@ class NotificationsListNotifier extends Notifier<List<AppNotificationItem>> {
     }).toList();
     _syncBadge();
     try {
-      await ref.read(apiClientProvider).dio.post<Map<String, dynamic>>('/v1/notifications/$id/read');
+      await ref
+          .read(apiClientProvider)
+          .dio
+          .post<Map<String, dynamic>>('/v1/notifications/$id/read');
     } catch (_) {}
   }
 
@@ -208,26 +271,32 @@ class NotificationsListNotifier extends Notifier<List<AppNotificationItem>> {
     state = state.map((n) => n.copyWith(isRead: true)).toList();
     _syncBadge();
     try {
-      await ref.read(apiClientProvider).dio.post<Map<String, dynamic>>('/v1/notifications/read-all');
+      await ref
+          .read(apiClientProvider)
+          .dio
+          .post<Map<String, dynamic>>('/v1/notifications/read-all');
     } catch (_) {}
   }
 
   void clearLocal() {
+    _sessionGeneration++;
     state = const [];
     _syncBadge();
   }
 
   void _syncBadge() {
     try {
-      ref.read(navigationBadgeProvider.notifier).updateUnreadNotifications(unreadCount);
+      ref
+          .read(navigationBadgeProvider.notifier)
+          .updateUnreadNotifications(unreadCount);
     } catch (_) {}
   }
 }
 
 final notificationsListProvider =
     NotifierProvider<NotificationsListNotifier, List<AppNotificationItem>>(
-  NotificationsListNotifier.new,
-);
+      NotificationsListNotifier.new,
+    );
 
 final pushNotificationClientProvider = Provider<PushNotificationClient>((ref) {
   final apiClient = ref.watch(apiClientProvider);

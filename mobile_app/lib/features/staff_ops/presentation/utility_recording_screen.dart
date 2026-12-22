@@ -3,14 +3,20 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/scanner/qr_scanner_screen.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/utils/idempotency_key.dart';
 import '../data/offline_utility_storage.dart';
+import '../data/offline_file_helper.dart';
 import '../data/staff_repository.dart';
 import '../domain/offline_utility_draft.dart';
 import '../domain/staff_models.dart';
+import '../domain/utility_meter_math.dart';
 import 'widgets/offline_drafts_sheet.dart';
+part 'utility_recording_offline_entry_section.dart';
+part 'utility_recording_build_sections.dart';
 
 class UtilityRecordingScreen extends ConsumerStatefulWidget {
   const UtilityRecordingScreen({super.key, this.initialKioskCode});
@@ -18,10 +24,12 @@ class UtilityRecordingScreen extends ConsumerStatefulWidget {
   final String? initialKioskCode;
 
   @override
-  ConsumerState<UtilityRecordingScreen> createState() => _UtilityRecordingScreenState();
+  ConsumerState<UtilityRecordingScreen> createState() =>
+      _UtilityRecordingScreenState();
 }
 
-class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen> {
+class _UtilityRecordingScreenState
+    extends ConsumerState<UtilityRecordingScreen> {
   final TextEditingController _kioskCodeController = TextEditingController();
   final TextEditingController _elecNewController = TextEditingController();
   final TextEditingController _waterNewController = TextEditingController();
@@ -33,13 +41,21 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
   bool _isMeterReset = false;
   String? _errorMessage;
   XFile? _meterPhoto;
+  Future<Uint8List>? _meterPhotoBytesFuture;
+  String? _meterPhotoStoredPath;
+  String? _submitIdempotencyKey;
 
   final ImagePicker _picker = ImagePicker();
+
+  void _updateStateFromPart(VoidCallback fn) {
+    if (mounted) setState(fn);
+  }
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialKioskCode != null && widget.initialKioskCode!.isNotEmpty) {
+    if (widget.initialKioskCode != null &&
+        widget.initialKioskCode!.isNotEmpty) {
       _kioskCodeController.text = widget.initialKioskCode!;
       Future.microtask(_lookupKiosk);
     }
@@ -59,7 +75,8 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
     final raw = await QrScannerScreen.scan(
       context,
       title: 'Quét Mã Đồng Hồ Kiosk',
-      instruction: 'Căn chỉnh mã QR dán trên công tơ điện/nước để nhận diện Kiosk',
+      instruction:
+          'Căn chỉnh mã QR dán trên công tơ điện/nước để nhận diện Kiosk',
     );
 
     if (raw != null && raw.trim().isNotEmpty && mounted) {
@@ -71,11 +88,13 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
     }
   }
 
-  Future<void> _lookupKiosk() async {
+  Future<void> _lookupKiosk({bool preserveInputs = false}) async {
     final code = _kioskCodeController.text.trim();
     if (code.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập mã Kiosk (Ví dụ: KS-101, K-01).')),
+        const SnackBar(
+          content: Text('Vui lòng nhập mã Kiosk (Ví dụ: KS-101, K-01).'),
+        ),
       );
       return;
     }
@@ -87,13 +106,19 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
     });
 
     try {
-      final result = await ref.read(staffRepositoryProvider).fetchUtilityPreview(code);
+      final result = await ref
+          .read(staffRepositoryProvider)
+          .fetchUtilityPreview(code);
       if (!mounted) return;
       setState(() {
         _preview = result;
         _isLoadingPreview = false;
-        _elecNewController.text = result.electricityOldIndex.toStringAsFixed(1);
-        _waterNewController.text = result.waterOldIndex.toStringAsFixed(1);
+        if (!preserveInputs) {
+          _elecNewController.text = result.electricityOldIndex.toStringAsFixed(
+            1,
+          );
+          _waterNewController.text = result.waterOldIndex.toStringAsFixed(1);
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -114,31 +139,49 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
         imageQuality: 85,
       );
       if (picked != null && mounted) {
-        setState(() => _meterPhoto = picked);
+        setState(() {
+          _meterPhotoStoredPath = null;
+          _setMeterPhoto(picked);
+        });
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Không mở được máy ảnh: $e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Không mở được máy ảnh: $e')));
     }
   }
 
   double get _calculatedTotal {
     if (_preview == null) return 0.0;
-    final elecNew = double.tryParse(_elecNewController.text) ?? _preview!.electricityOldIndex;
-    final waterNew = double.tryParse(_waterNewController.text) ?? _preview!.waterOldIndex;
+    final elecNew =
+        double.tryParse(_elecNewController.text) ??
+        _preview!.electricityOldIndex;
+    final waterNew =
+        double.tryParse(_waterNewController.text) ?? _preview!.waterOldIndex;
 
-    final elecUsage = (_isMeterReset || elecNew >= _preview!.electricityOldIndex)
-        ? (elecNew - _preview!.electricityOldIndex).clamp(0.0, 999999.0)
-        : 0.0;
-    final waterUsage = (_isMeterReset || waterNew >= _preview!.waterOldIndex)
-        ? (waterNew - _preview!.waterOldIndex).clamp(0.0, 999999.0)
-        : 0.0;
+    final elecUsage = UtilityMeterMath.usage(
+      oldIndex: _preview!.electricityOldIndex,
+      newIndex: elecNew,
+      isMeterReset: _isMeterReset,
+      cycleMax: _preview!.electricityMaxIndex,
+    );
+    final waterUsage = UtilityMeterMath.usage(
+      oldIndex: _preview!.waterOldIndex,
+      newIndex: waterNew,
+      isMeterReset: _isMeterReset,
+      cycleMax: _preview!.waterMaxIndex,
+    );
 
     return (elecUsage * _preview!.electricityRate) +
         (waterUsage * _preview!.waterRate) +
         _preview!.serviceFee;
+  }
+
+  void _setMeterPhoto(XFile? photo) {
+    _meterPhoto = photo;
+    _meterPhotoBytesFuture = photo?.readAsBytes();
+    if (photo == null) _meterPhotoStoredPath = null;
   }
 
   Future<void> _submitBill() async {
@@ -149,7 +192,9 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
 
     if (elecNew == null || waterNew == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập chỉ số điện và nước hợp lệ.')),
+        const SnackBar(
+          content: Text('Vui lòng nhập chỉ số điện và nước hợp lệ.'),
+        ),
       );
       return;
     }
@@ -167,10 +212,17 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
             shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedCard),
             title: const Row(
               children: [
-                Icon(Icons.warning_amber_rounded, color: Color(0xFFD97706), size: 26),
+                Icon(
+                  Icons.warning_amber_rounded,
+                  color: AppTheme.warningText,
+                  size: 26,
+                ),
                 SizedBox(width: 8),
                 Expanded(
-                  child: Text('Cảnh Báo Giảm Chỉ Số', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  child: Text(
+                    'Cảnh Báo Giảm Chỉ Số',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
                 ),
               ],
             ),
@@ -192,7 +244,10 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
                   foregroundColor: Colors.black87,
                 ),
                 onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Đúng: Đã Thay/Quay Vòng', style: TextStyle(fontWeight: FontWeight.bold)),
+                child: const Text(
+                  'Đúng: Đã Thay/Quay Vòng',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -207,8 +262,18 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
     }
 
     // 2. Kiểm soát sai số: Mức tiêu thụ tăng vọt bất thường (> 500 kWh điện hoặc > 50 m³ nước)
-    final elecDiff = _isMeterReset ? elecNew : (elecNew - _preview!.electricityOldIndex);
-    final waterDiff = _isMeterReset ? waterNew : (waterNew - _preview!.waterOldIndex);
+    final elecDiff = UtilityMeterMath.usage(
+      oldIndex: _preview!.electricityOldIndex,
+      newIndex: elecNew,
+      isMeterReset: _isMeterReset,
+      cycleMax: _preview!.electricityMaxIndex,
+    );
+    final waterDiff = UtilityMeterMath.usage(
+      oldIndex: _preview!.waterOldIndex,
+      newIndex: waterNew,
+      isMeterReset: _isMeterReset,
+      cycleMax: _preview!.waterMaxIndex,
+    );
 
     if (elecDiff > 500 || waterDiff > 50) {
       final confirmSurge = await showDialog<bool>(
@@ -218,10 +283,17 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
           shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedCard),
           title: const Row(
             children: [
-              Icon(Icons.trending_up_rounded, color: Color(0xFFEF4444), size: 26),
+              Icon(
+                Icons.trending_up_rounded,
+                color: AppTheme.dangerText,
+                size: 26,
+              ),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Cảnh Báo Tiêu Thụ Đột Biến', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                child: Text(
+                  'Cảnh Báo Tiêu Thụ Đột Biến',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -230,7 +302,9 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
             '${elecDiff > 500 ? "• Điện tiêu thụ: +${elecDiff.toStringAsFixed(1)} kWh (${CurrencyFormatter.formatVnd(elecDiff * _preview!.electricityRate)})\n" : ""}'
             '${waterDiff > 50 ? "• Nước tiêu thụ: +${waterDiff.toStringAsFixed(1)} m³ (${CurrencyFormatter.formatVnd(waterDiff * _preview!.waterRate)})\n" : ""}'
             '\nVui lòng đối chiếu kỹ với ảnh chụp công tơ để tránh nhầm số trước khi phát hành hóa đơn.',
-            style: const TextStyle(fontSize: 13, height: 1.4),
+            style: AppTheme.tabularNums(
+              const TextStyle(fontSize: 13, height: 1.4),
+            ),
           ),
           actions: [
             TextButton(
@@ -243,7 +317,10 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
                 foregroundColor: Colors.white,
               ),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Xác Nhận Số Liệu Đúng', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text(
+                'Xác Nhận Số Liệu Đúng',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),
@@ -254,16 +331,22 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
       }
     }
 
+    final idempotencyKey = _submitIdempotencyKey ??=
+        generateClientIdempotencyKey(prefix: 'utility');
+
     setState(() => _isSubmitting = true);
 
     try {
-      final res = await ref.read(staffRepositoryProvider).recordUtilityBill(
+      final res = await ref
+          .read(staffRepositoryProvider)
+          .recordUtilityBill(
             contractId: _preview!.contractId,
             electricityNewIndex: elecNew,
             waterNewIndex: waterNew,
             isMeterReset: _isMeterReset,
             notes: _notesController.text.trim(),
             meterPhoto: _meterPhoto,
+            idempotencyKey: idempotencyKey,
           );
 
       if (!mounted) return;
@@ -286,11 +369,17 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Mã hóa đơn: ${res.referenceCode}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text(
+                'Mã hóa đơn: ${res.referenceCode}',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
               const SizedBox(height: 4),
               Text('Kiosk: ${res.kioskCode ?? _preview!.kioskCode}'),
               Text('Khách thuê: ${res.customerName ?? _preview!.customerName}'),
-              Text('Tổng thành tiền: ${CurrencyFormatter.formatVnd(res.totalAmount)}'),
+              Text(
+                'Tổng thành tiền: ${CurrencyFormatter.formatVnd(res.totalAmount)}',
+                style: AppTheme.tabularNums(const TextStyle(fontSize: 13)),
+              ),
               const SizedBox(height: 12),
               const Text(
                 'Hóa đơn đã được lưu vào hệ thống và sẵn sàng xuất biên nhận VietQR cho tiểu thương.',
@@ -306,9 +395,17 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.brandPrimary,
-                shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedMedium),
+                shape: RoundedRectangleBorder(
+                  borderRadius: AppTheme.roundedMedium,
+                ),
               ),
-              child: const Text('Hoàn Tất', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              child: const Text(
+                'Hoàn Tất',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ],
         ),
@@ -317,16 +414,37 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
       if (!mounted) return;
       setState(() => _isSubmitting = false);
 
+      if (e is! ApiException || !e.isRetryableNetworkError) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is ApiException
+                  ? e.message
+                  : 'Không lưu được chỉ số điện nước. Vui lòng thử lại.',
+            ),
+            backgroundColor: AppTheme.dangerText,
+          ),
+        );
+        return;
+      }
+
       final shouldSaveOffline = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedCard),
           title: const Row(
             children: [
-              Icon(Icons.wifi_off_rounded, color: Color(0xFFD97706), size: 26),
+              Icon(
+                Icons.wifi_off_rounded,
+                color: AppTheme.warningText,
+                size: 26,
+              ),
               SizedBox(width: 8),
               Expanded(
-                child: Text('Mất Kết Nối Máy Chủ', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                child: Text(
+                  'Mất Kết Nối Máy Chủ',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),
@@ -344,7 +462,7 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
               icon: const Icon(Icons.cloud_upload_outlined, size: 18),
               label: const Text('Lưu Ngoại Tuyến'),
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFD97706),
+                backgroundColor: AppTheme.warningText,
                 foregroundColor: Colors.white,
               ),
             ),
@@ -353,33 +471,51 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
       );
 
       if (shouldSaveOffline == true && mounted) {
-        await _saveDraftLocally();
+        await _saveDraftLocally(idempotencyKey: idempotencyKey);
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Lỗi: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('Lỗi: $e'),
+            backgroundColor: AppTheme.dangerText,
+          ),
         );
       }
     }
   }
 
   void _populateFromDraft(OfflineUtilityDraft draft) {
+    _submitIdempotencyKey = draft.idempotencyKey.isNotEmpty
+        ? draft.idempotencyKey
+        : null;
     setState(() {
       _kioskCodeController.text = draft.kioskCode;
       _elecNewController.text = draft.electricityNewIndex.toStringAsFixed(1);
       _waterNewController.text = draft.waterNewIndex.toStringAsFixed(1);
       _notesController.text = draft.notes ?? '';
+      _isMeterReset = draft.isMeterReset;
       if (draft.photoPath != null && draft.photoPath!.isNotEmpty) {
-        _meterPhoto = XFile(draft.photoPath!);
+        final storedPhoto = OfflineFileHelper.xfileFromStoredPath(
+          draft.photoPath,
+        );
+        _setMeterPhoto(storedPhoto);
+        _meterPhotoStoredPath = storedPhoto != null ? draft.photoPath : null;
+      } else {
+        _setMeterPhoto(null);
+        _meterPhotoStoredPath = null;
       }
     });
-    _lookupKiosk();
+    _lookupKiosk(preserveInputs: true);
   }
 
-  Future<void> _saveDraftLocally() async {
+  Future<void> _saveDraftLocally({String? idempotencyKey}) async {
     final kioskCode = _kioskCodeController.text.trim();
     if (kioskCode.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập hoặc tra cứu mã Kiosk trước khi lưu nháp.')),
+        const SnackBar(
+          content: Text(
+            'Vui lòng nhập hoặc tra cứu mã Kiosk trước khi lưu nháp.',
+          ),
+        ),
       );
       return;
     }
@@ -389,13 +525,19 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
 
     if (elecNew == null || waterNew == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập chỉ số điện và nước hợp lệ trước khi lưu.')),
+        const SnackBar(
+          content: Text(
+            'Vui lòng nhập chỉ số điện và nước hợp lệ trước khi lưu.',
+          ),
+        ),
       );
       return;
     }
 
     final draft = OfflineUtilityDraft(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
+      idempotencyKey:
+          idempotencyKey ?? generateClientIdempotencyKey(prefix: 'utility'),
       contractId: _preview?.contractId ?? 0,
       kioskCode: _preview?.kioskCode ?? kioskCode,
       kioskName: _preview?.kioskName ?? 'Kiosk $kioskCode',
@@ -404,10 +546,15 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
       waterOldIndex: _preview?.waterOldIndex ?? 0.0,
       electricityNewIndex: elecNew,
       waterNewIndex: waterNew,
-      billingMonth: '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
+      billingMonth:
+          '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}',
       isMeterReset: _isMeterReset,
-      notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
-      photoPath: _meterPhoto?.path,
+      notes: _notesController.text.trim().isEmpty
+          ? null
+          : _notesController.text.trim(),
+      photoPath:
+          _meterPhotoStoredPath ??
+          ((_meterPhoto?.path.isNotEmpty ?? false) ? _meterPhoto!.path : null),
       recordedAt: DateTime.now(),
       syncStatus: 'pending',
     );
@@ -418,7 +565,7 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        backgroundColor: const Color(0xFFD97706),
+        backgroundColor: AppTheme.warningText,
         content: Row(
           children: [
             const Icon(Icons.cloud_queue, color: Colors.white, size: 20),
@@ -433,632 +580,5 @@ class _UtilityRecordingScreenState extends ConsumerState<UtilityRecordingScreen>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final offlineDrafts = ref.watch(offlineUtilityProvider);
-    final pendingCount = offlineDrafts.where((d) => d.syncStatus != 'synced').length;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        title: const Text('Ghi Chỉ Số Điện Nước'),
-        backgroundColor: Colors.white,
-        foregroundColor: const Color(0xFF0B1C30),
-        elevation: 0,
-        actions: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                padding: const EdgeInsets.all(12),
-                tooltip: 'Hàng đợi ngoại tuyến ($pendingCount)',
-                icon: Icon(
-                  Icons.cloud_queue_rounded,
-                  color: pendingCount > 0 ? const Color(0xFFD97706) : const Color(0xFF64748B),
-                ),
-                onPressed: () => OfflineDraftsSheet.show(context, onSelectDraft: _populateFromDraft),
-              ),
-              if (pendingCount > 0)
-                Positioned(
-                  right: 6,
-                  top: 8,
-                  child: Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFDC2626),
-                      shape: BoxShape.circle,
-                    ),
-                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
-                    child: Text(
-                      '$pendingCount',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          IconButton(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            padding: const EdgeInsets.all(12),
-            tooltip: 'Quét QR đồng hồ',
-            icon: const Icon(Icons.qr_code_scanner, color: Color(0xFF12A480)),
-            onPressed: _scanMeterQr,
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (pendingCount > 0)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.cloud_off_rounded, color: Color(0xFFB45309), size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Có $pendingCount bản ghi ngoại tuyến chờ đồng bộ',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFF92400E)),
-                        ),
-                        const Text(
-                          'Chạm để xem chi tiết hoặc gửi dữ liệu lên máy chủ',
-                          style: TextStyle(fontSize: 11, color: Color(0xFFB45309)),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ElevatedButton(
-                    onPressed: () => OfflineDraftsSheet.show(context, onSelectDraft: _populateFromDraft),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFD97706),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                    child: const Text('Xem', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                  ),
-                ],
-              ),
-            ),
-
-          // Khối tìm kiếm Kiosk
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-              boxShadow: const [
-                BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '1. Tra cứu Kiosk / Đồng hồ',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: Color(0xFF0F172A)),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _kioskCodeController,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: InputDecoration(
-                          hintText: 'Nhập mã Kiosk (VD: KS-101)...',
-                          prefixIcon: const Icon(Icons.storefront_outlined, size: 20),
-                          suffixIcon: IconButton(
-                            tooltip: 'Quét mã QR',
-                            icon: const Icon(Icons.qr_code_scanner, color: Color(0xFF12A480), size: 20),
-                            onPressed: _scanMeterQr,
-                          ),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: Color(0xFFCBD5E1))),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        ),
-                        onSubmitted: (_) => _lookupKiosk(),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      onPressed: _isLoadingPreview ? null : _lookupKiosk,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF12A480),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: _isLoadingPreview
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Text('Tra cứu', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          if (_errorMessage != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF2F2),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFECDD3)),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.error_outline, color: Color(0xFFEF4444), size: 20),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(_errorMessage!, style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12))),
-                ],
-              ),
-            ),
-
-          if (_preview != null) ...[
-            // Kiosk header card matching Prototype Screen 12
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Kiosk cần chốt số:',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFBEB),
-                          borderRadius: BorderRadius.circular(4),
-                          border: Border.all(color: const Color(0xFFFDE68A)),
-                        ),
-                        child: Text(
-                          'Chưa chốt T${DateTime.now().month}',
-                          style: const TextStyle(color: Color(0xFFB45309), fontSize: 9.5, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${_preview!.kioskName} (${_preview!.kioskCode})',
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF006C53)),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'Chủ hộ: ${_preview!.customerName} (${_preview!.customerPhone}) • ${_preview!.floor}',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Electricity input card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: AppTheme.roundedCard,
-                border: Border.all(color: AppTheme.cardBorder),
-                boxShadow: AppTheme.cardShadow,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            const Icon(Icons.bolt, size: 18, color: Color(0xFFD97706)),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Đồng Hồ Điện (kWh) - ${_preview!.kioskCode}',
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.darkSlate),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Số cũ: ${_preview!.electricityOldIndex.toStringAsFixed(1)}',
-                        style: CurrencyFormatter.tabularStyle(
-                          const TextStyle(fontSize: 11, color: AppTheme.slate500, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _elecNewController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    style: CurrencyFormatter.tabularStyle(
-                      const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.darkSlate),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Nhập số điện mới...',
-                      suffixText: 'kWh',
-                      suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textMuted),
-                      border: OutlineInputBorder(borderRadius: AppTheme.roundedMedium, borderSide: const BorderSide(color: AppTheme.cardBorder)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFDF5),
-                      borderRadius: AppTheme.roundedSmall,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Tiêu thụ: ${((double.tryParse(_elecNewController.text) ?? _preview!.electricityOldIndex) - _preview!.electricityOldIndex).clamp(0.0, 999999.0).toStringAsFixed(1)} kWh',
-                          style: CurrencyFormatter.tabularStyle(
-                            const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF047857)),
-                          ),
-                        ),
-                        Text(
-                          CurrencyFormatter.formatVnd(((double.tryParse(_elecNewController.text) ?? _preview!.electricityOldIndex) - _preview!.electricityOldIndex).clamp(0.0, 999999.0) * _preview!.electricityRate),
-                          style: CurrencyFormatter.tabularStyle(
-                            const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF065F46)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Water input card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: AppTheme.roundedCard,
-                border: Border.all(color: AppTheme.cardBorder),
-                boxShadow: AppTheme.cardShadow,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            const Icon(Icons.water_drop, size: 18, color: Color(0xFF2563EB)),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                'Đồng Hồ Nước (m³) - ${_preview!.kioskCode}',
-                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: AppTheme.darkSlate),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Số cũ: ${_preview!.waterOldIndex.toStringAsFixed(1)}',
-                        style: CurrencyFormatter.tabularStyle(
-                          const TextStyle(fontSize: 11, color: AppTheme.slate500, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _waterNewController,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    style: CurrencyFormatter.tabularStyle(
-                      const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.darkSlate),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'Nhập số nước mới...',
-                      suffixText: 'm³',
-                      suffixStyle: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.textMuted),
-                      border: OutlineInputBorder(borderRadius: AppTheme.roundedMedium, borderSide: const BorderSide(color: AppTheme.cardBorder)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: AppTheme.roundedSmall,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Tiêu thụ: ${((double.tryParse(_waterNewController.text) ?? _preview!.waterOldIndex) - _preview!.waterOldIndex).clamp(0.0, 999999.0).toStringAsFixed(1)} m³',
-                          style: CurrencyFormatter.tabularStyle(
-                            const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF1D4ED8)),
-                          ),
-                        ),
-                        Text(
-                          CurrencyFormatter.formatVnd(((double.tryParse(_waterNewController.text) ?? _preview!.waterOldIndex) - _preview!.waterOldIndex).clamp(0.0, 999999.0) * _preview!.waterRate),
-                          style: CurrencyFormatter.tabularStyle(
-                            const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Color(0xFF1E3A8A)),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Meter reset toggle card
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: _isMeterReset ? const Color(0xFFFEF3C7) : Colors.white,
-                borderRadius: AppTheme.roundedCard,
-                border: Border.all(color: _isMeterReset ? const Color(0xFFF59E0B) : AppTheme.cardBorder),
-                boxShadow: AppTheme.cardShadow,
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Đồng hồ quay vòng / Thay mới',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.darkSlate),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Bật nếu công tơ cơ vượt 9999 quay về 0 hoặc Kiosk vừa thay mới',
-                          style: TextStyle(fontSize: 11, color: AppTheme.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Switch.adaptive(
-                    value: _isMeterReset,
-                    activeThumbColor: AppTheme.brandAmber,
-                    onChanged: (val) => setState(() => _isMeterReset = val),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Real Meter Photo Capture & Notes Card
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x060B1C30), blurRadius: 4, offset: Offset(0, 1)),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'ẢNH CHỤP CÔNG TƠ ĐỐI CHỨNG',
-                          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Color(0xFF475569), letterSpacing: 0.5),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.photo_camera, size: 20, color: Color(0xFF12A480)),
-                            tooltip: 'Chụp ảnh công tơ',
-                            onPressed: () => _pickPhoto(ImageSource.camera),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.photo_library, size: 20, color: Color(0xFF64748B)),
-                            tooltip: 'Chọn ảnh từ thư viện',
-                            onPressed: () => _pickPhoto(ImageSource.gallery),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  if (_meterPhoto != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: FutureBuilder<Uint8List>(
-                        future: _meterPhoto!.readAsBytes(),
-                        builder: (context, snapshot) {
-                          if (!snapshot.hasData) {
-                            return Container(
-                              height: 140,
-                              color: const Color(0xFFF1F5F9),
-                              child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                            );
-                          }
-                          return Image.memory(
-                            snapshot.data!,
-                            width: double.infinity,
-                            height: 150,
-                            fit: BoxFit.cover,
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(Icons.check_circle, color: Color(0xFF10B981), size: 14),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            'Đã đính kèm ảnh thực địa: ${_meterPhoto!.name}',
-                            style: const TextStyle(fontSize: 11, color: Color(0xFF047857), fontWeight: FontWeight.bold),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.close, size: 16),
-                          onPressed: () => setState(() => _meterPhoto = null),
-                        ),
-                      ],
-                    ),
-                  ] else
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.camera_alt_outlined, color: Color(0xFF64748B), size: 22),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Chưa chụp ảnh công tơ. Chạm biểu tượng máy ảnh hoặc thư viện ở góc phải để đính kèm bằng chứng.',
-                              style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 2,
-                    decoration: InputDecoration(
-                      labelText: 'Ghi chú hiện trường (tùy chọn)',
-                      hintText: 'VD: Đồng hồ mới thay hoặc kiểm tra trực tiếp cùng chủ quầy...',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-
-            // Total calculation banner
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: AppTheme.darkSlate,
-                borderRadius: AppTheme.roundedMedium,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Ước tính tổng tiền:', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                  Text(
-                    CurrencyFormatter.formatVnd(_calculatedTotal),
-                    style: CurrencyFormatter.tabularStyle(
-                      const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // Submit Button
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: ElevatedButton.icon(
-                onPressed: _isSubmitting ? null : _submitBill,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.brandEmerald,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedMedium),
-                ),
-                icon: const Icon(Icons.check_circle_rounded, size: 20),
-                label: _isSubmitting
-                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Text(
-                        'XÁC NHẬN & BAN HÀNH CHO TIỂU THƯƠNG',
-                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 0.5),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Save Offline Draft Button
-            SizedBox(
-              width: double.infinity,
-              height: 44,
-              child: OutlinedButton.icon(
-                onPressed: _saveDraftLocally,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFD97706),
-                  side: const BorderSide(color: Color(0xFFF59E0B)),
-                  shape: RoundedRectangleBorder(borderRadius: AppTheme.roundedMedium),
-                ),
-                icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                label: const Text(
-                  'LƯU BẢN NHÁP NGOẠI TUYẾN',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, letterSpacing: 0.3),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _buildUtilityPage(context);
 }

@@ -1,10 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/security/offline_draft_cipher.dart';
+import '../../auth/application/auth_controller.dart';
 import '../domain/offline_utility_draft.dart';
 import 'offline_file_helper.dart';
 import 'staff_repository.dart';
@@ -29,19 +28,25 @@ class OfflineUtilitySyncResult {
 
 /// Dịch vụ lưu trữ cục bộ các bản ghi chỉ số công tơ ngoại tuyến trên SharedPreferences.
 class OfflineUtilityStorage {
-  OfflineUtilityStorage(this._prefs);
+  OfflineUtilityStorage(this._prefs, {this._ownerUserId});
 
   final SharedPreferences? _prefs;
-  static const String _storageKey = 'benxehue_offline_utility_drafts';
+  final int? _ownerUserId;
+  static const String _baseStorageKey = 'benxehue_offline_utility_drafts';
+  String get _storageKey => _ownerUserId == null
+      ? _baseStorageKey
+      : '${_baseStorageKey}_u$_ownerUserId';
   static final Map<String, String> _inMemoryFallback = {};
+  Future<OfflineUtilitySyncResult>? _inFlightSync;
 
   /// Lấy toàn bộ danh sách bản nháp đã lưu
   List<OfflineUtilityDraft> getDrafts() {
-    final raw = _prefs?.getString(_storageKey) ?? _inMemoryFallback[_storageKey];
+    final raw =
+        _prefs?.getString(_storageKey) ?? _inMemoryFallback[_storageKey];
     if (raw == null || raw.isEmpty) return const [];
 
     try {
-      final list = jsonDecode(raw) as List;
+      final list = jsonDecode(OfflineDraftCipher.decryptString(raw)) as List;
       return list
           .map((e) => OfflineUtilityDraft.fromJson(e as Map<String, dynamic>))
           .toList();
@@ -68,12 +73,7 @@ class OfflineUtilityStorage {
       updated.insert(0, safeDraft);
     }
 
-    final jsonStr = jsonEncode(updated.map((e) => e.toJson()).toList());
-    if (_prefs != null) {
-      await _prefs.setString(_storageKey, jsonStr);
-    } else {
-      _inMemoryFallback[_storageKey] = jsonStr;
-    }
+    await _writeDrafts(updated);
   }
 
   /// Xóa một bản nháp theo id (và dọn ảnh đã copy trong Documents)
@@ -83,16 +83,24 @@ class OfflineUtilityStorage {
       await OfflineFileHelper.deletePersistedFile(d.photoPath);
     }
     final updated = current.where((d) => d.id != id).toList();
-    final jsonStr = jsonEncode(updated.map((e) => e.toJson()).toList());
+    await _writeDrafts(updated);
+  }
+
+  Future<void> _writeDrafts(List<OfflineUtilityDraft> drafts) async {
+    final jsonStr = jsonEncode(drafts.map((e) => e.toJson()).toList());
+    final encoded = OfflineDraftCipher.encryptString(jsonStr);
     if (_prefs != null) {
-      await _prefs.setString(_storageKey, jsonStr);
+      await _prefs.setString(_storageKey, encoded);
     } else {
-      _inMemoryFallback[_storageKey] = jsonStr;
+      _inMemoryFallback[_storageKey] = encoded;
     }
   }
 
   /// Xóa toàn bộ bản nháp đã lưu
   Future<void> clearAll() async {
+    for (final draft in getDrafts()) {
+      await OfflineFileHelper.deletePersistedFile(draft.photoPath);
+    }
     if (_prefs != null) {
       await _prefs.remove(_storageKey);
     } else {
@@ -101,9 +109,23 @@ class OfflineUtilityStorage {
   }
 
   /// Đồng bộ tuần tự các bản nháp có trạng thái pending hoặc failed lên server
-  Future<OfflineUtilitySyncResult> syncAllPending(StaffRepository staffRepo) async {
+  Future<OfflineUtilitySyncResult> syncAllPending(StaffRepository staffRepo) {
+    final inFlight = _inFlightSync;
+    if (inFlight != null) return inFlight;
+    final tracked = _syncAllPendingInternal(staffRepo).whenComplete(() {
+      _inFlightSync = null;
+    });
+    _inFlightSync = tracked;
+    return tracked;
+  }
+
+  Future<OfflineUtilitySyncResult> _syncAllPendingInternal(
+    StaffRepository staffRepo,
+  ) async {
     final drafts = getDrafts();
-    final pendingDrafts = drafts.where((d) => d.syncStatus != 'synced').toList();
+    final pendingDrafts = drafts
+        .where((d) => d.syncStatus != 'synced')
+        .toList();
 
     if (pendingDrafts.isEmpty) {
       return const OfflineUtilitySyncResult(
@@ -118,22 +140,31 @@ class OfflineUtilityStorage {
     String? lastError;
 
     for (final draft in pendingDrafts) {
+      final idempotencyKey = draft.idempotencyKey.isNotEmpty
+          ? draft.idempotencyKey
+          : 'utility-${draft.id}';
       try {
-        XFile? photoFile;
-        if (draft.photoPath != null && draft.photoPath!.isNotEmpty) {
-          if (kIsWeb || File(draft.photoPath!).existsSync()) {
-            photoFile = XFile(draft.photoPath!);
-          }
+        var contractId = draft.contractId;
+        if (contractId <= 0 && draft.kioskCode.trim().isNotEmpty) {
+          final preview = await staffRepo.fetchUtilityPreview(
+            draft.kioskCode.trim(),
+          );
+          contractId = preview.contractId;
         }
 
+        final photoFile = OfflineFileHelper.xfileFromStoredPath(
+          draft.photoPath,
+        );
+
         await staffRepo.recordUtilityBill(
-          contractId: draft.contractId,
+          contractId: contractId,
           electricityNewIndex: draft.electricityNewIndex,
           waterNewIndex: draft.waterNewIndex,
           billingMonth: draft.billingMonth,
           isMeterReset: draft.isMeterReset,
           notes: draft.notes,
           meterPhoto: photoFile,
+          idempotencyKey: idempotencyKey,
         );
 
         // Đồng bộ thành công -> Xóa khỏi hàng đợi để không bị gửi trùng
@@ -143,10 +174,13 @@ class OfflineUtilityStorage {
         failed++;
         lastError = e.toString();
         // Cập nhật trạng thái failed và lưu thông điệp lỗi
-        await saveDraft(draft.copyWith(
-          syncStatus: 'failed',
-          errorMessage: lastError,
-        ));
+        await saveDraft(
+          draft.copyWith(
+            idempotencyKey: idempotencyKey,
+            syncStatus: 'failed',
+            errorMessage: lastError,
+          ),
+        );
       }
     }
 
@@ -165,7 +199,10 @@ final sharedPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
 /// Provider cho OfflineUtilityStorage
 final offlineUtilityStorageProvider = Provider<OfflineUtilityStorage>((ref) {
   final prefs = ref.watch(sharedPreferencesProvider);
-  return OfflineUtilityStorage(prefs);
+  final ownerUserId = ref.watch(
+    authControllerProvider.select((state) => state.session?.user.id),
+  );
+  return OfflineUtilityStorage(prefs, ownerUserId: ownerUserId);
 });
 
 /// Notifier quản lý danh sách bản nháp và tương tác UI
@@ -211,5 +248,5 @@ class OfflineUtilityNotifier extends Notifier<List<OfflineUtilityDraft>> {
 
 final offlineUtilityProvider =
     NotifierProvider<OfflineUtilityNotifier, List<OfflineUtilityDraft>>(
-  OfflineUtilityNotifier.new,
-);
+      OfflineUtilityNotifier.new,
+    );

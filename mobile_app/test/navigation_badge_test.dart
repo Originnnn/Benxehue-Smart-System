@@ -53,6 +53,23 @@ void main() {
       state = container.read(navigationBadgeProvider);
       expect(state.merchantPendingCount, 0);
     });
+
+    test('reset clears merchant, staff ops and unread badges together', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final notifier = container.read(navigationBadgeProvider.notifier);
+      notifier.updateMerchantPending(4);
+      notifier.updateStaffOpsPending(2);
+      notifier.updateUnreadNotifications(5);
+      expect(container.read(navigationBadgeProvider).totalPending, 11);
+
+      notifier.reset();
+      final state = container.read(navigationBadgeProvider);
+      expect(state.merchantPendingCount, 0);
+      expect(state.staffOpsPendingCount, 0);
+      expect(state.unreadNotificationsCount, 0);
+      expect(state.totalPending, 0);
+    });
   });
 
   group('AuthenticatedHomeScreen Navigation Badges Widget Tests', () {
@@ -74,52 +91,70 @@ void main() {
       linkedWallets: [],
     );
 
-    testWidgets('Renders badges on Kiosk, Staff Ops and History tabs when counts are positive', (tester) async {
-      tester.view.physicalSize = const Size(1080, 2400);
-      tester.view.devicePixelRatio = 2.5;
-      addTearDown(tester.view.reset);
+    testWidgets(
+      'Renders badges on Kiosk, Staff Ops and History tabs when counts are positive',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2400);
+        tester.view.devicePixelRatio = 2.5;
+        addTearDown(tester.view.reset);
 
-      final container = ProviderContainer(
-        overrides: [
-          navigationBadgeProvider.overrideWith(() {
-            final notifier = NavigationBadgeNotifier();
-            return notifier;
-          }),
-        ],
-      );
-      addTearDown(container.dispose);
+        final container = ProviderContainer(
+          overrides: [
+            navigationBadgeProvider.overrideWith(() {
+              final notifier = NavigationBadgeNotifier();
+              return notifier;
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
 
-      // Set positive counts
-      container.read(navigationBadgeProvider.notifier).updateMerchantPending(5);
-      container.read(navigationBadgeProvider.notifier).updateStaffOpsPending(2);
-      container.read(navigationBadgeProvider.notifier).updateUnreadNotifications(7);
+        // Set positive counts
+        container
+            .read(navigationBadgeProvider.notifier)
+            .updateMerchantPending(5);
+        container
+            .read(navigationBadgeProvider.notifier)
+            .updateStaffOpsPending(2);
+        container
+            .read(navigationBadgeProvider.notifier)
+            .updateUnreadNotifications(7);
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: const MaterialApp(
-            home: AuthenticatedHomeScreen(session: testSession),
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(
+              home: AuthenticatedHomeScreen(session: testSession),
+            ),
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+        );
+        await tester.pump(const Duration(milliseconds: 300));
 
-      // Verify Badges are displayed
-      expect(find.byType(Badge), findsWidgets);
-      expect(find.text('5'), findsOneWidget); // Merchant badge
-      expect(find.text('2'), findsOneWidget); // Staff Ops badge
-      expect(find.text('7'), findsWidgets);   // History tab badge + AppBar notification bell badge
+        // Verify Badges are displayed
+        expect(find.byType(Badge), findsWidgets);
+        expect(find.text('5'), findsOneWidget); // Merchant badge
+        expect(find.text('2'), findsOneWidget); // Staff Ops badge
+        expect(
+          find.text('7'),
+          findsWidgets,
+        ); // History tab badge + AppBar notification bell badge
 
-      // When counts are 0, badges hide labels
-      container.read(navigationBadgeProvider.notifier).updateMerchantPending(0);
-      container.read(navigationBadgeProvider.notifier).updateStaffOpsPending(0);
-      container.read(navigationBadgeProvider.notifier).clearAllNotifications();
-      await tester.pump(const Duration(milliseconds: 300));
+        // When counts are 0, badges hide labels
+        container
+            .read(navigationBadgeProvider.notifier)
+            .updateMerchantPending(0);
+        container
+            .read(navigationBadgeProvider.notifier)
+            .updateStaffOpsPending(0);
+        container
+            .read(navigationBadgeProvider.notifier)
+            .clearAllNotifications();
+        await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('5'), findsNothing);
-      expect(find.text('2'), findsNothing);
-      expect(find.text('7'), findsNothing);
-    });
+        expect(find.text('5'), findsNothing);
+        expect(find.text('2'), findsNothing);
+        expect(find.text('7'), findsNothing);
+      },
+    );
   });
 
   group('NotificationsCenterScreen Badge Integration Tests', () {
@@ -127,14 +162,14 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
-      container.read(navigationBadgeProvider.notifier).updateUnreadNotifications(3);
+      container
+          .read(navigationBadgeProvider.notifier)
+          .updateUnreadNotifications(3);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MaterialApp(
-            home: NotificationsCenterScreen(),
-          ),
+          child: const MaterialApp(home: NotificationsCenterScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -143,7 +178,10 @@ void main() {
       await tester.tap(find.text('Đọc tất cả'));
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(container.read(navigationBadgeProvider).unreadNotificationsCount, 0);
+      expect(
+        container.read(navigationBadgeProvider).unreadNotificationsCount,
+        0,
+      );
     });
   });
 }

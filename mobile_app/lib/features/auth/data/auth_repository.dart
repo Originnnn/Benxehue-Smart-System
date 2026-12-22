@@ -14,10 +14,7 @@ final authRepositoryProvider = Provider<AuthRepository>(
 );
 
 class AuthRepository {
-  AuthRepository({
-    required this._apiClient,
-    required this._tokenStore,
-  });
+  AuthRepository({required this._apiClient, required this._tokenStore});
 
   final ApiClient _apiClient;
   final TokenStore _tokenStore;
@@ -51,10 +48,13 @@ class AuthRepository {
 
   Future<AuthSession> fetchMe() async {
     try {
-      final response = await _apiClient.dio.get<Map<String, dynamic>>('/v1/auth/me');
+      final response = await _apiClient.dio.get<Map<String, dynamic>>(
+        '/v1/auth/me',
+      );
       final data = ApiClient.unwrapDataMap(response);
       final userJson = data['user'] as Map<String, dynamic>? ?? const {};
-      final capsJson = data['capabilities'] as Map<String, dynamic>? ?? const {};
+      final capsJson =
+          data['capabilities'] as Map<String, dynamic>? ?? const {};
       final walletsList = data['linked_wallets'] as List? ?? const [];
 
       return AuthSession(
@@ -78,9 +78,19 @@ class AuthRepository {
 
     try {
       return await fetchMe();
-    } catch (_) {
-      await _tokenStore.clearToken();
-      return null;
+    } on ApiException catch (error) {
+      // Chỉ token hết hạn (401) mới bị xoá. Lỗi mạng/5xx phải giữ token để
+      // người dùng có thể khôi phục phiên khi có mạng trở lại.
+      if (error.statusCode == 401) {
+        await _tokenStore.clearToken();
+        return null;
+      }
+      rethrow;
+    } catch (error) {
+      throw ApiClient.parseError(
+        error,
+        fallback: 'Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại.',
+      );
     }
   }
 

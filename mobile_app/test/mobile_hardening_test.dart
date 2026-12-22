@@ -6,6 +6,7 @@ import 'package:benxehue_mobile/core/network/api_client.dart';
 import 'package:benxehue_mobile/core/notifications/notification_deep_link_router.dart';
 import 'package:benxehue_mobile/features/merchant/presentation/invoice_vat_detail_screen.dart';
 import 'package:benxehue_mobile/features/merchant/presentation/merchant_violations_screen.dart';
+import 'package:benxehue_mobile/features/staff_ops/presentation/gate_emergency_screen.dart';
 import 'package:benxehue_mobile/features/staff_ops/data/offline_violation_storage.dart';
 import 'package:benxehue_mobile/features/staff_ops/domain/offline_violation_draft.dart';
 import 'package:benxehue_mobile/features/vetc_portal/presentation/notifications_center_screen.dart';
@@ -64,6 +65,26 @@ void main() {
       });
       expect(gate, isA<ParkingSessionDetailScreen>());
       expect((gate as ParkingSessionDetailScreen).sessionId, 101);
+
+      final issuedBill = NotificationDeepLinkRouter.resolveTargetScreen({
+        'type': 'utility_bill_issued',
+        'bill_id': '77',
+      });
+      expect(issuedBill, isA<InvoiceVatDetailScreen>());
+      expect((issuedBill as InvoiceVatDetailScreen).invoiceType, 'utility');
+      expect(issuedBill.invoiceId, 77);
+
+      final deduction = NotificationDeepLinkRouter.resolveTargetScreen({
+        'type': 'vetc_deduction',
+        'session_id': 303,
+        'plate_number': '75B-303.03',
+      });
+      expect(deduction, isA<ParkingSessionDetailScreen>());
+      expect((deduction as ParkingSessionDetailScreen).sessionId, 303);
+
+      final mismatch =
+          NotificationDeepLinkRouter.resolveTargetScreen({'type': 'rfid_mismatch'});
+      expect(mismatch, isA<GateEmergencyScreen>());
 
       final fallback = NotificationDeepLinkRouter.resolveTargetScreen({'type': 'general'});
       expect(fallback, isA<NotificationsCenterScreen>());
