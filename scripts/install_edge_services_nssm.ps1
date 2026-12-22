@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Cài đặt / Gỡ bỏ các Windows Service chạy 24/7 cho Bến xe Huế bằng NSSM.
     Tự động khởi động cùng Windows & tự restart khi gặp sự cố hoặc mất điện.
@@ -64,6 +64,13 @@ $RelayEnv = @(
 )
 
 $Services = @(
+    # BXH_Web ĐỨNG ĐẦU: API Laravel :8000 phải lên trước khi bridge/ALPR gọi
+    # 127.0.0.1:8000 (thiếu service này → reboot xong backend không lên → offline hold).
+    # --no-reload: chạy ổn định như service, không theo dõi thay đổi .env.
+    # LƯU Ý: php artisan serve trên Windows là built-in server ĐƠN TIẾN TRÌNH;
+    # SSE Gate Monitor giữ worker tới ~50s → trước go-live cần Nginx + PHP-FPM
+    # cho tải đồng thời (xem docs/DEPLOYMENT_PLAN.md §9.2).
+    @{ Name = "BXH_Web";         Exe = $PhpPath;    Args = "artisan serve --host=127.0.0.1 --port=8000 --no-reload"; WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_QueueWorker";  Exe = $PhpPath;    Args = "artisan queue:work --sleep=2 --tries=3 --max-time=3600"; WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_Scheduler";    Exe = $PhpPath;    Args = "artisan schedule:work";                                WorkDir = (Join-Path $RepoRoot "kiosk_rental") },
     @{ Name = "BXH_StreamServer"; Exe = $PythonPath; Args = "stream_server.py";                                     WorkDir = (Join-Path $RepoRoot "ai_service") },
@@ -125,4 +132,7 @@ if ($Uninstall) {
     }
 }
 
+if ($DryRun) {
+    Write-Host "[DRYRUN] Tổng số service: $($Services.Count) — không thay đổi dịch vụ hệ thống."
+}
 Write-Host "[DONE] Hoàn tất cấu hình dịch vụ 24/7."

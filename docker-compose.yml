@@ -1,24 +1,79 @@
+# =============================================================================
+# DEV-ONLY — KHÔNG DÙNG CHO PRODUCTION / GO-LIVE
+# =============================================================================
+# Stack dev tham chiếu (Laravel + MySQL + Redis + Nginx) cho máy phát triển.
+# Production tại PC bốt chạy NSSM (scripts/install_edge_services_nssm.ps1) —
+# xem docs/DEPLOYMENT_PLAN.md mục 9. Compose này KHÔNG có TLS/Cloudflare Tunnel,
+# KHÔNG hardening production, và CHƯA được smoke-test bằng Docker CLI (môi
+# trường Phase 6 không có Docker) — chỉ validate YAML + bất biến tĩnh
+# (logs/checkpoint/p6/p6-c_deploy_validation.log).
+#
+# Bất biến an toàn (C-16):
+#   * Secret: mọi secret nạp lúc chạy từ kiosk_rental/.env (env_file). `.env`
+#     bị loại khỏi build context bởi kiosk_rental/.dockerignore → KHÔNG vào image.
+#   * DB: mặc định `kiosk_rental_system`; app + mysql dùng CHUNG biến
+#     ${DB_DATABASE:-...}, ${DB_USERNAME:-...}, ${DB_PASSWORD:-...}. MySQL/Redis
+#     không publish ra host. MYSQL_USER không được là `root`; nếu kiosk_rental/.env
+#     local dùng root, export DB_USERNAME=bxh_user DB_PASSWORD=... trước khi
+#     `docker compose up` (biến shell thắng env_file).
+#   * Cổng: host 127.0.0.1:8000 → nginx :80 → php-fpm app :9000. Khớp
+#     APP_URL=http://127.0.0.1:8000 và bridge/ALPR gọi 127.0.0.1:8000.
+#   * Relay: app gọi http://host.docker.internal:8787/barrier qua extra_hosts
+#     host-gateway. Relay chạy trên HOST (scripts/http_relay_server.py) — không
+#     nằm trong compose. Docker Desktop Windows chạm loopback host qua
+#     host.docker.internal; Linux dev cần RELAY_HTTP_HOST=0.0.0.0 (+ firewall).
+#   * Snapshot/uploads: named volume `snapshots_data` mount RW cho app, queue,
+#     scheduler, nginx; `public/uploads` bind RW cho app + nginx; public code
+#     còn lại của nginx là :ro. App ghi snapshot/uploads → nginx đọc được.
+# =============================================================================
+
+name: bxh-dev
+
+x-php-env: &php-env
+  APP_ENV: local
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: "3306"
+  DB_DATABASE: ${DB_DATABASE:-kiosk_rental_system}
+  DB_USERNAME: ${DB_USERNAME:-bxh_user}
+  DB_PASSWORD: ${DB_PASSWORD:-bxh_secret_change_me}
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  CACHE_STORE: redis
+  QUEUE_CONNECTION: redis
+  SESSION_DRIVER: redis
+  BROADCAST_CONNECTION: log
+  # Backend trong container gọi relay trên host, không phải 127.0.0.1 của chính nó.
+  GATE_BARRIER_DRIVER: http_relay
+  GATE_BARRIER_IN_URL: http://host.docker.internal:8787/barrier
+  GATE_BARRIER_OUT_URL: http://host.docker.internal:8787/barrier
+
+x-php-extra-hosts: &php-extra-hosts
+  - "host.docker.internal:host-gateway"
+
+x-app-volumes: &app-volumes
+  - app_storage:/var/www/html/storage
+  - snapshots_data:/var/www/html/public/snapshots
+  - ./kiosk_rental/public/uploads:/var/www/html/public/uploads
+
+x-php-base: &php-base
+  build:
+    context: ./kiosk_rental
+    dockerfile: Dockerfile
+  restart: unless-stopped
+  working_dir: /var/www/html
+  env_file:
+    - ./kiosk_rental/.env
+  environment: *php-env
+  extra_hosts: *php-extra-hosts
+  volumes: *app-volumes
+
 services:
   app:
-    build:
-      context: ./kiosk_rental
-      dockerfile: Dockerfile
+    <<: *php-base
     container_name: bxh_app
-    restart: unless-stopped
-    working_dir: /var/www/html
-    env_file:
-      - ./kiosk_rental/.env
-    environment:
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
-      REDIS_HOST: redis
-      CACHE_STORE: redis
-      QUEUE_CONNECTION: redis
-      SESSION_DRIVER: redis
-      BROADCAST_CONNECTION: log
-    volumes:
-      - app_storage:/var/www/html/storage
+    expose:
+      - "9000"
     depends_on:
       mysql:
         condition: service_healthy
@@ -30,66 +85,53 @@ services:
     container_name: bxh_nginx
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "127.0.0.1:8000:80"
     volumes:
+      # Code tĩnh của public: chỉ đọc...
       - ./kiosk_rental/public:/var/www/html/public:ro
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # ...nhưng 2 thư mục runtime do app ghi phải đọc/ghi chung (không :ro).
+      - snapshots_data:/var/www/html/public/snapshots
+      - ./kiosk_rental/public/uploads:/var/www/html/public/uploads
       - app_storage:/var/www/html/storage:ro
     depends_on:
       - app
 
   queue:
-    build:
-      context: ./kiosk_rental
-      dockerfile: Dockerfile
+    <<: *php-base
     container_name: bxh_queue
-    restart: unless-stopped
     command: php artisan queue:work redis --sleep=2 --tries=3 --max-time=3600
-    env_file:
-      - ./kiosk_rental/.env
-    environment:
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      REDIS_HOST: redis
-      CACHE_STORE: redis
-      QUEUE_CONNECTION: redis
-    volumes:
-      - app_storage:/var/www/html/storage
     depends_on:
-      - app
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_started
 
   scheduler:
-    build:
-      context: ./kiosk_rental
-      dockerfile: Dockerfile
+    <<: *php-base
     container_name: bxh_scheduler
-    restart: unless-stopped
     command: php artisan schedule:work
-    env_file:
-      - ./kiosk_rental/.env
-    environment:
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      REDIS_HOST: redis
-      CACHE_STORE: redis
-    volumes:
-      - app_storage:/var/www/html/storage
     depends_on:
-      - app
-      - mysql
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_started
 
   mysql:
     image: mysql:8.0
     container_name: bxh_mysql
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: ${DB_DATABASE:-kiosk_rental}
+      MYSQL_DATABASE: ${DB_DATABASE:-kiosk_rental_system}
       MYSQL_USER: ${DB_USERNAME:-bxh_user}
       MYSQL_PASSWORD: ${DB_PASSWORD:-bxh_secret_change_me}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-bxh_root_change_me}
-    ports:
-      - "127.0.0.1:3306:3306"
+    # Không publish 3306 ra host (tránh trùng MySQL local + tránh lộ DB).
+    # Dùng: docker compose exec mysql mysql -u bxh_user -p kiosk_rental_system
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -103,6 +145,7 @@ services:
     container_name: bxh_redis
     restart: unless-stopped
     command: redis-server --appendonly yes
+    # Không publish 6379 ra host.
     volumes:
       - redis_data:/data
     healthcheck:
@@ -115,3 +158,4 @@ volumes:
   mysql_data:
   redis_data:
   app_storage:
+  snapshots_data:

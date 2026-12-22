@@ -1,6 +1,6 @@
-# Kế hoạch triển khai Production — Cổng số 1, Bến xe Huế (bản 3.4)
+# Kế hoạch triển khai Production — Cổng số 1, Bến xe Huế (bản 3.5)
 
-> **Ngày viết:** 10/12/2026 · **Căn cứ:** repo `ff513e5`, `kiosk_rental@65eb62b`, `PROJECT_CHARTER.md` / `PROJECT_STATUS.md` / `ARCHITECTURE.md` (09/12/2026).
+> **Ngày viết:** 10/12/2026 · **Cập nhật Phase 6:** 22/12/2026 (thêm mục 9 — Docker DEV-ONLY, NSSM `BXH_Web`, preflight `--gate out`). · **Căn cứ:** repo `ff513e5`, `kiosk_rental@65eb62b`, `PROJECT_CHARTER.md` / `PROJECT_STATUS.md` / `ARCHITECTURE.md` (09/12/2026).
 > **Phạm vi:** từ nay đến **31/12/2026** (còn 21 ngày). Phương án B (Cloud VPS) nằm ở mục 8, không làm lúc này.
 > Quy ước: **[Chốt]** đã quyết định · **[Hoàn thành]** đã thực hiện và xác minh · **[Giả định]** chưa kiểm chứng · **[Mở]** chưa có câu trả lời (tham chiếu câu hỏi ở `PROJECT_STATUS.md` mục 10).
 
@@ -18,7 +18,7 @@ Hai làn `CAM_IN_01` / `CAM_OUT_01` chạy end-to-end: ALPR + RFID → VETC/Viet
 | Hiện trạng `benxehue.cloud`: `A 103.77.162.29`, `Server: LiteSpeed` (shared hosting P.A. Việt Nam), Laravel đang chạy thử, chưa vận hành thật | **[Chốt]** dữ kiện — không có dữ liệu/người dùng thật cần di chuyển từ hosting |
 | Chuyển DNS `benxehue.cloud` từ P.A. Việt Nam sang **Cloudflare** để chuẩn bị Cloudflare Tunnel (mục 4b) | **[Hoàn thành 10/12/2026]** — đã xác thực email chủ thể tại P.A. Việt Nam, đổi Nameserver sang `cass.ns.cloudflare.com` & `lynn.ns.cloudflare.com`; zone `bb5cc8cef0b850957b25e7a7ae060ef8` đã **`active`** trên Cloudflare (gói Free, giữ 2 bản ghi `A 103.77.162.29` cho `benxehue.cloud` & `www.benxehue.cloud` ở chế độ DNS-only `proxied: false`, web cũ vẫn `200 OK` không gián đoạn). Đóng hoàn toàn mục `[Mở]` quyền tài khoản P.A. Việt Nam |
 
-Hệ quả của All-in-One: `http_relay_server.py` giữ `127.0.0.1:8787` (nếu Nginx/PHP chạy native trên Windows), hoặc nếu Backend chạy Docker trên cùng máy thì gọi qua `host.docker.internal:8787` và chặn inbound từ LAN/Internet. MySQL/Redis chỉ bind loopback hoặc mạng nội bộ Docker. PC phải chạy cùng lúc 2 luồng ALPR + MySQL + Nginx/PHP + trình duyệt Gate Monitor: **khuyến nghị ≥ 16 GB RAM và bắt buộc UPS** (cấu hình thật của PC bốt vẫn ⚠️ CHƯA XÁC MINH).
+Hệ quả của All-in-One: `http_relay_server.py` giữ `127.0.0.1:8787` (nếu Nginx/PHP chạy native trên Windows), hoặc nếu Backend chạy Docker trên cùng máy (**compose DEV-ONLY** — mục 9.1) thì gọi qua `host.docker.internal:8787` và chặn inbound từ LAN/Internet. MySQL/Redis chỉ bind loopback hoặc mạng nội bộ Docker. PC phải chạy cùng lúc 2 luồng ALPR + MySQL + Nginx/PHP + trình duyệt Gate Monitor: **khuyến nghị ≥ 16 GB RAM và bắt buộc UPS** (cấu hình thật của PC bốt vẫn ⚠️ CHƯA XÁC MINH).
 
 ## 3. Nguyên tắc (khớp code hiện tại)
 
@@ -43,7 +43,7 @@ Hệ quả của All-in-One: `http_relay_server.py` giữ `127.0.0.1:8787` (nế
 | 10 | Mobile Release: keystore (không commit Git), Firebase Production, endpoint `https://benxehue.cloud/api`, ẩn tài khoản demo | `HUONG_DAN_TRIEN_KHAI_MOBILE_APP.md` | Lưu bản sao ngoại tuyến của keystore, `APP_KEY`, các secret. Kiểm tra kỹ cấu hình Dio `baseUrl` (`/api` theo tài liệu vs `/api/v1`) để tránh lặp `/api/v1/v1` |
 
 **Đã xác minh trong repo** (dùng để sửa):
-- `Log::channel('single')` hardcode: `GateBarrierService.php` (`:23`, `:30`, `:91`), `PaymentWebhookController.php` (`:34`, `:69`, `:95`). `LOG_CHANNEL=daily` không xoay được các log này: đổi sang default channel hoặc dùng `logrotate`.
+- **ĐÃ SỬA (Phase 6 — p6-ops):** 3 call site `Log::channel('single')` hardcode (trước sửa ở `VerifyGateDevice.php` + `GateMonitorController.php`) đã chuyển về default channel → `grep "Log::channel(" kiosk_rental/app` = **0**; `config/logging.php` default `daily` (giữ `LOG_DAILY_DAYS`, mặc định 30 ngày); `.env.example` đặt `LOG_CHANNEL=daily`/`LOG_STACK=daily`/`LOG_DAILY_DAYS=30`. **Lưu ý:** `.env` local (dev) vẫn `LOG_CHANNEL=stack`/`LOG_STACK=single` → production phải đặt `LOG_CHANNEL=daily` (xem [OPERATIONS_24_7.md](OPERATIONS_24_7.md)).
 - SSE: `GateMonitorController.php` (`:60-62`, `:119`) đã có `session_write_close()` và `X-Accel-Buffering: no`; chỉ còn thiếu `fastcgi_buffering off` ở Nginx và sizing worker PHP-FPM.
 - `trustProxies(at: '*')` ở `bootstrap/app.php:16`: thu hẹp về dải proxy thật (loopback/`cloudflared`/Docker bridge).
 - Fallback `TXN_{time}_{rand4}` ở `PaymentWebhookController.php:89-93` phá idempotency khi ngân hàng retry: thiếu `transaction_id` thì trả 422.
@@ -59,6 +59,8 @@ Hosting hiện chỉ là bản thử nên **không cần di chuyển dữ liệu
 - [ ] **Đăng ký webhook VietQR/ngân hàng:** Cập nhật URL chính thức sau khi Tunnel đã ổn định (hỏi ngân hàng có whitelist IP không), rồi chạy 1 giao dịch 10.000đ thật.
 
 Các bước còn lại của mục 4b có thể làm sớm (16–20/12) vì không có ràng buộc dữ liệu và phần DNS/NS đã xong trước.
+
+**Vận hành 24/7 sau khi dựng:** [OPERATIONS_24_7.md](OPERATIONS_24_7.md) — 9 service NSSM (thêm `BXH_Web`), log rotation, snapshot cleanup, offline cache, health check, kịch bản restart sau mất điện (xem thêm mục 9).
 
 ## 5. Lịch gợi ý (cần chỉnh theo ngày lắp đặt thật)
 
@@ -102,3 +104,59 @@ Các bước còn lại của mục 4b có thể làm sớm (16–20/12) vì kh�
 ## 8. Ngoài phạm vi (ghi cho báo cáo, mục "hướng phát triển")
 
 Phương án B: Cloud VPS + VPN, upload ảnh qua API/Object Storage, chuyển DNS có rollback; điều kiện kích hoạt (≥ 2 bến, gián đoạn Tunnel vượt ngưỡng, có đường Internet dự phòng). Ngoài ra: Edge tự quyết cổng RA, kiến trúc thuần outbound, giám sát tập trung (Uptime Kuma/Sentry/Telegram), runbook cho nhân viên cổng.
+
+---
+
+## 9. Cập nhật Phase 6 — Deploy (22/12/2026)
+
+> Bổ sung sau audit C-16/C-17 và FR-P6-04. **HEAD lúc làm:** root `9aa94ac`, submodule `kiosk_rental@f30e55c` + working tree DIRTY (nhiều agent Phase 6 sửa song song). Môi trường Phase 6 **không có Docker CLI**; không reboot thật; không có RFID/relay thật. Chi tiết + log: `logs/checkpoint/p6/p6-c_*`.
+
+### 9.1 Docker Compose là **DEV-ONLY** — không dùng cho go-live
+
+`docker-compose.yml` (root) chỉ là stack dev tham chiếu (Laravel + MySQL + Redis + Nginx), **KHÔNG dùng cho production**; production tại PC bốt dùng NSSM (mục 9.2). Compose chưa có TLS/Cloudflare Tunnel, chưa hardening, và **chưa từng smoke-test bằng Docker** (môi trường không có `docker` lẫn `nginx`) — chỉ validate YAML + bất biến tĩnh bằng `logs/checkpoint/p6/p6-c_validate_deploy.py` → `logs/checkpoint/p6/p6-c_deploy_validation.log`.
+
+Các lỗi C-16 đã sửa trong compose/Dockerfile/nginx:
+
+| Lỗi C-16 | Cách sửa sau Phase 6 |
+|---|---|
+| `COPY . .` có thể đóng `.env`, `vendor`, `node_modules` vào image | Thêm `kiosk_rental/.dockerignore`: loại `.env*` (giữ `.env.example`), `vendor/`, `node_modules/`, `storage/logs`, framework cache, `tests/`, `public/snapshots/`, `.git`, docs…; `Dockerfile` tạo lại thư mục storage rỗng + `php artisan package:discover` + `storage:link --relative` |
+| DB tạo `kiosk_rental`/`bxh_user` nhưng `.env` dùng `kiosk_rental_system`/`root` | `MYSQL_DATABASE` + `DB_DATABASE` mặc định **`kiosk_rental_system`**; app + mysql dùng chung `${DB_DATABASE:-…}`, `${DB_USERNAME:-bxh_user}`, `${DB_PASSWORD:-…}`, `${DB_ROOT_PASSWORD:-…}`; MySQL/Redis **không publish** ra host. Nếu `.env` local dùng user `root`, export `DB_USERNAME=bxh_user DB_PASSWORD=…` khi chạy compose (MYSQL_USER không được là root) |
+| relay `127.0.0.1:8787` trong container trỏ chính nó | `GATE_BARRIER_IN_URL`/`GATE_BARRIER_OUT_URL` = `http://host.docker.internal:8787/barrier` (ghi đè env_file) + `extra_hosts: host.docker.internal:host-gateway` cho app/queue/scheduler. Relay vẫn chạy trên host. Docker Desktop Windows chạm được loopback host; Linux dev cần `RELAY_HTTP_HOST=0.0.0.0` (chỉ mạng dev, có firewall) |
+| nginx mount `public:ro` khiến app ghi snapshot không thấy | named volume `snapshots_data` mount **RW** ở `/var/www/html/public/snapshots` cho `app`, `queue`, `scheduler`, `nginx`; `public/uploads` bind RW cho app + nginx; public code còn lại vẫn `:ro`; `storage` dùng chung volume |
+| nginx `:80` vs app `:8000` | host `127.0.0.1:8000` → nginx `:80` → php-fpm `app:9000`. Khớp `APP_URL=http://127.0.0.1:8000` và bridge/ALPR gọi `127.0.0.1:8000`. Nginx container vẫn `listen 80` (thêm `try_files $uri =404` cho location PHP) |
+
+Lệnh (CHƯA chạy thật vì không có Docker CLI — chỉ để tái lập trên máy có Docker):
+
+```powershell
+cd <repo-root>
+docker compose config            # validate chuẩn compose (chưa chạy được ở Phase 6)
+docker compose up --build -d
+# kiểm tra: http://127.0.0.1:8000  (nginx → php-fpm app:9000)
+```
+
+**Giới hạn:** không có `docker`/`nginx` trong môi trường Phase 6 → không có `docker compose config`, không build/up container, không `nginx -t`. Chỉ xác nhận tĩnh: YAML parse được (PyYAML), bất biến khoá/port/volume/relay/env, `.dockerignore` khớp mẫu, cú pháp ngoặc nginx. Phải smoke thật trên máy có Docker trước khi tin compose.
+
+### 9.2 NSSM — thêm `BXH_Web` (9 service)
+
+`scripts/install_edge_services_nssm.ps1` thêm `BXH_Web` = `php artisan serve --host=127.0.0.1 --port=8000 --no-reload` (cwd `kiosk_rental`, `SERVICE_AUTO_START`, log rotate 10 MB, restart delay 5000 ms), đứng **đầu** danh sách để API lên trước khi bridge/ALPR gọi `127.0.0.1:8000`.
+
+`-DryRun` (22/12/2026): exit 0, **9 `[INSTALL]`** (`logs/checkpoint/p6/p6-c_nssm_dryrun.log`):
+`BXH_Web`, `BXH_QueueWorker`, `BXH_Scheduler`, `BXH_StreamServer`, `BXH_AlprIn`, `BXH_AlprOut`, `BXH_RfidBridgeIn`, `BXH_RfidBridgeOut`, `BXH_HttpRelay`.
+
+- Kèm sửa: thêm UTF-8 BOM cho script — Windows PowerShell 5.1 (môi trường này) đọc UTF-8 không BOM bị lỗi parse chuỗi tiếng Việt, nên trước đó `-DryRun` không chạy được.
+- Giữ an toàn: `RELAY_AUTO_CLOSE_ENABLED=0` mặc định (`-EnableRelayAutoClose` mới bật), `RELAY_ALLOWED_GATE_TYPES=out` (không bật làn VÀO), không đổi cờ/ngưỡng relay.
+- **Giới hạn quan trọng:** `php artisan serve` trên Windows là PHP built-in server **đơn tiến trình**; SSE Gate Monitor (`streamLiveData`, tối đa ~50 s/phiên) giữ worker → khi có tab Gate Monitor mở, request gate API có thể bị xếp hàng. `BXH_Web` bảo đảm “reboot → API sống”, nhưng **trước go-live phải đưa Nginx + PHP-FPM (hoặc IIS FastCGI) chịu tải đồng thời**; chưa có bằng chứng chịu tải SSE + gate API đồng thời trên `artisan serve` → chưa thể kết luận 24/7 thực địa.
+- Phụ thuộc: API (`BXH_Web` :8000) → relay (`BXH_HttpRelay` :8787) → bridge/ALPR; script start tuần tự theo thứ tự mảng, không đặt Windows service dependency cứng (NSSM restart 5 s bù lại).
+
+### 9.3 Preflight `--gate out` chạy lại (P6-0.4, FR-04.4)
+
+Khởi động tạm `php artisan serve --host=127.0.0.1 --port=8000` + `RELAY_DRY_RUN=1 python scripts/http_relay_server.py` (127.0.0.1:8787, `allowed_gate_types=['out']`), chạy preflight rồi **dừng cả hai** (đã xác nhận port 8000/8787 đóng). Relay dry-run nên không kích xung COM13 thật.
+
+| Lệnh | Exit | Kết quả | Log |
+|---|---:|---|---|
+| `python scripts/edge_preflight_check.py --gate out --skip-reader --json logs/checkpoint/p6/p6-c_preflight_out_skip_reader.json` | **0** | 14/14 ĐẠT — `KẾT LUẬN: ĐẠT` (HMAC 200, `/health` allowed out, `RFID_OUT_01` khớp `gate_readers`, 3 tem active, vùng tần số region=3/power=20 dBm) | `logs/checkpoint/p6/p6-c_preflight_out_skip_reader.log` |
+| `python scripts/edge_preflight_check.py --gate out --json logs/checkpoint/p6/p6-c_preflight_out_live_full.json` | **1** | 14 ĐẠT + **1 KHÔNG ĐẠT**: `Đầu đọc S130L: 192.168.1.191:9090 — timed out` (không có hardware làn OUT) — không che giấu; không chạm reader làn IN | `logs/checkpoint/p6/p6-c_preflight_out_live_full.log` |
+
+**Giới hạn:** chưa có RFID S130L/relay thật (Phase 7) → live không `--skip-reader` **FAIL đúng** do thiếu thiết bị; `--gate out --skip-reader` ĐẠT là chuỗi cấu hình + backend + relay dry-run, chưa phải bằng chứng quẹt thẻ mở barie thật. Chưa chạy `--gate in` (theo thiết kế làn VÀO chưa nối relay, `allowed=out`).
+
+**Vận hành 24/7:** log rotation, snapshot cleanup, offline cache, health check, kịch bản restart sau mất điện — xem [OPERATIONS_24_7.md](OPERATIONS_24_7.md) (p6-ops).
