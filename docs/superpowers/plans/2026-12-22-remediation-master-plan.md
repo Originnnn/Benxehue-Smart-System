@@ -27,7 +27,7 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
-> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)** — xem [báo cáo delivery](../reports/2026-12-22-phase0-delivery.md). Phase 1–7 chưa thực hiện.
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1** — xem [báo cáo delivery Phase 0](../reports/2026-12-22-phase0-delivery.md) và [báo cáo delivery Phase 1](../reports/2026-12-22-phase1-delivery.md). Phase 2–7 chưa thực hiện.
 
 ---
 
@@ -69,15 +69,15 @@
 
 **Mục tiêu:** không còn đường nào để staff/customer tự quyết số tiền, gạch nợ, tạo hóa đơn sai; tiền nạp lạc được xử lý có sổ; audit không đè giao dịch.
 
-- [ ] **P1-0.1 (C-01) — Chặn staff mobile meter reset + tiêm max_index:** đưa logic hóa đơn điện nước về một `UtilityBillingService` dùng chung web/mobile; reset/override chỉ admin; validate `max_index > old`, `≤ 999.999`, contract phải `active`, bắt buộc lý do + audit `utility_meter_reset`.
-- [ ] **P1-0.2 (C-02) — Chặn staff collectFine & sửa `fine_amount`:** Policy/Gate admin-only cho `collectFine`; staff mobile luôn dùng `catalog.base_fine`; chặn cả web `PaymentController` và API payment nếu schedule là kỳ phạt; audit mọi override. Sửa test `PackageAPaymentCoreTest.php:684-716` đang khoá hành vi sai thành test 403.
-- [ ] **P1-0.3 (C-03) — Workflow xử lý topup `review`:** màn/lệnh admin liệt kê order/bank_ipn ở trạng thái review (expired, amount mismatch, IPN lần 2), hành động "ghi có bù"/"từ chối & hoàn" có audit + idempotent; grace window IPN muộn.
-- [ ] **P1-0.4 (C-04) — `kiosk:daily-audit` race:** update có điều kiện trạng thái + transaction/lock từng dòng; không đè `paid`/`cancelled`; dùng `KioskStatusService`.
-- [ ] **P1-0.5 — Ownership Customer thống nhất:** `customers.user_id` unique + backfill/link khi admin tạo user; bỏ fallback email/phone trong `resolveCustomer`/`CheckAccountStatus`/feedback; test trùng email/phone + user admin-tạo gửi feedback.
-- [ ] **P1-0.6 — IPN & sổ phụ:** lưu mọi IPN đã xác thực vào inbox trước khi phân nhánh (unmatched/underpaid/mismatch/duplicate); sửa parse `UB-/HD-/BB-...`; IPN thứ 2 cho violation đã paid tạo PaymentTransaction/GatePaymentException + audit; báo cáo doanh thu không đếm phạt hai kỳ (`resolved_at`/`updated_at`), tách overpayment.
-- [ ] **P1-0.7 — Offline exempt + storeUtilityBill race:** bổ sung nhánh `STATUS_EXEMPT` đóng phiên `exempted`; `storeUtilityBill` dùng transaction/lock/contract active, sinh `UB-...` an toàn, validate `billing_month` required.
-- [ ] **P1-0.8 — RBAC thống nhất capability & site:** `can_access_merchant` khớp middleware; bỏ fallback admin lấy customer đầu tiên; thêm policy cho site/kiosk (tối thiểu ghi rõ không hỗ trợ đa bến + test cross-site 403); rà quyền staff sửa giá/điều khoản/terminate.
-- [ ] **P1-0.9 — Bộ test ma trận quyền × endpoint:** staff 403 với collectFine/meter reset/override; admin được phép; customer/merchant ownership; ghi test names + evidence.
+- [x] **P1-0.1 (C-01) — Chặn staff mobile meter reset + tiêm max_index:** đưa logic hóa đơn điện nước về một `UtilityBillingService` dùng chung web/mobile; reset/override chỉ admin; validate `max_index > old`, `≤ 999.999`, contract phải `active`, bắt buộc lý do + audit `utility_meter_reset`.
+- [x] **P1-0.2 (C-02) — Chặn staff collectFine & sửa `fine_amount`:** Policy/Gate admin-only cho `collectFine`; staff mobile luôn dùng `catalog.base_fine`; chặn cả web `PaymentController` và API payment nếu schedule là kỳ phạt; audit mọi override. Sửa test `PackageAPaymentCoreTest.php:684-716` đang khoá hành vi sai thành test 403.
+- [x] **P1-0.3 (C-03) — Workflow xử lý topup `review`:** màn/lệnh admin liệt kê order/bank_ipn ở trạng thái review (expired, amount mismatch, IPN lần 2), hành động "ghi có bù"/"từ chối & hoàn" có audit + idempotent; grace window IPN muộn.
+- [x] **P1-0.4 (C-04) — `kiosk:daily-audit` race:** update có điều kiện trạng thái + transaction/lock từng dòng; không đè `paid`/`cancelled`; dùng `KioskStatusService`.
+- [x] **P1-0.5 — Ownership Customer thống nhất:** `customers.user_id` unique + backfill/link khi admin tạo user; bỏ fallback email/phone trong `resolveCustomer`/`CheckAccountStatus`/feedback; test trùng email/phone + user admin-tạo gửi feedback.
+- [x] **P1-0.6 — IPN & sổ phụ:** lưu mọi IPN đã xác thực vào inbox trước khi phân nhánh (unmatched/underpaid/mismatch/duplicate); sửa parse `UB-/HD-/BB-...`; IPN thứ 2 cho violation đã paid tạo PaymentTransaction/GatePaymentException + audit; báo cáo doanh thu không đếm phạt hai kỳ (`resolved_at`/`updated_at`), tách overpayment.
+- [x] **P1-0.7 — Offline exempt + storeUtilityBill race:** bổ sung nhánh `STATUS_EXEMPT` đóng phiên `exempted`; `storeUtilityBill` dùng transaction/lock/contract active, sinh `UB-...` an toàn, validate `billing_month` required.
+- [x] **P1-0.8 — RBAC thống nhất capability & site:** `can_access_merchant` khớp middleware; bỏ fallback admin lấy customer đầu tiên; thêm policy cho site/kiosk (tối thiểu ghi rõ không hỗ trợ đa bến + test cross-site 403); rà quyền staff sửa giá/điều khoản/terminate.
+- [x] **P1-0.9 — Bộ test ma trận quyền × endpoint:** staff 403 với collectFine/meter reset/override; admin được phép; customer/merchant ownership; ghi test names + evidence.
 
 **Gate G1 — nghiệm thu:**
 
@@ -88,6 +88,22 @@
 | Không phá web | `php artisan test --filter=UtilityBillTest` + `PackageAPaymentCoreTest` PASS; `./vendor/bin/pint --test <file đã sửa>` PASS |
 | Không còn fallback ownership | grep không còn `where('email')->first()` / `where('phone')->first()` trong ownership; test trùng dữ liệu |
 | Sổ tiền khớp | test topup review ghi có đúng 1 lần; test audit race; test doanh thu không đếm trùng |
+
+### Kết quả G1 — 2026-12-22: **ĐẠT**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| Không còn bypass đường tiền | PASS | test đỏ→xanh C-01→C-04 + review fixes M1/M2/M3; `utility_red.log`, `fines_red.log`, `topup_red.log`, `audit_red.log` → green |
+| Full backend xanh | PASS | **764 passed / 6795 assertions**, 57,54s, exit 0, không skip mới (`full_backend_final.log`) |
+| Không phá web | PASS | UtilityBillTest 11; PackageAPaymentCoreTest 17; pint 52/52 PASS |
+| Không còn fallback ownership | PASS | grep 0 match ownership; CustomerOwnershipHardeningTest 13 |
+| Sổ tiền khớp | PASS | topup review credit once; daily audit race; doanh thu không trùng |
+| RBAC & site | PASS | RbacCapabilitySiteTest 10; `rbac_matrix.txt` |
+| Sổ evidence | PASS | logs/checkpoint/p1/ + báo cáo delivery |
+
+**Review độc lập (p1-reviewer):** 3 Major (M1 staff tạo contract/kiosk giá tuỳ ý; M2 kỳ hóa đơn đầu tiên staff đặt old_index; M3 max_index reset=false bị bỏ qua) + 3 Minor → đã sửa M1/M2/M3 + m1/m2, ghi residual m3. Chi tiết [báo cáo delivery](../reports/2026-12-22-phase1-delivery.md) §2b, `logs/checkpoint/p1/review_report.md`.
+
+**Hạn chế:** single-site only (guard 403, không cô lập đa bến); notification upcoming lặp; partial vẫn cảnh báo; facts chưa regenerate; Archify/doc sync chưa làm.
 
 ---
 
@@ -213,6 +229,15 @@
 | 2026-12-22 | P0-0.2 | `87ebe7d` | `git ls-tree HEAD kiosk_rental`; `git status --porcelain`; push | 0 | 12 commit root + submodule `8cb07c1`; gitlink khớp; tree sạch; remote khớp | `logs/checkpoint/p0/git_baseline.txt` |
 | 2026-12-22 | P0-0.3 | `87ebe7d` | `harness_check.ps1 -Service All` (clean clone); GH Actions run 51002866198 | 0 | 5/5 PASS; 675/151/150/69; CI success; LFS weights 8 file; AI skipped=3 | `logs/checkpoint/p0/clean_clone_harness_87ebe7d.log`, `ci_harness.log` |
 | 2026-12-22 | P0-0.5 | `87ebe7d` | `gate0_summary.md` + evidence logs | 0 | Evidence log, nhật ký tiến độ, báo cáo delivery; G0 ĐẠT (có hạn chế) | `logs/checkpoint/p0/gate0_summary.md` |
+| 2026-12-22 | P1-0.1 (C-01) | `8cb07c1` (dirty) | utility_red → utility_green; full suite | 0 | UtilityBillingService dùng chung; admin-only reset/max; first-bill old_index admin-only; audit | `logs/checkpoint/p1/utility_*.log` |
+| 2026-12-22 | P1-0.2 (C-02) | `8cb07c1` (dirty) | fines_red → fines_green; PackageAPaymentCore 17 | 0 | collectFine admin-only + policy/route; staff fine override 403; payment kỳ phạt 403 | `logs/checkpoint/p1/fines_*.log` |
+| 2026-12-22 | P1-0.3 (C-03) | `8cb07c1` (dirty) | topup_red → topup_green | 0 | Lệnh review list/credit/reject idempotent + audit; grace window 300s | `logs/checkpoint/p1/topup_*.log` |
+| 2026-12-22 | P1-0.4 (C-04) | `8cb07c1` (dirty) | audit_red → audit_green | 0 | Daily audit transaction+lock từng dòng, conditional update, KioskStatusService | `logs/checkpoint/p1/audit_*.log` |
+| 2026-12-22 | P1-0.5 | `8cb07c1` (dirty) | ownership_red → ownership_green | 0 | customers.user_id unique + backfill; bỏ fallback email/phone; link admin-created user | `logs/checkpoint/p1/ownership_*.log` |
+| 2026-12-22 | P1-0.6 | `8cb07c1` (dirty) | ipn_red → ipn_green | 0 | payment_ipn_events inbox; parser chặt; IPN2 violation ledger+exception+audit; revenue không trùng + overpayment | `logs/checkpoint/p1/ipn_*.log` |
+| 2026-12-22 | P1-0.7 | `8cb07c1` (dirty) | offline_red → offline_green | 0 | Offline STATUS_EXEMPT → exempted; contract_covered đủ exit fields; storeUtilityBill dùng service | `logs/checkpoint/p1/offline_*.log` |
+| 2026-12-22 | P1-0.8 | `8cb07c1` (dirty) | rbac_red → rbac_green; RbacCapabilitySiteTest 10 | 0 | Capability khớp middleware; admin no-profile 404; policy update+create admin-only; single-site guard | `logs/checkpoint/p1/rbac_*.log` |
+| 2026-12-22 | P1-0.9 + review | `8cb07c1` (dirty) | full_backend_final.log 764 passed/6795 assertions; pint 52/52 | 0 | Ma trận quyền; review M1/M2/M3 + m1/m2 fixed; G1 ĐẠT | `logs/checkpoint/p1/gate1_summary.md` |
 
 ## Quyết định dừng/rẽ nhánh
 
