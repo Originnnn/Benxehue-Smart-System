@@ -39,6 +39,9 @@ class TrackedVehicle:
         self.plate_votes: List[Tuple[str, float, str]] = []
         self.plate_vote_weights: List[float] = []
         self.plate_vote_sharpnesses: List[float] = []
+        # FR-P2-05 (C-09): frame_key của từng phiếu (hash frame hoặc frame_ts) để chống
+        # tính trùng cùng một frame nhiều lần. None = phiếu cũ không gắn frame (đếm riêng).
+        self.plate_vote_frame_keys: List[Optional[str]] = []
         self.raw_ocr_candidates: List[Tuple[str, float]] = []
         self.emitted_plate: Optional[str] = None
         # Post-emit refinement: sau khi da chot bien & mo barie, van doc them cac frame
@@ -92,8 +95,14 @@ class TrackedVehicle:
         confidence: float,
         plate_color: str = "yellow",
         sharpness: float = 0.0,
+        frame_key: Optional[str] = None,
     ) -> None:
-        """Ghi nhận một phiếu đọc biển số (có trọng số theo độ nét) cho track hiện tại."""
+        """Ghi nhận một phiếu đọc biển số (có trọng số theo độ nét) cho track hiện tại.
+
+        frame_key định danh frame đã sinh ra phiếu (FR-P2-05). Cùng frame lặp lại chỉ
+        được tính MỘT phiếu trong get_consensus_plate; nhờ vậy một frame lặp lại không
+        đủ 2 phiếu để chốt biển/mở barie.
+        """
         if not plate_number or plate_number == "UNKNOWN":
             return
         conf = float(confidence)
@@ -102,19 +111,41 @@ class TrackedVehicle:
         self.plate_votes.append((plate_number, conf, plate_color))
         self.plate_vote_weights.append(conf * sharp_bonus)
         self.plate_vote_sharpnesses.append(sharp_val)
+        self.plate_vote_frame_keys.append(None if frame_key is None else str(frame_key))
         if len(self.plate_votes) > 15:
             self.plate_votes = self.plate_votes[-15:]
             self.plate_vote_weights = self.plate_vote_weights[-15:]
             self.plate_vote_sharpnesses = self.plate_vote_sharpnesses[-15:]
+            self.plate_vote_frame_keys = self.plate_vote_frame_keys[-15:]
+
+    def add_plate_vote(
+        self,
+        plate_number: str,
+        confidence: float,
+        plate_color: str = "yellow",
+        sharpness: float = 0.0,
+        frame_key: Optional[str] = None,
+    ) -> None:
+        """Bí danh của record_plate_vote theo tên gọi trong FR-P2-05."""
+        self.record_plate_vote(
+            plate_number,
+            confidence,
+            plate_color,
+            sharpness=sharpness,
+            frame_key=frame_key,
+        )
 
     def _select_active_votes(
         self,
         use_sharpness_filter: bool = False,
         sharp_filter_ratio: float = 0.55,
         sharp_filter_min_frames: int = 3,
-    ) -> List[Tuple[str, float, str, float]]:
-        """Chuẩn hóa danh sách phiếu, tùy chọn lọc adaptive các frame nhòe trước khi bầu."""
-        entries: List[Tuple[str, float, str, float, float]] = []
+    ) -> List[Tuple[str, float, str, float, Optional[str]]]:
+        """Chuẩn hóa danh sách phiếu, tùy chọn lọc adaptive các frame nhòe trước khi bầu.
+
+        Trả về tuple (plate_number, confidence, plate_color, weight, frame_key).
+        """
+        entries: List[Tuple[str, float, str, float, float, Optional[str]]] = []
         for idx, (plate_number, confidence, plate_color) in enumerate(self.plate_votes):
             conf = float(confidence)
             sharp = (
@@ -127,28 +158,58 @@ class TrackedVehicle:
                 if idx < len(self.plate_vote_weights)
                 else conf
             )
-            entries.append((plate_number, conf, plate_color, weight, sharp))
+            frame_key = (
+                self.plate_vote_frame_keys[idx]
+                if idx < len(self.plate_vote_frame_keys)
+                else None
+            )
+            entries.append((plate_number, conf, plate_color, weight, sharp, frame_key))
 
         if not use_sharpness_filter or not entries:
-            return [(p, c, col, w) for p, c, col, w, _ in entries]
+            return [(p, c, col, w, fk) for p, c, col, w, _s, fk in entries]
 
-        max_sharp = max(s for _, _, _, _, s in entries)
+        max_sharp = max(s for _, _, _, _, s, _ in entries)
         if max_sharp <= 0.0:
-            return [(p, c, col, w) for p, c, col, w, _ in entries]
+            return [(p, c, col, w, fk) for p, c, col, w, _s, fk in entries]
 
         threshold = max_sharp * max(0.05, min(float(sharp_filter_ratio), 0.95))
         sharp_subset = [item for item in entries if item[4] >= threshold]
         if len(sharp_subset) < max(1, int(sharp_filter_min_frames)):
             # Khi track chưa có đủ frame nét hơn ngưỡng, giữ toàn bộ phiếu nhưng tăng trọng số frame nét hơn.
             return [
-                (p, c, col, w * (1.0 + s / max(1.0, max_sharp)))
-                for p, c, col, w, s in entries
+                (p, c, col, w * (1.0 + s / max(1.0, max_sharp)), fk)
+                for p, c, col, w, s, fk in entries
             ]
 
         return [
-            (p, c, col, w * (1.0 + s / max(1.0, max_sharp)))
-            for p, c, col, w, s in sharp_subset
+            (p, c, col, w * (1.0 + s / max(1.0, max_sharp)), fk)
+            for p, c, col, w, s, fk in sharp_subset
         ]
+
+    @staticmethod
+    def _dedupe_votes_by_frame(
+        active_votes: List[Tuple[str, float, str, float, Optional[str]]],
+    ) -> List[Tuple[str, float, str, float, Optional[str]]]:
+        """FR-P2-05: mỗi frame_key chỉ được tính MỘT phiếu (giữ phiếu conf cao nhất).
+
+        Phiếu cũ không gắn frame_key (None) vẫn đếm riêng để tương thích cuộc gọi cũ;
+        pipeline luôn truyền frame_key nên không có đường lọt dedup.
+        """
+        deduped: List[Tuple[str, float, str, float, Optional[str]]] = []
+        seen_index: Dict[str, int] = {}
+        for vote in active_votes:
+            frame_key = vote[4]
+            if frame_key is None:
+                deduped.append(vote)
+                continue
+            if frame_key in seen_index:
+                idx = seen_index[frame_key]
+                if float(vote[1]) > float(deduped[idx][1]):
+                    deduped[idx] = vote
+                continue
+            seen_index[frame_key] = len(deduped)
+            deduped.append(vote)
+        return deduped
 
     def get_best_candidate_plate(
         self,
@@ -164,7 +225,7 @@ class TrackedVehicle:
         )
         if active_votes:
             grouped: Dict[str, Dict] = {}
-            for plate_number, confidence, plate_color, weight in active_votes:
+            for plate_number, confidence, plate_color, weight, _frame_key in active_votes:
                 entry = grouped.setdefault(
                     plate_number,
                     {"confs": [], "weights": [], "colors": {}},
@@ -207,8 +268,17 @@ class TrackedVehicle:
         use_sharpness_filter: bool = False,
         sharp_filter_ratio: float = 0.55,
         sharp_filter_min_frames: int = 3,
+        min_avg_conf: float = 0.78,
+        min_weighted_score: Optional[float] = None,
     ) -> Optional[Dict]:
-        """Trả về biển số đồng thuận nếu đạt đủ số phiếu tối thiểu (ưu tiên trọng số độ nét)."""
+        """Trả về biển số đồng thuận nếu đạt đủ số phiếu + SÀN TIN CẬY (FR-P2-05).
+
+        - Mỗi frame_key chỉ tính 1 phiếu (cùng frame lặp lại không đủ 2 phiếu).
+        - avg_conf >= min_avg_conf (mặc định 0.78) và
+          weighted_score >= min_weighted_score (mặc định min_votes * min_avg_conf).
+        - Char-consensus trong trigger zone cũng giữ sàn min_avg_conf và chỉ đếm
+          frame khác nhau.
+        """
         if not self.plate_votes:
             return None
 
@@ -217,9 +287,16 @@ class TrackedVehicle:
             sharp_filter_ratio=sharp_filter_ratio,
             sharp_filter_min_frames=sharp_filter_min_frames,
         )
+        active_votes = self._dedupe_votes_by_frame(active_votes)
+        avg_floor = float(min_avg_conf)
+        weighted_floor = (
+            float(min_weighted_score)
+            if min_weighted_score is not None
+            else float(min_votes) * avg_floor
+        )
 
         grouped: Dict[str, Dict] = {}
-        for plate_number, confidence, plate_color, weight in active_votes:
+        for plate_number, confidence, plate_color, weight, _frame_key in active_votes:
             entry = grouped.setdefault(
                 plate_number,
                 {"confs": [], "weights": [], "colors": {}},
@@ -231,11 +308,15 @@ class TrackedVehicle:
         candidates = []
         for plate_number, data in grouped.items():
             count = len(data["confs"])
-            if count >= min_votes:
-                avg_conf = sum(data["confs"]) / count
-                weighted_score = sum(data["weights"])
-                best_color = max(data["colors"].items(), key=lambda item: item[1])[0]
-                candidates.append((count, weighted_score, avg_conf, plate_number, best_color))
+            if count < min_votes:
+                continue
+            avg_conf = sum(data["confs"]) / count
+            weighted_score = sum(data["weights"])
+            # Sàn tin cậy: 2 phiếu 0.41/0.42 (dù khác frame) KHÔNG đủ chốt biển/mở barie.
+            if avg_conf < avg_floor or weighted_score < weighted_floor:
+                continue
+            best_color = max(data["colors"].items(), key=lambda item: item[1])[0]
+            candidates.append((count, weighted_score, avg_conf, plate_number, best_color))
 
         if candidates:
             candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
@@ -254,7 +335,7 @@ class TrackedVehicle:
         min_char_votes = max(3, min_votes + 1)
         high_votes = [
             (p, float(c), col, float(w))
-            for p, c, col, w in active_votes
+            for p, c, col, w, _frame_key in active_votes
             if float(c) >= 0.65 and p
         ]
         if len(high_votes) < min_char_votes:
@@ -293,7 +374,9 @@ class TrackedVehicle:
 
         assembled = "".join(assembled_chars)
         avg_conf = sum(item[1] for item in group_votes) / float(len(group_votes))
-        if avg_conf < 0.72:
+        if avg_conf < avg_floor:
+            return None
+        if sum(item[3] for item in group_votes) < weighted_floor:
             return None
 
         parsed = PlateParser().parse([assembled])
@@ -345,10 +428,15 @@ class TrackedVehicle:
         return True
 
     def is_retreating(self, frame_height: int, margin_ratio: float = 0.06) -> bool:
-        """Tra ve True neu xe di lui ro ret len tren (ra xa cong) qua nguong margin_ratio."""
+        """True nếu xe đã lùi rõ so với mốc tiến sâu nhất (max_anchor_y) của track.
+
+        FR-P2-09 (C-14): KHÔNG so với first_anchor_y nữa — xe 400→600→520 đã tiến rồi
+        lùi vẫn phải bị coi là retreating (last 520 < max 600 - margin), tránh mở barie
+        cho xe đang lùi ra khỏi vùng kích hoạt.
+        """
         if self.hits < 3 or frame_height <= 0:
             return False
-        return (self.last_anchor_y - self.first_anchor_y) < -(float(frame_height) * float(margin_ratio))
+        return (self.max_anchor_y - self.last_anchor_y) > (float(frame_height) * float(margin_ratio))
 
     def is_advancing(self, frame_height: int, min_forward_ratio: float = 0.025) -> bool:
         """True nếu xe đã tiến về phía barie đủ ngưỡng (dùng mốc sâu nhất max_anchor_y).

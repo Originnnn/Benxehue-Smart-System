@@ -360,6 +360,7 @@ class TestAlprPipelineEndToEnd(unittest.TestCase):
                 camera_code="CAM_IN_TEST",
                 gate_type="in",
                 snapshots_dir=tmpdir,
+                enable_roi=False,
             )
             pipeline.detector.is_mock = True  # Đảm bảo chế độ mock cho ca kiểm thử giả lập
             dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
@@ -397,6 +398,7 @@ class TestAlprPipelineEndToEnd(unittest.TestCase):
                 camera_code="CAM_IN_TEST",
                 gate_type="in",
                 snapshots_dir=tmpdir,
+                enable_roi=False,
                 min_votes=2,
                 min_ocr_conf=0.40,
                 send_api=False,
@@ -430,11 +432,13 @@ class TestAlprPipelineEndToEnd(unittest.TestCase):
             with patch.object(pipeline.detector, "detect", return_value=det_output), \
                  patch.object(pipeline.ocr_engine, "recognize", side_effect=ocr_sequence), \
                  patch.object(pipeline, "send_to_laravel") as mock_send:
-                ev1 = pipeline.process_frame(dummy_frame)
-                ev2 = pipeline.process_frame(dummy_frame)
-                ev3 = pipeline.process_frame(dummy_frame)
-                ev4 = pipeline.process_frame(dummy_frame)
-                ev5 = pipeline.process_frame(dummy_frame)
+                # FR-P2-05: frame_key = frame_ts + hash nội dung frame -> mỗi frame có
+                # định danh riêng; cùng frame lặp lại sẽ không được tính 2 phiếu.
+                ev1 = pipeline.process_frame(dummy_frame, frame_ts=1.0)
+                ev2 = pipeline.process_frame(dummy_frame, frame_ts=1.2)
+                ev3 = pipeline.process_frame(dummy_frame, frame_ts=1.4)
+                ev4 = pipeline.process_frame(dummy_frame, frame_ts=1.6)
+                ev5 = pipeline.process_frame(dummy_frame, frame_ts=1.8)
 
                 mock_send.assert_not_called()
 
@@ -561,13 +565,16 @@ class TestRtspStreamBridge(unittest.TestCase):
         srv_thread.start()
 
         try:
-            # 1. /health
+            # 1. /health — reader chưa có frame => last_frame_ts/age_seconds null
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 health = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(health["status"], "ok")
                 self.assertIn("CAM_IN_01", health["cameras"])
                 self.assertIn("CAM_OUT_01", health["cameras"])
+                self.assertIn("last_frame_ts", health["cameras"]["CAM_IN_01"])
+                self.assertIsNone(health["cameras"]["CAM_IN_01"]["last_frame_ts"])
+                self.assertIsNone(health["cameras"]["CAM_IN_01"]["age_seconds"])
 
             # 2. OPTIONS CORS preflight
             req_opt = urllib.request.Request(f"http://127.0.0.1:{port}/health", method="OPTIONS")
@@ -575,17 +582,22 @@ class TestRtspStreamBridge(unittest.TestCase):
                 self.assertEqual(resp.status, 204)
                 self.assertEqual(resp.headers.get("Access-Control-Allow-Origin"), "*")
 
-            # 3. HEAD /snapshot/CAM_IN_01 & GET /snapshot/CAM_IN_01
+            # 3. Camera offline: /snapshot và /stream phải 503, KHÔNG trả ảnh trạng thái 200
             req_head = urllib.request.Request(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", method="HEAD")
-            with urllib.request.urlopen(req_head, timeout=3) as resp:
-                self.assertEqual(resp.status, 200)
-                self.assertEqual(resp.headers.get("Content-Type"), "image/jpeg")
-                self.assertEqual(resp.read(), b"")
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req_head, timeout=3)
+            self.assertEqual(ctx.exception.code, 503)
+            ctx.exception.close()
 
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3) as resp:
-                self.assertEqual(resp.status, 200)
-                jpg = resp.read()
-                self.assertTrue(jpg.startswith(b"\xff\xd8"))
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3)
+            self.assertEqual(ctx.exception.code, 503)
+            ctx.exception.close()
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/stream/CAM_IN_01?v=1", timeout=3)
+            self.assertEqual(ctx.exception.code, 503)
+            ctx.exception.close()
 
             # 4. 404 on unknown camera
             with self.assertRaises(urllib.error.HTTPError) as ctx:
@@ -593,7 +605,27 @@ class TestRtspStreamBridge(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 404)
             ctx.exception.close()
 
-            # 5. MJPEG /stream/CAM_IN_01
+            # 5. Camera có frame mới: snapshot 200 kèm X-Frame-Timestamp + ETag; /stream phát MJPEG thật
+            import time
+            live_reader = registry.readers["CAM_IN_01"]
+            live_reader._running = True
+            live_reader.grabbed = True
+            live_reader.frame = np.full((48, 64, 3), 60, dtype=np.uint8)
+            live_reader.last_frame_time = time.time()
+
+            req_head_live = urllib.request.Request(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", method="HEAD")
+            with urllib.request.urlopen(req_head_live, timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "image/jpeg")
+                self.assertTrue(resp.headers.get("X-Frame-Timestamp"))
+                self.assertTrue(resp.headers.get("ETag"))
+                self.assertEqual(resp.read(), b"")
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                jpg = resp.read()
+                self.assertTrue(jpg.startswith(b"\xff\xd8"))
+
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream/CAM_IN_01?v=1", timeout=3) as resp:
                 self.assertEqual(resp.status, 200)
                 self.assertIn("multipart/x-mixed-replace", resp.headers.get("Content-Type", ""))
@@ -770,6 +802,7 @@ class TestRtspStreamBridge(unittest.TestCase):
         registry = CameraStreamRegistry(configs)
         r = RTSPStreamReader(rtsp_url=configs["CAM_IN_01"]["rtsp_url"], camera_name="CAM_IN_01")
         clean_frame = np.full((360, 640, 3), 80, dtype=np.uint8)
+        r._running = True
         r.grabbed = True
         r.frame = clean_frame
         r.last_frame_time = time.time()
@@ -998,13 +1031,13 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             # Frame 3: crosses into trigger zone (y2=380 >= 350) even without plate match -> emits immediately without extra OCR
             with patch.object(pipeline.detector, "detect", side_effect=[make_det(150, 260), make_det(160, 290), make_det(200, 380, with_plate=False)]), \
                  patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok) as mock_ocr:
-                ev1 = pipeline.process_frame(frame)
-                ev2 = pipeline.process_frame(frame)
+                ev1 = pipeline.process_frame(frame, frame_ts=1.0)
+                ev2 = pipeline.process_frame(frame, frame_ts=1.2)
                 self.assertEqual(ev1, [])
                 self.assertEqual(ev2, [])
                 self.assertEqual(pipeline.tracker.tracks[0].pre_read_plate, "29H89187")
 
-                ev3 = pipeline.process_frame(frame)
+                ev3 = pipeline.process_frame(frame, frame_ts=1.4)
                 self.assertEqual(len(ev3), 1)
                 self.assertEqual(ev3[0]["detected_plate"], "29H89187")
                 self.assertEqual(mock_ocr.call_count, 2)
@@ -1017,7 +1050,6 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
                 trigger_zone=zone.trigger_zone,
                 min_plate_width_ratio=zone.min_plate_width_ratio,
                 min_plate_height_ratio=zone.min_plate_height_ratio,
-                high_conf_fast_trigger=0.95,
                 reject_retreating=True,
                 retreat_margin_ratio=0.06,
             )
@@ -1033,9 +1065,9 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             pipeline2.detector.is_mock = False
             with patch.object(pipeline2.detector, "detect", side_effect=[make_det(250, 450), make_det(210, 405), make_det(170, 360)]), \
                  patch.object(pipeline2.ocr_engine, "recognize", return_value=ocr_ok):
-                self.assertEqual(pipeline2.process_frame(frame), [])
-                self.assertEqual(pipeline2.process_frame(frame), [])
-                self.assertEqual(pipeline2.process_frame(frame), [])
+                self.assertEqual(pipeline2.process_frame(frame, frame_ts=1.0), [])
+                self.assertEqual(pipeline2.process_frame(frame, frame_ts=1.5), [])
+                self.assertEqual(pipeline2.process_frame(frame, frame_ts=2.0), [])
 
             # Near-duplicate optical-confusion dedup guard within dedup_seconds
             pipeline_dedup = AlprPipeline(
@@ -1829,6 +1861,8 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
 
             self.assertIn("X-Gate-Timestamp", captured_headers)
             self.assertTrue(captured_headers.get("X-Gate-Signature", "").startswith("sha256="))
+            self.assertIn("X-Gate-Nonce", captured_headers)
+            self.assertNotIn("X-Gate-Api-Key", captured_headers)
 
             from contextlib import closing
             with closing(sqlite3.connect(db_path)) as conn:
@@ -1856,11 +1890,20 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
                 )
                 conn.commit()
 
-            res = resolver.resolve_offline(epc_code="E2000017221101441890ABCD", gate_type="in")
+            res = resolver.resolve_offline(
+                epc_code="E2000017221101441890ABCD", gate_type="in", rssi=-60.0
+            )
             self.assertEqual(res["action"], "OPEN_BARRIER")
 
+            with closing(sqlite3.connect(db_path)) as conn:
+                event_uuid = conn.execute(
+                    "SELECT event_uuid FROM buffered_events ORDER BY id ASC LIMIT 1"
+                ).fetchone()[0]
+
             ok_resp = MagicMock(status_code=200)
-            ok_resp.json.return_value = {"data": {"synced_count": 1, "skipped_count": 0}}
+            ok_resp.json.return_value = {
+                "data": {"synced": [{"event_uuid": event_uuid}], "skipped": [], "errors": []}
+            }
             with patch("edge_offline_resolver.requests.post", return_value=ok_resp):
                 resolver.start_background_sync(server_base_url="http://127.0.0.1:8000", sync_interval=0.05)
                 time.sleep(0.25)
@@ -1960,7 +2003,9 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             self.assertTrue(ok, msg)
             self.assertEqual([row[0] for row in self._whitelist_rows(db_path)], ["TAGKEEP000000000000000001"])
 
-            res = resolver.resolve_offline(epc_code="TAGREVOKED0000000000000001", gate_type="in")
+            res = resolver.resolve_offline(
+                epc_code="TAGREVOKED0000000000000001", gate_type="in", rssi=-60.0
+            )
             self.assertEqual(res["action"], "DENY")
             self.assertEqual(res["decision"], "DENY_UNKNOWN")
             self.assertEqual(self._buffered_event_count(db_path), 0)
@@ -2059,7 +2104,9 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             stale_ts = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
             self._seed_whitelist_row(db_path, "E2000017221101441890ABCD", "75B54321", stale_ts)
 
-            res = resolver.resolve_offline(epc_code="E2000017221101441890ABCD", gate_type="in")
+            res = resolver.resolve_offline(
+                epc_code="E2000017221101441890ABCD", gate_type="in", rssi=-60.0
+            )
 
             self.assertEqual(res["action"], "DENY")
             self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
@@ -2082,7 +2129,9 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
                         bad_ts,
                     )
 
-                    res = resolver.resolve_offline(epc_code=f"E2000017221101441890AB{idx:02d}", gate_type="in")
+                    res = resolver.resolve_offline(
+                        epc_code=f"E2000017221101441890AB{idx:02d}", gate_type="in", rssi=-60.0
+                    )
 
                     self.assertEqual(res["action"], "DENY")
                     self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
@@ -2108,12 +2157,16 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
                 "75B60001",
                 (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),
             )
-            res = resolver.resolve_offline(epc_code="E2000017221101441890ENV1", gate_type="in")
+            res = resolver.resolve_offline(
+                epc_code="E2000017221101441890ENV1", gate_type="in", rssi=-60.0
+            )
             self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
             self.assertEqual(self._buffered_event_count(db_path), 0)
 
             self._seed_whitelist_row(db_path, "E2000017221101441890ENV1", "75B60001", datetime.now(timezone.utc).isoformat())
-            fresh = resolver.resolve_offline(epc_code="E2000017221101441890ENV1", gate_type="in")
+            fresh = resolver.resolve_offline(
+                epc_code="E2000017221101441890ENV1", gate_type="in", rssi=-60.0
+            )
             self.assertEqual(fresh["action"], "OPEN_BARRIER")
             self.assertEqual(self._buffered_event_count(db_path), 1)
 
@@ -3101,7 +3154,13 @@ class TestMainLiveLoopFatalErrorPropagation(unittest.TestCase):
 
         fake_pipeline = MagicMock()
         fake_pipeline.send_api = True
-        fake_pipeline._http.get.return_value = MagicMock(status_code=200, content=self._jpeg_bytes())
+        fake_pipeline.frame_max_age_sec = 5.0
+        import time as _time
+        fake_pipeline._http.get.return_value = MagicMock(
+            status_code=200,
+            content=self._jpeg_bytes(),
+            headers={"ETag": '"frame-1"', "X-Frame-Timestamp": str(_time.time())},
+        )
         fake_pipeline._request_proxies.return_value = None
         fake_pipeline.process_frame.side_effect = RuntimeError("fatal detect error CAM_IN_01")
 
@@ -3405,7 +3464,7 @@ class TestStationaryFallback(unittest.TestCase):
             camera_code="CAM_STAT",
             enabled=True,
             detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-            trigger_zone=[[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.55], [1.0, 0.55], [1.0, 1.0], [0.0, 1.0]],
             min_plate_width_ratio=0.02,
             min_plate_height_ratio=0.01,
             require_forward_motion=True,
@@ -3775,12 +3834,19 @@ class TestNoFakePlateCropAndExitRemnant(unittest.TestCase):
             self.assertIsNone(late_edge_events[0]["raw_bbox"])
 
     def test_different_vehicle_class_at_edge_is_not_remnant(self):
-        """Hồi quy CAM_IN_01 t=80.4s: xe TẢI khác class không được coi là tàn dư của xe con vừa chốt biển.
+        """Hồi quy CAM_IN_01 t=80.4s: xe TẢI thật đi vào từ mép phải không bị coi là tàn dư.
 
-        HEAD từng phát UNVERIFIED cho xe tải thật này; guard cũ chỉ dựa vào cửa sổ 8s + chạm mép
-        nên chặn oan (mất sự kiện của xe thật). Guard mới yêu cầu cùng class phương tiện.
+        Track tải mô phỏng track 6 thực địa (x1 giảm dần khi tiến vào làn) — không overlap,
+        không kề sát quỹ đạo xe con vừa chốt biển -> vẫn phải phát UNVERIFIED. Từ FR-P2-09
+        guard remnant dựa trên overlap/quỹ đạo thật, KHÔNG còn dựa vào class+time.
         """
-        truck_bbox = [534, 80, 1265, 640]  # cắt sát mép phải/đáy khung hình
+        truck_steps = [
+            (102.0, [1138, 87, 1279, 443]),
+            (102.2, [1090, 110, 1279, 470]),
+            (102.4, [1050, 120, 1279, 500]),
+            (102.6, [1010, 130, 1279, 530]),
+            (102.8, [980, 140, 1279, 560]),
+        ]
         named_steps = [
             ("named", [180, 150, 480, 380], 100.0),
             ("named", [180, 150, 480, 430], 100.5),
@@ -3791,20 +3857,19 @@ class TestNoFakePlateCropAndExitRemnant(unittest.TestCase):
             named_events = [ev for step in self._run_sequence(pipeline, named_steps) for ev in step]
             self.assertEqual([ev["detected_plate"] for ev in named_events], ["75H05705"])
             self.assertEqual(pipeline._last_named_emit_ts, 100.5)
-            self.assertEqual(pipeline._last_named_emit_class, "car")
 
-            def run_truck_frames(timestamps):
+            def run_truck_steps(steps):
                 produced = []
-                for frame_ts in timestamps:
+                for frame_ts, tb in steps:
                     frame = self._frame()
-                    vehicle = self._vehicle(frame, truck_bbox)
+                    vehicle = self._vehicle(frame, tb)
                     vehicle["class_name"] = "truck"
                     detection = {"vehicles": [vehicle], "plates": [], "matches": []}
                     with patch.object(pipeline.detector, "detect", return_value=detection):
                         produced.extend(pipeline.process_frame(frame, frame_ts=frame_ts))
                 return produced
 
-            events = run_truck_frames([102.0, 102.2])
+            events = run_truck_steps(truck_steps[:2])
             truck_track = next(
                 t for t in pipeline.tracker.tracks if t.bbox[2] >= 0.98 * self.FRAME_W
             )
@@ -3813,11 +3878,10 @@ class TestNoFakePlateCropAndExitRemnant(unittest.TestCase):
                 pipeline._is_departing_exit_remnant(
                     truck_track, truck_track.bbox, self.FRAME_W, self.FRAME_H, 102.2
                 ),
-                "Xe khác class trong cửa sổ 8s không được coi là tàn dư",
+                "Xe tải thật ở mép phải không overlap/quỹ đạo thì không phải tàn dư",
             )
-            self.assertIsNone(truck_track.emitted_plate)
 
-            events.extend(run_truck_frames([102.4, 102.6, 102.8]))
+            events.extend(run_truck_steps(truck_steps[2:]))
             self.assertEqual([ev["detected_plate"] for ev in events], ["UNVERIFIED"])
             self.assertEqual(events[0]["vehicle_type"], "truck")
 
@@ -4530,6 +4594,1052 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, msg=f"{name}: {(proc.stderr or '')[-800:]}")
 
 
+class TestPhase2AiSafety(unittest.TestCase):
+    """P2-F (FR-P2-06, FR-P2-08.4, FR-P2-10.3, FR-P2-10.4): frame freshness/camera health,
+    HMAC client theo protocol ts.nonce.raw_body, ROI fail-fast, dead-letter 4xx + event_id."""
+
+    UUID4_RE = r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+
+    @staticmethod
+    def _jpeg_bytes(fill: int = 40) -> bytes:
+        import cv2
+
+        frame = np.full((48, 64, 3), fill, dtype=np.uint8)
+        ok, buf = cv2.imencode(".jpg", frame)
+        assert ok
+        return buf.tobytes()
+
+    @staticmethod
+    def _start_stream_server(registry):
+        import threading
+        from stream_server import ReusableThreadingHTTPServer, make_handler
+
+        shutdown_event = threading.Event()
+        server = ReusableThreadingHTTPServer(
+            ("127.0.0.1", 0), make_handler(registry, target_fps=15.0, shutdown_event=shutdown_event)
+        )
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread, shutdown_event
+
+    @staticmethod
+    def _stop_stream_server(server, thread, shutdown_event):
+        shutdown_event.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+    @staticmethod
+    def _live_reader(camera_code: str, fill: int = 80, age: float = 0.2):
+        import time
+        from stream_reader import RTSPStreamReader
+
+        reader = RTSPStreamReader(
+            rtsp_url="rtsp://admin:%40Admin123@192.168.1.12:554/unused", camera_name=camera_code
+        )
+        reader._running = True
+        reader.grabbed = True
+        reader.frame = np.full((48, 64, 3), fill, dtype=np.uint8)
+        reader.last_frame_time = time.time() - age
+        return reader
+
+    @staticmethod
+    def _stream_config(camera_code: str = "CAM_IN_01") -> Dict:
+        return {
+            camera_code: {
+                "gate_type": "in",
+                "ip_address": "192.168.1.12",
+                "rtsp_url": "rtsp://admin:%40Admin123@192.168.1.12:554/unused",
+            }
+        }
+
+    @staticmethod
+    def _count_rows(db_path: str, table: str) -> int:
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            return int(conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+    @staticmethod
+    def _bare_pipeline(camera_code="CAM_SAFETY_HMAC", api_key="shared-secret-key"):
+        p = AlprPipeline.__new__(AlprPipeline)
+        p.camera_code = camera_code
+        p.api_key = api_key
+        return p
+
+    def _make_offline_pipeline(self, tmpdir: str, **kwargs) -> AlprPipeline:
+        return AlprPipeline(
+            camera_code="CAM_SAFETY_DLQ",
+            gate_type="in",
+            snapshots_dir=tmpdir,
+            send_api=True,
+            enable_roi=False,
+            offline_queue_db=os.path.join(tmpdir, "safety_dlq.db"),
+            **kwargs,
+        )
+
+    # ------------------------------------------------------------------
+    # FR-P2-06 — frame freshness & camera health (stream_server)
+    # ------------------------------------------------------------------
+    def test_stream_snapshot_timestamp_etag_headers_and_health_age(self):
+        import json
+        import time
+        import urllib.request
+        from stream_server import CameraStreamRegistry
+
+        configs = self._stream_config()
+        registry = CameraStreamRegistry(configs)
+        reader = self._live_reader("CAM_IN_01", fill=80, age=0.25)
+        registry.readers["CAM_IN_01"] = reader
+
+        server, thread, shutdown_event = self._start_stream_server(registry)
+        port = server.server_address[1]
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+                health = json.loads(resp.read().decode("utf-8"))
+            cam = health["cameras"]["CAM_IN_01"]
+            self.assertIn("last_frame_ts", cam)
+            self.assertIn("age_seconds", cam)
+            self.assertAlmostEqual(cam["last_frame_ts"], reader.last_frame_time, places=2)
+            self.assertGreaterEqual(cam["age_seconds"], 0.2)
+            self.assertLess(cam["age_seconds"], 3.0)
+            self.assertTrue(cam["is_healthy"])
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "image/jpeg")
+                ts_header = resp.headers.get("X-Frame-Timestamp")
+                etag1 = resp.headers.get("ETag")
+                self.assertIsNotNone(ts_header)
+                self.assertAlmostEqual(float(ts_header), reader.last_frame_time, places=2)
+                self.assertTrue(etag1)
+                jpg1 = resp.read()
+                self.assertTrue(jpg1.startswith(b"\xff\xd8"))
+
+            # Cùng frame (cùng ETag) -> ETag ổn định; frame mới -> ETag đổi.
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3) as resp:
+                self.assertEqual(resp.headers.get("ETag"), etag1)
+                resp.read()
+
+            reader.frame = np.full((48, 64, 3), 200, dtype=np.uint8)
+            reader.last_frame_time = time.time()
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_IN_01", timeout=3) as resp:
+                etag2 = resp.headers.get("ETag")
+                self.assertTrue(etag2)
+                self.assertNotEqual(etag2, etag1)
+                resp.read()
+        finally:
+            self._stop_stream_server(server, thread, shutdown_event)
+
+    def test_stream_snapshot_and_stream_return_503_when_camera_offline_or_stale(self):
+        import json
+        import urllib.error
+        import urllib.request
+        from stream_reader import RTSPStreamReader
+        from stream_server import CameraStreamRegistry
+
+        configs = self._stream_config()
+        configs["CAM_OUT_01"] = dict(configs["CAM_IN_01"], gate_type="out")
+        registry = CameraStreamRegistry(configs)
+        offline = RTSPStreamReader(rtsp_url=configs["CAM_IN_01"]["rtsp_url"], camera_name="CAM_IN_01")
+        registry.readers["CAM_IN_01"] = offline
+        stale = self._live_reader("CAM_OUT_01", fill=120, age=10.0)
+        registry.readers["CAM_OUT_01"] = stale
+
+        server, thread, shutdown_event = self._start_stream_server(registry)
+        port = server.server_address[1]
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3) as resp:
+                health = json.loads(resp.read().decode("utf-8"))
+            off_cam = health["cameras"]["CAM_IN_01"]
+            self.assertIsNone(off_cam["last_frame_ts"])
+            self.assertIsNone(off_cam["age_seconds"])
+            self.assertFalse(off_cam["is_alive"])
+
+            stale_cam = health["cameras"]["CAM_OUT_01"]
+            self.assertTrue(stale_cam["is_alive"])
+            self.assertFalse(stale_cam["is_healthy"])
+            self.assertGreaterEqual(stale_cam["age_seconds"], 5.0)
+
+            for code in ("CAM_IN_01", "CAM_OUT_01"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/{code}", timeout=3)
+                err = ctx.exception
+                self.assertEqual(err.code, 503)
+                body = err.read().decode("utf-8", errors="replace")
+                self.assertEqual(err.headers.get("Content-Type", "").split(";")[0], "application/json")
+                self.assertIn("camera_offline", body)
+                err.close()
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/stream/CAM_IN_01", timeout=3)
+            self.assertEqual(ctx.exception.code, 503)
+            ctx.exception.close()
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot/CAM_UNKNOWN", timeout=3)
+            self.assertEqual(ctx.exception.code, 404)
+            ctx.exception.close()
+        finally:
+            self._stop_stream_server(server, thread, shutdown_event)
+
+    def test_http_snapshot_guard_rejects_duplicate_stale_and_missing_timestamp(self):
+        import time
+        from types import SimpleNamespace
+        from alpr_pipeline import _consume_http_snapshot_response
+
+        jpeg = self._jpeg_bytes(40)
+        now = time.time()
+        resp = SimpleNamespace(
+            status_code=200, content=jpeg,
+            headers={"ETag": '"e1"', "X-Frame-Timestamp": f"{now:.3f}"},
+        )
+        frame, frame_ts, etag, state = _consume_http_snapshot_response(resp, None, now=now, max_age_sec=5.0)
+        self.assertEqual(state, "ok")
+        self.assertIsNotNone(frame)
+        self.assertAlmostEqual(frame_ts, now, places=2)
+        self.assertEqual(etag, '"e1"')
+
+        # ETag trùng -> bỏ qua dù timestamp mới.
+        resp_dup = SimpleNamespace(
+            status_code=200, content=jpeg,
+            headers={"ETag": '"e1"', "X-Frame-Timestamp": str(now + 0.1)},
+        )
+        f, ts, et, st = _consume_http_snapshot_response(resp_dup, etag, now=now + 0.1, max_age_sec=5.0)
+        self.assertIsNone(f)
+        self.assertEqual(st, "duplicate_etag")
+        self.assertEqual(et, etag)
+
+        # Quá tuổi (>5s) -> bỏ.
+        resp_stale = SimpleNamespace(
+            status_code=200, content=jpeg,
+            headers={"ETag": '"e2"', "X-Frame-Timestamp": str(now - 6.0)},
+        )
+        f, ts, et, st = _consume_http_snapshot_response(resp_stale, etag, now=now, max_age_sec=5.0)
+        self.assertIsNone(f)
+        self.assertEqual(st, "stale_frame")
+
+        # Thiếu timestamp -> bỏ (không thể xác minh độ mới).
+        resp_no_ts = SimpleNamespace(status_code=200, content=jpeg, headers={"ETag": '"e3"'})
+        f, ts, et, st = _consume_http_snapshot_response(resp_no_ts, etag, now=now, max_age_sec=5.0)
+        self.assertIsNone(f)
+        self.assertEqual(st, "missing_timestamp")
+
+        # 503 camera offline -> bỏ, giữ last_etag.
+        resp_503 = SimpleNamespace(
+            status_code=503, content=b'{"error":"camera_offline"}', headers={}
+        )
+        f, ts, et, st = _consume_http_snapshot_response(resp_503, etag, now=now, max_age_sec=5.0)
+        self.assertIsNone(f)
+        self.assertEqual(st, "http_503")
+        self.assertEqual(et, etag)
+
+    def test_http_live_loop_skips_dup_stale_marks_offline_and_passes_frame_ts(self):
+        import time
+        import requests
+        import alpr_pipeline
+
+        class _StopMainLoop(Exception):
+            pass
+
+        class _Resp:
+            def __init__(self, status_code=200, content=b"", headers=None):
+                self.status_code = status_code
+                self.content = content
+                self.headers = headers or {}
+
+        class _FakePipeline:
+            def __init__(self, responses):
+                self._responses = responses
+                self.send_api = False
+                self.frame_max_age_sec = 5.0
+                self.processed = []
+                self.offline_marks = 0
+                outer = self
+
+                class _Http:
+                    def get(self, *args, **kwargs):
+                        if not outer._responses:
+                            raise _StopMainLoop()
+                        item = outer._responses.pop(0)
+                        if isinstance(item, Exception):
+                            raise item
+                        return item
+
+                self._http = _Http()
+
+            def process_frame(self, frame, frame_ts=None):
+                self.processed.append(frame_ts)
+                return []
+
+            def _note_camera_unavailable(self):
+                self.offline_marks += 1
+
+            def _request_proxies(self, url):
+                return None
+
+            def stop_offline_flush_worker(self):
+                return None
+
+        now = time.time()
+        jpeg_a = self._jpeg_bytes(40)
+        jpeg_b = self._jpeg_bytes(210)
+        responses = [
+            _Resp(200, jpeg_a, {"ETag": '"e1"', "X-Frame-Timestamp": f"{now:.3f}"}),
+            _Resp(200, jpeg_a, {"ETag": '"e1"', "X-Frame-Timestamp": f"{now + 0.05:.3f}"}),
+            _Resp(200, jpeg_a, {"ETag": '"e2"', "X-Frame-Timestamp": f"{now - 10.0:.3f}"}),
+            _Resp(200, jpeg_a, {"ETag": '"e3"'}),
+            _Resp(503, b'{"error": "camera_offline"}', {}),
+            requests.exceptions.ConnectionError("snapshot down"),
+            _Resp(200, jpeg_b, {"ETag": '"e4"', "X-Frame-Timestamp": f"{now + 0.1:.3f}"}),
+        ]
+        fake = _FakePipeline(responses)
+
+        with patch.object(alpr_pipeline, "AlprPipeline", return_value=fake), \
+             patch.object(sys, "argv", [
+                 "alpr_pipeline.py",
+                 "--stream-url", "http://127.0.0.1:9/snapshot/CAM_IN_01",
+                 "--no-overlay", "--interval", "0.05",
+             ]):
+            with self.assertRaises(_StopMainLoop):
+                alpr_pipeline.main()
+
+        self.assertEqual(len(fake.processed), 2)
+        self.assertAlmostEqual(fake.processed[0], now, places=2)
+        self.assertAlmostEqual(fake.processed[1], now + 0.1, places=2)
+        self.assertEqual(fake.offline_marks, 2)  # 503 + RequestException
+
+    def test_camera_offline_resets_lane_continuity_and_never_clears_as_empty(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from roi_zone import GateZoneConfig
+
+        p = AlprPipeline.__new__(AlprPipeline)
+        p.camera_code = "CAM_OUT_01"
+        p.gate_type = "out"
+        p.lane_state_enabled = True
+        p.lane_clear_seconds = 3.0
+        p.lane_state_url = "http://127.0.0.1:8000/api/v1/camera/lane-state"
+        p.zone_config = GateZoneConfig(
+            camera_code="CAM_OUT_01",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            clearance_zone=[[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]],
+        )
+        p._mock_forced = False
+        p.detector = SimpleNamespace(is_mock=False)
+        p.ocr_engine = SimpleNamespace(is_mock=False, backend_name="fast_plate_ocr")
+        p._lane_state = "unknown"
+        p._lane_empty_since = None
+        p._lane_last_measure_ts = None
+        p._lane_state_post_count = 0
+        p._lane_state_error_count = 0
+        p._send_lane_state = MagicMock(return_value=True)
+
+        vehicle = [{"bbox": [400, 700, 600, 900], "class_name": "bus_45", "confidence": 0.9}]
+        p._update_lane_state(vehicle, 1000, 1000, frame_ts=0.0)
+        self.assertEqual(p._lane_state, "occupied")
+        p._update_lane_state([], 1000, 1000, frame_ts=0.5)  # bắt đầu clearing
+        self.assertEqual(p._lane_state, "clearing")
+
+        # Camera 503/offline: reset continuity, không cộng dồn thời gian offline thành "làn trống".
+        p._note_camera_unavailable()
+        self.assertEqual(p._lane_state, "unknown")
+        self.assertIsNone(p._lane_empty_since)
+        for t in (0.7, 1.5, 3.6, 6.0):
+            p._update_lane_state([], 1000, 1000, frame_ts=t)
+        states = [c.args[0] for c in p._send_lane_state.call_args_list]
+        self.assertEqual(states, ["occupied"])
+        self.assertNotIn("clear_confirmed", states)
+
+        # Có xe trở lại => máy trạng thái phục hồi bình thường.
+        p._update_lane_state(vehicle, 1000, 1000, frame_ts=7.0)
+        p._update_lane_state([], 1000, 1000, frame_ts=7.1)
+        p._update_lane_state([], 1000, 1000, frame_ts=8.5)
+        p._update_lane_state([], 1000, 1000, frame_ts=10.3)
+        self.assertEqual(p._send_lane_state.call_args.args[0], "clear_confirmed")
+
+    # ------------------------------------------------------------------
+    # FR-P2-08.4 — HMAC client: ts.nonce.raw_body, nonce, per-device key, no static key
+    # ------------------------------------------------------------------
+    def test_hmac_headers_use_ts_nonce_raw_body_and_no_static_api_key(self):
+        import hashlib
+        import hmac as hmac_mod
+        import json as _json
+        import time
+
+        body = _json.dumps({"camera_code": "CAM_SAFETY_HMAC", "detected_plate": "75B12345"})
+        with patch.dict(os.environ, {"GATE_DEVICE_KEYS_JSON": "{}"}):
+            p = self._bare_pipeline("CAM_SAFETY_HMAC", "shared-secret-key")
+            h1 = p._build_auth_headers(body)
+            h2 = p._build_auth_headers(body)
+
+        self.assertNotIn("X-Gate-Api-Key", h1)
+        self.assertEqual(h1["X-Gate-Device-Code"], "CAM_SAFETY_HMAC")
+        self.assertRegex(h1["X-Gate-Nonce"], r"^[0-9a-f]{32}$")
+        self.assertNotEqual(h1["X-Gate-Nonce"], h2["X-Gate-Nonce"])
+        for h in (h1, h2):
+            ts = int(h["X-Gate-Timestamp"])
+            self.assertLessEqual(abs(time.time() - ts), 30)
+            expected = hmac_mod.new(
+                b"shared-secret-key",
+                f"{ts}.{h['X-Gate-Nonce']}.{body}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            self.assertEqual(h["X-Gate-Signature"], "sha256=" + expected)
+        self.assertNotEqual(h1["X-Gate-Signature"], h2["X-Gate-Signature"])
+
+    def test_hmac_headers_prefer_per_device_key_then_shared(self):
+        import hashlib
+        import hmac as hmac_mod
+        import json as _json
+
+        body = _json.dumps({"detected_plate": "75B12345"})
+        mapping = {"CAM_DEVICE_KEYED": "device-only-secret-abc", "CAM_OTHER": "device-other-secret"}
+        with patch.dict(os.environ, {"GATE_DEVICE_KEYS_JSON": _json.dumps(mapping)}):
+            p_dev = self._bare_pipeline("CAM_DEVICE_KEYED", "shared-secret-key")
+            h = p_dev._build_auth_headers(body)
+            ts = int(h["X-Gate-Timestamp"])
+            expected_dev = hmac_mod.new(
+                b"device-only-secret-abc",
+                f"{ts}.{h['X-Gate-Nonce']}.{body}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            self.assertEqual(h["X-Gate-Signature"], "sha256=" + expected_dev)
+
+            # Camera không có trong mapping => dùng shared key.
+            p_shared = self._bare_pipeline("CAM_NO_DEVICE_ENTRY", "shared-secret-key")
+            h2 = p_shared._build_auth_headers(body)
+            ts2 = int(h2["X-Gate-Timestamp"])
+            expected_shared = hmac_mod.new(
+                b"shared-secret-key",
+                f"{ts2}.{h2['X-Gate-Nonce']}.{body}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            self.assertEqual(h2["X-Gate-Signature"], "sha256=" + expected_shared)
+
+        # Không truyền api_key => fallback GATE_DEVICE_API_KEY từ env.
+        with patch.dict(
+            os.environ,
+            {"GATE_DEVICE_KEYS_JSON": "{}", "GATE_DEVICE_API_KEY": "env-shared-key-xyz"},
+        ):
+            p_env = self._bare_pipeline("CAM_ENV_KEY", "")
+            h3 = p_env._build_auth_headers(body)
+            ts3 = int(h3["X-Gate-Timestamp"])
+            expected_env = hmac_mod.new(
+                b"env-shared-key-xyz",
+                f"{ts3}.{h3['X-Gate-Nonce']}.{body}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            self.assertEqual(h3["X-Gate-Signature"], "sha256=" + expected_env)
+
+    # ------------------------------------------------------------------
+    # FR-P2-10.3 — ROI fail-fast
+    # ------------------------------------------------------------------
+    def test_roi_missing_config_fails_fast_when_enabled(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "roi_failfast.db")
+            with self.assertRaises(ValueError) as ctx:
+                AlprPipeline(
+                    camera_code="CAM_NO_ROI_CFG",
+                    gate_type="in",
+                    snapshots_dir=tmpdir,
+                    send_api=False,
+                    offline_queue_db=db_path,
+                )
+            self.assertIn("ROI", str(ctx.exception))
+            self.assertFalse(os.path.exists(db_path), "fail-fast phải xảy ra trước khi tạo DB offline")
+
+            with self.assertRaises(ValueError):
+                AlprPipeline(
+                    camera_code="CAM_NO_ROI_CFG",
+                    gate_type="in",
+                    snapshots_dir=tmpdir,
+                    send_api=False,
+                    roi_config_path=os.path.join(tmpdir, "missing_roi.json"),
+                    offline_queue_db=db_path,
+                )
+
+    def test_roi_disabled_or_invalid_zone_config_fails_fast(self):
+        from roi_zone import GateZoneConfig
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            disabled = GateZoneConfig(
+                camera_code="CAM_ROI_BAD",
+                enabled=False,
+                detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+                trigger_zone=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+            )
+            with self.assertRaises(ValueError):
+                AlprPipeline(
+                    camera_code="CAM_ROI_BAD", gate_type="in", snapshots_dir=tmpdir,
+                    send_api=False, zone_config=disabled,
+                    offline_queue_db=os.path.join(tmpdir, "roi_disabled.db"),
+                )
+            invalid = GateZoneConfig(
+                camera_code="CAM_ROI_BAD",
+                enabled=True,
+                detection_roi=[[0.0, 0.0], [1.0, 0.0]],  # < 3 điểm => invalid
+                trigger_zone=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+            )
+            with self.assertRaises(ValueError):
+                AlprPipeline(
+                    camera_code="CAM_ROI_BAD", gate_type="in", snapshots_dir=tmpdir,
+                    send_api=False, zone_config=invalid,
+                    offline_queue_db=os.path.join(tmpdir, "roi_invalid.db"),
+                )
+            empty_trigger = GateZoneConfig(
+                camera_code="CAM_ROI_BAD",
+                enabled=True,
+                detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+                trigger_zone=[],
+            )
+            with self.assertRaises(ValueError):
+                AlprPipeline(
+                    camera_code="CAM_ROI_BAD", gate_type="in", snapshots_dir=tmpdir,
+                    send_api=False, zone_config=empty_trigger,
+                    offline_queue_db=os.path.join(tmpdir, "roi_empty_trigger.db"),
+                )
+
+    def test_no_roi_explicit_still_runs_without_zone_config(self):
+        from alpr_pipeline import build_arg_parser
+
+        args = build_arg_parser().parse_args(["--no-roi", "--mock", "--no-api"])
+        self.assertTrue(args.no_roi)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = AlprPipeline(
+                camera_code="CAM_ROI_DISABLED", gate_type="in", snapshots_dir=tmpdir,
+                send_api=False, enable_roi=False,
+                offline_queue_db=os.path.join(tmpdir, "nora.db"),
+            )
+            self.assertIsNone(p.zone_config)
+
+    # ------------------------------------------------------------------
+    # FR-P2-10.4 — event_id + direct 4xx dead-letter
+    # ------------------------------------------------------------------
+    def test_emitted_event_payload_has_uuid4_event_id(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_IN_TEST",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                enable_roi=False,
+                send_api=False,
+                offline_queue_db=os.path.join(tmpdir, "event_id.db"),
+            )
+            pipeline.detector.is_mock = True
+            dummy_frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+            dummy_frame[144:648, 192:1088] = (0, 0, 220)
+            events = pipeline.process_frame(dummy_frame)
+            self.assertEqual(len(events), 1)
+            self.assertRegex(str(events[0].get("event_id", "")), self.UUID4_RE)
+
+    def test_direct_4xx_writes_dead_letter_with_status_payload_and_event_id(self):
+        import json as _json
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_offline_pipeline(tmpdir)
+            payload = {
+                "camera_code": "CAM_SAFETY_DLQ",
+                "gate_type": "in",
+                "detected_plate": "75B01234",
+                "event_id": "11111111-1111-4111-8111-111111111111",
+            }
+            with patch.object(
+                pipeline._http, "post",
+                return_value=MagicMock(status_code=422, text="event_id already taken"),
+            ):
+                pipeline.send_to_laravel(payload)
+
+            self.assertEqual(self._count_rows(pipeline.offline_queue_db, "offline_camera_events"), 0)
+            self.assertEqual(self._count_rows(pipeline.offline_queue_db, "offline_camera_events_dead_letter"), 1)
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                row = conn.execute(
+                    "SELECT reason, http_status, error_preview, payload_json, event_id "
+                    "FROM offline_camera_events_dead_letter ORDER BY id ASC"
+                ).fetchone()
+            self.assertEqual(row[0], "http_4xx")
+            self.assertEqual(row[1], 422)
+            self.assertIn("event_id already taken", row[2])
+            stored = _json.loads(row[3])
+            self.assertEqual(stored["event_id"], payload["event_id"])
+            self.assertEqual(stored["detected_plate"], "75B01234")
+            self.assertEqual(row[4], payload["event_id"])
+
+    def test_direct_4xx_assigns_event_id_when_payload_lacks_one(self):
+        import json as _json
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_offline_pipeline(tmpdir)
+            payload = {"camera_code": "CAM_SAFETY_DLQ", "gate_type": "in", "detected_plate": "75B01234"}
+            captured = {}
+
+            def fake_post(url, data=None, headers=None, **kwargs):
+                captured["data"] = data
+                captured["headers"] = headers
+                return MagicMock(status_code=400, text="Bad Request")
+
+            with patch.object(pipeline._http, "post", side_effect=fake_post):
+                pipeline.send_to_laravel(payload)
+
+            sent = _json.loads(captured["data"])
+            self.assertRegex(str(sent.get("event_id", "")), self.UUID4_RE)
+            self.assertIn("X-Gate-Nonce", captured["headers"])
+            self.assertNotIn("X-Gate-Api-Key", captured["headers"])
+            with closing(sqlite3.connect(pipeline.offline_queue_db)) as conn:
+                row = conn.execute(
+                    "SELECT reason, http_status, event_id, payload_json "
+                    "FROM offline_camera_events_dead_letter ORDER BY id ASC"
+                ).fetchone()
+            self.assertEqual(row[0], "http_4xx")
+            self.assertEqual(row[1], 400)
+            self.assertEqual(row[2], sent["event_id"])
+            self.assertEqual(_json.loads(row[3])["event_id"], sent["event_id"])
+
+    def test_5xx_offline_retry_keeps_same_event_id(self):
+        import json as _json
+        from datetime import datetime
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_offline_pipeline(tmpdir)
+            payload = {
+                "camera_code": "CAM_SAFETY_DLQ",
+                "gate_type": "in",
+                "detected_plate": "75B01235",
+                "event_id": "22222222-2222-4222-8222-222222222222",
+                "event_time": datetime.now().isoformat(),
+            }
+            with patch.object(pipeline._http, "post", return_value=MagicMock(status_code=500, text="err")):
+                pipeline.send_to_laravel(payload)
+            self.assertEqual(self._count_rows(pipeline.offline_queue_db, "offline_camera_events"), 1)
+
+            bodies = []
+
+            def fake_post(url, data=None, headers=None, **kwargs):
+                bodies.append(data)
+                return MagicMock(status_code=200, text="")
+
+            with patch.object(pipeline._http, "post", side_effect=fake_post):
+                flushed = pipeline.flush_offline_queue(limit=10)
+            self.assertEqual(flushed, 1)
+            self.assertEqual(_json.loads(bodies[0])["event_id"], payload["event_id"])
+
+    def test_init_offline_queue_migrates_legacy_dead_letter_event_id_column(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "legacy_dlq.db")
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute(
+                    "CREATE TABLE offline_camera_events_dead_letter ("
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, payload_json TEXT NOT NULL, "
+                    "created_at TEXT, http_status INTEGER, error_preview TEXT, "
+                    "reason TEXT NOT NULL, failed_at TEXT NOT NULL)"
+                )
+                conn.commit()
+            p = AlprPipeline.__new__(AlprPipeline)
+            p.camera_code = "CAM_LEGACY_DLQ"
+            p.offline_queue_db = db_path
+            p._init_offline_queue()
+            with closing(sqlite3.connect(db_path)) as conn:
+                cols = [row[1] for row in conn.execute("PRAGMA table_info(offline_camera_events_dead_letter)")]
+            self.assertIn("event_id", cols)
+
+
+
+class TestPhase2ConsensusFloorFrameDedup(unittest.TestCase):
+    """FR-P2-05 (C-09): sàn tin cậy + chống tính trùng frame + gỡ high_conf_fast_trigger chết."""
+
+    def test_consensus_rejects_two_low_confidence_votes_on_distinct_frames(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        t.record_plate_vote("75H04097", 0.41, "yellow", frame_key="frame-1")
+        t.record_plate_vote("75H04097", 0.42, "yellow", frame_key="frame-2")
+        self.assertIsNone(t.get_consensus_plate(min_votes=2))
+
+    def test_consensus_emits_two_high_confidence_votes_on_distinct_frames(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        t.add_plate_vote("75H04097", 0.85, "yellow", frame_key="frame-1")
+        t.record_plate_vote("75H04097", 0.85, "yellow", frame_key="frame-2")
+        consensus = t.get_consensus_plate(min_votes=2)
+        self.assertIsNotNone(consensus)
+        self.assertEqual(consensus["plate_number"], "75H04097")
+        self.assertEqual(consensus["votes"], 2)
+        self.assertGreaterEqual(consensus["confidence"], 0.78)
+
+    def test_same_frame_repeated_is_counted_once(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        t.record_plate_vote("75H04097", 0.90, "yellow", frame_key="frame-1")
+        t.record_plate_vote("75H04097", 0.91, "yellow", frame_key="frame-1")
+        self.assertIsNone(t.get_consensus_plate(min_votes=2))
+        t.record_plate_vote("75H04097", 0.88, "yellow", frame_key="frame-2")
+        consensus = t.get_consensus_plate(min_votes=2)
+        self.assertIsNotNone(consensus)
+        self.assertEqual(consensus["votes"], 2)
+
+    def test_consensus_floor_configurable_and_weighted_floor_enforced(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        t.record_plate_vote("75H04097", 0.85, "yellow", frame_key="frame-1")
+        t.record_plate_vote("75H04097", 0.85, "yellow", frame_key="frame-2")
+        self.assertIsNone(t.get_consensus_plate(min_votes=2, min_avg_conf=0.90))
+        self.assertIsNotNone(t.get_consensus_plate(min_votes=2, min_avg_conf=0.80))
+        # weighted_score = 0.85 + 0.85 = 1.70 (không có sharpness bonus)
+        self.assertIsNone(t.get_consensus_plate(min_votes=2, min_weighted_score=2.5))
+        self.assertIsNotNone(t.get_consensus_plate(min_votes=2, min_weighted_score=1.70))
+
+    def test_character_consensus_keeps_confidence_floor_and_frame_dedup(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        for plate, conf, key in (
+            ("75C80289", 0.74, "f1"),
+            ("25C10289", 0.76, "f2"),
+            ("26C10299", 0.74, "f3"),
+            ("75C90289", 0.76, "f4"),
+        ):
+            t.record_plate_vote(plate, conf, "white", frame_key=key)
+        # avg 0.75: vượt floor cũ 0.72 nhưng dưới sàn mới 0.78 -> KHÔNG được chốt.
+        self.assertIsNone(t.get_consensus_plate(min_votes=2, allow_char_consensus=True))
+
+        t2 = TrackedVehicle(track_id=2, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        for plate, conf, key in (
+            ("75C80289", 0.84, "f1"),
+            ("25C10289", 0.86, "f2"),
+            ("26C10299", 0.84, "f3"),
+            ("75C90289", 0.86, "f4"),
+        ):
+            t2.record_plate_vote(plate, conf, "white", frame_key=key)
+        ok = t2.get_consensus_plate(min_votes=2, allow_char_consensus=True)
+        self.assertIsNotNone(ok)
+        self.assertEqual(ok["plate_number"], "75C10289")
+
+        # Cùng 4 phiếu nhưng chỉ 2 frame khác nhau -> char-consensus cần >=3 frame khác nhau.
+        t3 = TrackedVehicle(track_id=3, bbox=[100, 100, 400, 400], class_name="car", confidence=0.9)
+        for plate, conf, key in (
+            ("75C80289", 0.85, "f1"),
+            ("75C80289", 0.85, "f1"),
+            ("25C10289", 0.85, "f2"),
+            ("25C10289", 0.85, "f2"),
+        ):
+            t3.record_plate_vote(plate, conf, "white", frame_key=key)
+        self.assertIsNone(t3.get_consensus_plate(min_votes=2, allow_char_consensus=True))
+
+    def test_high_conf_fast_trigger_removed_from_roi_model_and_configs(self):
+        import json
+        from roi_zone import GateZoneConfig
+
+        self.assertNotIn("high_conf_fast_trigger", GateZoneConfig.__dataclass_fields__)
+        for filename in ("roi_config.json", "roi_config.demo.json"):
+            path = os.path.join(current_dir, filename)
+            with open(path, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            for cam in ("CAM_IN_01", "CAM_OUT_01"):
+                self.assertNotIn(
+                    "high_conf_fast_trigger",
+                    raw[cam],
+                    f"{filename}:{cam} vẫn còn field chết high_conf_fast_trigger",
+                )
+
+    @staticmethod
+    def _dedup_detection():
+        v = {
+            "bbox": [200, 150, 700, 600],
+            "class_name": "minibus_16",
+            "confidence": 0.91,
+            "crop": np.zeros((450, 500, 3), dtype=np.uint8),
+        }
+        p = {
+            "bbox": [380, 480, 500, 540],
+            "confidence": 0.89,
+            "crop": np.full((60, 120, 3), 200, dtype=np.uint8),
+        }
+        return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+    def test_pipeline_duplicate_frame_ts_does_not_count_twice(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_P2_FRAMEDEDUP",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                enable_roi=False,
+            )
+            pipeline.detector.is_mock = False
+            frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+            ocr_ok = {"plate_number": "75H04097", "plate_color": "yellow", "is_valid": True, "confidence": 0.90}
+            with patch.object(pipeline.detector, "detect", return_value=self._dedup_detection()), \
+                 patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok):
+                self.assertEqual(pipeline.process_frame(frame, frame_ts=5.0), [])
+                self.assertEqual(pipeline.process_frame(frame, frame_ts=5.0), [])
+                evs = pipeline.process_frame(frame, frame_ts=5.2)
+            self.assertEqual(len(evs), 1)
+            self.assertEqual(evs[0]["detected_plate"], "75H04097")
+            self.assertEqual(evs[0]["votes"], 2)
+
+    def test_pipeline_duplicate_frame_content_without_ts_does_not_count_twice(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_P2_FRAMEDEDUP",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                enable_roi=False,
+            )
+            pipeline.detector.is_mock = False
+            frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+            ocr_ok = {"plate_number": "75H04097", "plate_color": "yellow", "is_valid": True, "confidence": 0.90}
+            with patch.object(pipeline.detector, "detect", return_value=self._dedup_detection()), \
+                 patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok):
+                self.assertEqual(pipeline.process_frame(frame), [])
+                self.assertEqual(pipeline.process_frame(frame), [])
+                changed = frame.copy()
+                changed[0, 0, 0] = 1
+                evs = pipeline.process_frame(changed)
+            self.assertEqual(len(evs), 1)
+            self.assertEqual(evs[0]["detected_plate"], "75H04097")
+            self.assertEqual(evs[0]["votes"], 2)
+
+    def test_single_high_confidence_vote_in_trigger_zone_never_emits(self):
+        """Sau khi bỏ high_conf_fast_trigger, 1 phiếu 0.99 vẫn không đủ mở barie."""
+        from roi_zone import GateZoneConfig
+
+        zone = GateZoneConfig(
+            camera_code="CAM_P2_FAST",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            min_plate_width_ratio=0.02,
+            min_plate_height_ratio=0.01,
+        )
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        ocr_high = {"plate_number": "75H04097", "plate_color": "yellow", "is_valid": True, "confidence": 0.99}
+
+        def make_det(y2):
+            v = {"bbox": [200, y2 - 230, 700, y2], "class_name": "car", "confidence": 0.92,
+                 "crop": np.zeros((230, 500, 3), dtype=np.uint8)}
+            p = {"bbox": [380, y2 - 90, 500, y2 - 30], "confidence": 0.90,
+                 "crop": np.full((60, 120, 3), 210, dtype=np.uint8)}
+            return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_P2_FAST",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=2,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=zone,
+                unverified_trigger_hits=6,
+            )
+            pipeline.detector.is_mock = False
+            with patch.object(pipeline.detector, "detect", side_effect=[make_det(600), make_det(620)]), \
+                 patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_high):
+                first = pipeline.process_frame(frame, frame_ts=1.0)
+                second = pipeline.process_frame(frame, frame_ts=1.2)
+            self.assertEqual(first, [])
+            self.assertEqual(len(second), 1)
+            self.assertEqual(second[0]["detected_plate"], "75H04097")
+            self.assertEqual(second[0]["votes"], 2)
+
+
+class TestPhase2RetreatAndRemnant(unittest.TestCase):
+    """FR-P2-09 (C-13/C-14): retreating theo max_anchor_y; remnant cần overlap/quỹ đạo thật."""
+
+    @staticmethod
+    def _zone():
+        from roi_zone import GateZoneConfig
+
+        return GateZoneConfig(
+            camera_code="CAM_P2_REMNANT",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]],
+            min_plate_width_ratio=0.02,
+            min_plate_height_ratio=0.01,
+            require_forward_motion=True,
+            reject_retreating=True,
+            retreat_margin_ratio=0.06,
+            min_forward_ratio=0.03,
+        )
+
+    def test_is_retreating_uses_max_anchor_y_after_advance_then_reverse(self):
+        t = TrackedVehicle(track_id=1, bbox=[100, 300, 300, 400], class_name="car", confidence=0.9)
+        t.update([100, 300, 300, 600], "car", 0.9)
+        t.update([100, 300, 300, 520], "car", 0.9)
+        self.assertTrue(t.is_retreating(1000, 0.06))
+        self.assertTrue(t.is_advancing(1000, 0.025))
+
+        pipeline = AlprPipeline.__new__(AlprPipeline)
+        pipeline.zone_config = self._zone()
+        self.assertEqual(pipeline._gate_block_reason(t, True, 1000), "retreating")
+
+        t2 = TrackedVehicle(track_id=2, bbox=[100, 300, 300, 400], class_name="car", confidence=0.9)
+        t2.update([100, 300, 300, 600], "car", 0.9)
+        t2.update([100, 300, 300, 620], "car", 0.9)
+        self.assertFalse(t2.is_retreating(1000, 0.06))
+        self.assertIsNone(pipeline._gate_block_reason(t2, True, 1000))
+
+    @staticmethod
+    def _matched_detection(y2):
+        v = {
+            "bbox": [200, y2 - 500, 500, y2],
+            "class_name": "car",
+            "confidence": 0.92,
+            "crop": np.zeros((500, 300, 3), dtype=np.uint8),
+        }
+        p = {
+            "bbox": [300, y2 - 60, 380, y2 - 20],
+            "confidence": 0.90,
+            "crop": np.full((40, 80, 3), 220, dtype=np.uint8),
+        }
+        return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+    def test_pipeline_blocks_advance_then_reverse_even_with_consensus(self):
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        ocr_ok = {"plate_number": "75H05705", "plate_color": "yellow", "is_valid": True, "confidence": 0.90}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_P2_RETREAT",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=3,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=self._zone(),
+                unverified_trigger_hits=6,
+            )
+            pipeline.detector.is_mock = False
+            with patch.object(
+                pipeline.detector,
+                "detect",
+                side_effect=[
+                    self._matched_detection(500),
+                    self._matched_detection(700),
+                    self._matched_detection(620),
+                ],
+            ), patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok):
+                events = []
+                for ts in (1.0, 1.2, 1.4):
+                    events.extend(pipeline.process_frame(frame, frame_ts=ts))
+            self.assertEqual(events, [])
+            track = pipeline.tracker.tracks[0]
+            self.assertEqual(track.max_anchor_y, 700.0)
+            self.assertTrue(track.is_retreating(1000, 0.06))
+            self.assertEqual(pipeline._gate_block_reason(track, True, 1000), "retreating")
+            self.assertIsNone(track.emitted_plate)
+
+    def test_pipeline_emits_when_advancing_steadily_with_consensus(self):
+        frame = np.zeros((1000, 1000, 3), dtype=np.uint8)
+        ocr_ok = {"plate_number": "75H05705", "plate_color": "yellow", "is_valid": True, "confidence": 0.90}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = AlprPipeline(
+                camera_code="CAM_P2_RETREAT",
+                gate_type="in",
+                snapshots_dir=tmpdir,
+                min_votes=3,
+                min_ocr_conf=0.40,
+                send_api=False,
+                zone_config=self._zone(),
+                unverified_trigger_hits=6,
+            )
+            pipeline.detector.is_mock = False
+            with patch.object(
+                pipeline.detector,
+                "detect",
+                side_effect=[
+                    self._matched_detection(500),
+                    self._matched_detection(600),
+                    self._matched_detection(700),
+                ],
+            ), patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok):
+                events = []
+                for ts in (1.0, 1.2, 1.4):
+                    events.extend(pipeline.process_frame(frame, frame_ts=ts))
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "75H05705")
+
+    @staticmethod
+    def _make_remnant_pipeline(tmpdir: str) -> AlprPipeline:
+        return AlprPipeline(
+            camera_code="CAM_OUT_01",
+            gate_type="out",
+            snapshots_dir=tmpdir,
+            enable_roi=False,
+            zone_config=TestPhase2RetreatAndRemnant._zone(),
+            send_api=False,
+            min_votes=1,
+            min_ocr_conf=0.40,
+            unverified_trigger_hits=2,
+            stationary_fallback_hits=3,
+        )
+
+    @staticmethod
+    def _named_detection(frame, vehicle_bbox, plate_bbox):
+        v = {"bbox": list(vehicle_bbox), "class_name": "car", "confidence": 0.92,
+             "crop": frame[vehicle_bbox[1]:vehicle_bbox[3], vehicle_bbox[0]:vehicle_bbox[2]]}
+        p = {"bbox": list(plate_bbox), "confidence": 0.90,
+             "crop": frame[plate_bbox[1]:plate_bbox[3], plate_bbox[0]:plate_bbox[2]]}
+        return {"vehicles": [v], "plates": [p], "matches": [{"vehicle": v, "plate": p}]}
+
+    @staticmethod
+    def _vehicle_only_detection(frame, vehicle_bbox):
+        v = {"bbox": list(vehicle_bbox), "class_name": "car", "confidence": 0.92,
+             "crop": frame[vehicle_bbox[1]:vehicle_bbox[3], vehicle_bbox[0]:vehicle_bbox[2]]}
+        return {"vehicles": [v], "plates": [], "matches": []}
+
+    def test_same_class_tailgater_at_exit_edge_is_not_treated_as_remnant(self):
+        frame = np.full((720, 1280, 3), 120, dtype=np.uint8)
+        ocr_ok = {"plate_number": "75H05705", "plate_color": "white", "is_valid": True, "confidence": 0.95}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pipeline = self._make_remnant_pipeline(tmpdir)
+            pipeline.detector.is_mock = False
+            # Xe trước (class car) chốt biển tại t=100.4.
+            with patch.object(
+                pipeline.detector,
+                "detect",
+                side_effect=[
+                    self._named_detection(frame, [180, 150, 480, 380], [280, 300, 380, 345]),
+                    self._named_detection(frame, [180, 150, 480, 430], [280, 300, 380, 345]),
+                ],
+            ), patch.object(pipeline.ocr_engine, "recognize", return_value=ocr_ok):
+                named_events = []
+                named_events.extend(pipeline.process_frame(frame, frame_ts=100.0))
+                named_events.extend(pipeline.process_frame(frame, frame_ts=100.4))
+            self.assertEqual([ev["detected_plate"] for ev in named_events], ["75H05705"])
+            self.assertAlmostEqual(pipeline._last_named_emit_ts, 100.4)
+
+            # Xe bám đuôi CÙNG CLASS car tiến vào từ mép phải, KHÔNG overlap track đã chốt.
+            tail_bboxes = [(1138, 87, 1279, 443), (1090, 110, 1279, 470), (1050, 120, 1279, 500)]
+            events = []
+            for idx, bbox in enumerate(tail_bboxes):
+                det = self._vehicle_only_detection(frame, bbox)
+                with patch.object(pipeline.detector, "detect", return_value=det):
+                    events.extend(pipeline.process_frame(frame, frame_ts=102.0 + idx * 0.2))
+            tail_track = next(t for t in pipeline.tracker.tracks if t.track_id != 1)
+            self.assertEqual(tail_track.class_name, "car")
+            self.assertFalse(
+                pipeline._is_departing_exit_remnant(tail_track, tail_track.bbox, 1280, 720, 102.0),
+                "Tailgater cùng class không overlap/quỹ đạo thì không được coi là tàn dư",
+            )
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["detected_plate"], "UNVERIFIED")
+            self.assertEqual(events[0]["vehicle_type"], "car")
+
+            # Đối chứng: track tàn dư thật (sát cạnh track đã chốt + hướng ra mép) vẫn bị chặn.
+            remnant_like = TrackedVehicle(track_id=99, bbox=[534, 80, 1265, 640], class_name="car", confidence=0.9)
+            self.assertTrue(
+                pipeline._is_departing_exit_remnant(remnant_like, remnant_like.bbox, 1280, 720, 102.0)
+            )
+
 class TestLanePresenceStateMachine(unittest.TestCase):
     """Trang thai hien dien lan trong (camera) -> tin hieu clear_confirmed sau 3s."""
 
@@ -4656,6 +5766,8 @@ class TestLanePresenceStateMachine(unittest.TestCase):
         self.assertEqual(sent["camera_code"], "CAM_OUT_01")
         self.assertAlmostEqual(sent["clear_seconds"], 3.2)
         self.assertIn("X-Gate-Signature", kwargs["headers"])
+        self.assertIn("X-Gate-Nonce", kwargs["headers"])
+        self.assertNotIn("X-Gate-Api-Key", kwargs["headers"])
 
     def test_clearance_zone_config_for_cam_out_is_loaded_and_used(self):
         from roi_zone import load_camera_zone

@@ -22,6 +22,9 @@
 - `ALPR_OFFLINE_MAX_EVENT_AGE_SEC` (mặc định 300): TTL chống replay event cũ; quá TTL -> dead-letter `expired_ttl`, KHÔNG POST.
 - `ALPR_ENABLE_EASYOCR_FALLBACK` (mặc định 0): tránh F2-BUG-01 freeze 11-14s; chỉ 1 mới preload EasyOCR trong `__init__`.
 - `ALPR_STATIONARY_FALLBACK_HITS` (mặc định 6): số lần xe đứng chờ trong trigger_zone trước khi phát UNVERIFIED.
+- `ALPR_FRAME_MAX_AGE_SEC` (mặc định 5): bỏ frame HTTP snapshot trùng ETag/già hơn ngưỡng; camera offline (503) → không xử lý frame, không coi là làn trống.
+- `GATE_DEVICE_KEYS_JSON` (client): map `{camera_code: key}`; ký HMAC `sha256=HMAC(key, "{ts}.{nonce}.{raw_body}")` + `X-Gate-Timestamp` + `X-Gate-Nonce` + `X-Gate-Device-Code`; KHÔNG gửi `X-Gate-Api-Key` (tolerance backend ≤30s).
+- Consensus: `min_avg_conf=0.78` + `min_weighted_score` + frame_key dedupe; `high_conf_fast_trigger` đã xoá (không emit 1 phiếu). `is_retreating` dùng `max_anchor_y`; remnant chỉ khi overlap/quỹ đạo với track đã chốt.
 
 ## 7. Bất biến Hàng đợi Offline & Gating
 - `offline_camera_events`: chỉ DELETE khi HTTP 2xx; 408/429/5xx/RequestException giữ row; 4xx khác -> `offline_camera_events_dead_letter` (không chặn row sau). WAL + busy_timeout=5000; không flush đồng bộ trong luồng frame.

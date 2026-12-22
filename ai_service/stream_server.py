@@ -16,6 +16,7 @@ configure_console_encoding()
 
 import argparse
 from datetime import datetime
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
@@ -357,13 +358,32 @@ class CameraStreamRegistry:
         for reader in self.readers.values():
             reader.stop()
 
-    def get_frame_jpeg(self, camera_code: str, include_overlay: bool = False) -> Optional[bytes]:
+    def is_camera_online(self, camera_code: str) -> bool:
+        """True khi reader đang chạy và frame gần nhất còn trong ngưỡng healthy."""
+        reader = self.readers.get(camera_code)
+        if reader is None or camera_code not in self.configs:
+            return False
+        stats = reader.get_fps_stats()
+        return bool(stats.get("is_alive")) and bool(stats.get("is_healthy"))
+
+    def get_frame_jpeg(
+        self,
+        camera_code: str,
+        include_overlay: bool = False,
+        frame_meta: Optional[Dict] = None,
+    ) -> Optional[bytes]:
         reader = self.readers.get(camera_code)
         info = self.configs.get(camera_code)
         if not reader or not info:
             return None
+        if not self.is_camera_online(camera_code):
+            # Camera offline/không healthy: KHÔNG trả ảnh trạng thái JPEG 200 giả.
+            return None
 
         ret, frame, frame_ts = reader.read()
+        if frame_meta is not None:
+            # Trả đúng timestamp của frame đã đọc (không đọc lại last_frame_time có thể lệch).
+            frame_meta["frame_ts"] = float(frame_ts or 0.0)
         if ret and frame is not None:
             active_overlay = None
             if include_overlay:
@@ -409,20 +429,16 @@ class CameraStreamRegistry:
                     self._jpeg_cache[camera_code] = (frame_ts, encoded)
             return encoded
 
-        stats = reader.get_fps_stats()
-        status_frame = build_status_frame(
-            camera_code=camera_code,
-            ip_address=info["ip_address"],
-            gate_type=info["gate_type"],
-            reconnect_count=stats["reconnect_count"],
-        )
-        return encode_jpeg(status_frame, quality=75)
+        # Không có frame hợp lệ dù health báo online (vd reader vừa mất frame) => None -> 503.
+        return None
 
     def get_health_payload(self) -> Dict:
         cameras = {}
+        now = time.time()
         for code, reader in self.readers.items():
             info = self.configs[code]
             stats = reader.get_fps_stats()
+            last_frame_ts = float(getattr(reader, "last_frame_time", 0.0) or 0.0)
             cameras[code] = {
                 "camera_code": code,
                 "gate_type": info["gate_type"],
@@ -432,6 +448,9 @@ class CameraStreamRegistry:
                 "is_healthy": stats["is_healthy"],
                 "latency_seconds": stats["latency_seconds"],
                 "reconnect_count": stats["reconnect_count"],
+                # FR-P2-06.1: freshness để Gate Monitor/pipeline biết frame mới hay cũ.
+                "last_frame_ts": round(last_frame_ts, 3) if last_frame_ts > 0 else None,
+                "age_seconds": round(max(0.0, now - last_frame_ts), 3) if last_frame_ts > 0 else None,
             }
         return {"status": "ok", "cameras": cameras}
 
@@ -475,6 +494,17 @@ def make_handler(
             self.send_header("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "*")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+
+        def _send_json_error(self, status: int, error: str, code: str, message: str = "", head_only: bool = False) -> None:
+            body = json.dumps({"error": error, "camera_code": code, "message": message or error}).encode("utf-8")
+            self.send_response(status)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            if not head_only:
+                self.wfile.write(body)
 
         def do_OPTIONS(self):
             self.close_connection = True
@@ -545,14 +575,27 @@ def make_handler(
             if path.startswith("/snapshot/"):
                 self.close_connection = True
                 code = path.split("/snapshot/", 1)[1]
-                jpeg = registry.get_frame_jpeg(code)
-                if jpeg is None:
+                if code not in registry.readers or code not in registry.configs:
                     self.send_error(404, f"Unknown camera: {code}")
                     return
+                frame_meta: Dict = {}
+                jpeg = registry.get_frame_jpeg(code, frame_meta=frame_meta)
+                if jpeg is None:
+                    # FR-P2-06.2: camera offline/không healthy => 503, KHÔNG trả ảnh trạng thái 200.
+                    self._send_json_error(
+                        503, "camera_offline", code,
+                        "Camera offline hoặc frame đã cũ — không trả ảnh trạng thái giả.",
+                        head_only=head_only,
+                    )
+                    return
+                frame_ts = float(frame_meta.get("frame_ts") or 0.0)
+                etag = '"' + hashlib.sha256(jpeg).hexdigest()[:32] + '"'
                 self.send_response(200)
                 self._send_cors_headers()
                 self.send_header("Content-Type", "image/jpeg")
                 self.send_header("Content-Length", str(len(jpeg)))
+                self.send_header("X-Frame-Timestamp", f"{frame_ts:.3f}")
+                self.send_header("ETag", etag)
                 self.send_header("Connection", "close")
                 self.end_headers()
                 if not head_only:
@@ -564,6 +607,13 @@ def make_handler(
                 code = path.split("/stream/", 1)[1]
                 if code not in registry.readers:
                     self.send_error(404, f"Unknown camera: {code}")
+                    return
+                if not registry.is_camera_online(code):
+                    # FR-P2-06.2: không phát MJPEG trạng thái giả khi camera offline.
+                    self._send_json_error(
+                        503, "camera_offline", code,
+                        "Camera offline — không phát MJPEG trạng thái giả.",
+                    )
                     return
 
                 self.send_response(200)
@@ -577,13 +627,11 @@ def make_handler(
                 try:
                     while not stop_signal.is_set():
                         t_frame_start = time.perf_counter()
-                        reader = registry.readers[code]
-                        is_live = reader.get_fps_stats()["is_alive"]
+                        if not registry.is_camera_online(code):
+                            break
                         jpeg = registry.get_frame_jpeg(code, include_overlay=True)
                         if jpeg is None:
-                            if stop_signal.wait(0.5):
-                                break
-                            continue
+                            break
 
                         header = (
                             b"--frame\r\n"
@@ -592,7 +640,7 @@ def make_handler(
                         )
                         self.wfile.write(header + jpeg + b"\r\n")
                         self.wfile.flush()
-                        target_wait = frame_interval if is_live else 1.0
+                        target_wait = frame_interval
                         remaining = target_wait - (time.perf_counter() - t_frame_start)
                         if remaining > 0.002 and stop_signal.wait(remaining):
                             break

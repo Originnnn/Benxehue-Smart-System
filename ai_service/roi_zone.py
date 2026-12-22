@@ -22,7 +22,6 @@ class GateZoneConfig:
     trigger_zone: List[List[float]]
     min_plate_width_ratio: float = 0.028
     min_plate_height_ratio: float = 0.025
-    high_conf_fast_trigger: float = 0.90
     reject_retreating: bool = True
     retreat_margin_ratio: float = 0.06
     require_forward_motion: bool = False
@@ -156,7 +155,6 @@ def load_camera_zone(camera_code: str, config_path: Optional[str] = None) -> Opt
         trigger_zone=[list(map(float, p)) for p in entry.get("trigger_zone", [])],
         min_plate_width_ratio=float(entry.get("min_plate_width_ratio", 0.028)),
         min_plate_height_ratio=float(entry.get("min_plate_height_ratio", 0.025)),
-        high_conf_fast_trigger=float(entry.get("high_conf_fast_trigger", 0.90)),
         reject_retreating=bool(entry.get("reject_retreating", True)),
         retreat_margin_ratio=float(entry.get("retreat_margin_ratio", 0.06)),
         require_forward_motion=bool(entry.get("require_forward_motion", False)),

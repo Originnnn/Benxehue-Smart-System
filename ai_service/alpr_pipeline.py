@@ -24,10 +24,12 @@ import logging
 import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
 import sys
 import threading
 import time
+import uuid
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 import numpy as np
@@ -110,6 +112,12 @@ DEPARTING_EXIT_NEAR_EDGE_RATIO = 0.02
 # Ngưỡng IoU/tỷ lệ chồng lấn để coi track mới là "trùng/sát" một track đã chốt biển.
 DEPARTING_EXIT_OVERLAP_IOU = 0.15
 DEPARTING_EXIT_OVERLAP_RATIO = 0.60
+# FR-P2-09 (C-13): tàn dư phải có quan hệ overlap/quỹ đạo THẬT với track đã chốt biển.
+# Track mới chỉ được coi là phần đuôi/hông của chính xe vừa chốt khi bbox của nó kề sát
+# bbox cuối của xe đó (gap <= 10% cạnh khung hình) VÀ lệch hẳn ra phía mép thoát đang chạm.
+DEPARTING_EXIT_ADJACENCY_GAP_RATIO = 0.10
+# Số bbox gần nhất trong bbox_history của track đã emitted dùng để dò overlap quỹ đạo.
+DEPARTING_EXIT_TRACE_FRAMES = 8
 
 logger = logging.getLogger("alpr.pipeline")
 
@@ -180,6 +188,95 @@ def default_stationary_fallback_hits() -> int:
     return max(1, value)
 
 
+# --- FR-P2-06.3: frame freshness cho vòng lặp snapshot HTTP ---
+# Bỏ frame snapshot nếu thiếu X-Frame-Timestamp, quá cũ (> ngưỡng này) hoặc ETag trùng.
+ALPR_FRAME_MAX_AGE_SEC_ENV = "ALPR_FRAME_MAX_AGE_SEC"
+DEFAULT_FRAME_MAX_AGE_SEC = 5.0
+
+
+def default_frame_max_age_sec() -> float:
+    """Ngưỡng tuổi tối đa (giây) của frame snapshot HTTP; mặc định 5s."""
+    raw = read_config_value(ALPR_FRAME_MAX_AGE_SEC_ENV)
+    if not raw:
+        return DEFAULT_FRAME_MAX_AGE_SEC
+    try:
+        return max(0.0, float(raw))
+    except (TypeError, ValueError):
+        logger.warning(
+            "[ALPR] %s='%s' không phải số — dùng mặc định %.1fs.",
+            ALPR_FRAME_MAX_AGE_SEC_ENV, raw, DEFAULT_FRAME_MAX_AGE_SEC,
+        )
+        return DEFAULT_FRAME_MAX_AGE_SEC
+
+
+def _http_header_value(headers, name: str) -> Optional[str]:
+    """Đọc header (không phân biệt hoa/thường); chịu được dict thường và MagicMock."""
+    if headers is None:
+        return None
+    getter = getattr(headers, "get", None)
+    if not callable(getter):
+        return None
+    value = getter(name)
+    if value is None:
+        value = getter(name.lower())
+    if isinstance(value, (str, int, float)):
+        text = str(value).strip()
+        return text or None
+    return None
+
+
+def _consume_http_snapshot_response(
+    resp,
+    last_etag: Optional[str] = None,
+    *,
+    now: Optional[float] = None,
+    max_age_sec: Optional[float] = None,
+) -> Tuple[Optional[np.ndarray], Optional[float], Optional[str], str]:
+    """Kiểm tra 1 response GET /snapshot trước khi đưa vào process_frame.
+
+    Trả (frame, frame_ts, etag, state). frame=None khi bị từ chối:
+    - http_<status>: không phải 200 (503 = camera offline).
+    - empty_body / decode_error: body rỗng / không giải mã được JPEG.
+    - missing_timestamp: thiếu/sai X-Frame-Timestamp => không xác minh được độ mới.
+    - stale_frame: frame_ts cũ hơn max_age_sec.
+    - duplicate_etag: ETag trùng frame đã xử lý (không đẩy vote trùng).
+    """
+    status = int(getattr(resp, "status_code", 0) or 0)
+    if status != 200:
+        return None, None, last_etag, f"http_{status}"
+    content = getattr(resp, "content", None) or b""
+    if not content:
+        return None, None, last_etag, "empty_body"
+    headers = getattr(resp, "headers", None)
+    raw_ts = _http_header_value(headers, "X-Frame-Timestamp")
+    try:
+        frame_ts = float(raw_ts) if raw_ts is not None else None
+    except (TypeError, ValueError):
+        frame_ts = None
+    if frame_ts is None or frame_ts <= 0:
+        return None, None, last_etag, "missing_timestamp"
+    if not isinstance(max_age_sec, (int, float)) or isinstance(max_age_sec, bool):
+        max_age_sec = default_frame_max_age_sec()
+    check_now = float(now) if now is not None else time.time()
+    if (check_now - frame_ts) > float(max_age_sec):
+        return None, None, last_etag, "stale_frame"
+    etag = _http_header_value(headers, "ETag")
+    if etag is None:
+        # Không có ETag: vẫn chống trùng bằng hash nội dung frame.
+        etag = "sha256=" + hashlib.sha256(content).hexdigest()
+    if last_etag is not None and etag == last_etag:
+        return None, None, last_etag, "duplicate_etag"
+    try:
+        import cv2
+
+        frame = cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR)
+    except Exception:
+        frame = None
+    if frame is None or getattr(frame, "size", 0) <= 0:
+        return None, None, last_etag, "decode_error"
+    return frame, frame_ts, etag, "ok"
+
+
 def sha256_file(path: str) -> Optional[str]:
     """SHA-256 của file (dùng cho báo cáo benchmark/eval); trả None nếu không đọc được."""
     try:
@@ -231,6 +328,8 @@ class AlprPipeline:
         sharp_filter_min_frames: int = 3,
         post_emit_max_refines: int = 3,
         lane_state_url: Optional[str] = None,
+        min_avg_conf: float = 0.78,
+        min_weighted_score: Optional[float] = None,
     ):
         self.camera_code = camera_code
         self.gate_type = gate_type
@@ -239,6 +338,12 @@ class AlprPipeline:
         self.dedup_seconds = dedup_seconds
         self.min_votes = min_votes
         self.min_ocr_conf = min_ocr_conf
+        # FR-P2-05 (C-09): sàn tin cậy consensus — trung bình conf tối thiểu + tổng trọng
+        # số tối thiểu (mặc định min_votes * min_avg_conf). 2 phiếu 0.41/0.42 không đủ.
+        self.min_avg_conf = max(0.0, min(1.0, float(min_avg_conf)))
+        self.min_weighted_score = (
+            None if min_weighted_score is None else float(min_weighted_score)
+        )
         self.unverified_trigger_hits = max(0, int(unverified_trigger_hits))
         self.enable_sharp_filter = bool(enable_sharp_filter)
         self.sharp_filter_ratio = max(0.05, min(float(sharp_filter_ratio), 0.95))
@@ -260,6 +365,8 @@ class AlprPipeline:
             if offline_max_event_age_sec is not None
             else default_offline_max_event_age_sec()
         )
+        # FR-P2-06.3: ngưỡng tuổi tối đa của frame snapshot HTTP (giây), env ALPR_FRAME_MAX_AGE_SEC.
+        self.frame_max_age_sec = default_frame_max_age_sec()
         self.send_api = send_api
         self.overlay_url = overlay_url
         if api_key is not None:
@@ -296,12 +403,12 @@ class AlprPipeline:
             )
         self._had_last_overlay = False
         self._http = requests.Session()
-        if zone_config is not None:
-            self.zone_config = zone_config
-        elif enable_roi:
-            self.zone_config = load_camera_zone(camera_code, roi_config_path)
+        if enable_roi:
+            resolved_zone = zone_config if zone_config is not None else load_camera_zone(camera_code, roi_config_path)
+            self.zone_config = self._require_valid_zone_config(resolved_zone, camera_code)
         else:
-            self.zone_config = None
+            # --no-roi / enable_roi=False: tắt lọc ROI có chủ đích; giữ zone_config nếu caller truyền.
+            self.zone_config = zone_config
 
         # --- Tin hieu hien dien lan trong tu camera (chi cho lan RA) ---
         # AI chi gui trang thai occupied / clear_confirmed khi GATE_AUTO_CLOSE_ENABLED=1.
@@ -388,9 +495,13 @@ class AlprPipeline:
         # UNVERIFIED/UNKNOWN). Dùng để chặn UNVERIFIED rác phát ra từ phần đuôi/hông
         # xe vừa mở barie đang thoát mép khung hình (`_is_departing_exit_remnant`).
         self._last_named_emit_ts = 0.0
-        # Loại phương tiện của lần chốt biển thật gần nhất: tàn dư đuôi/hông của CÙNG xe
-        # phải cùng class (car/truck/bus...); xe KHÁC class ở mép khung hình không bị chặn.
-        self._last_named_emit_class: Optional[str] = None
+        # FR-P2-09 (C-13): bbox + trace gần nhất của xe vừa chốt biển thật — remnant chỉ
+        # được xác định bằng overlap/quỹ đạo thật với các bbox này (không còn class+time).
+        self._last_named_emit_bbox: Optional[List[int]] = None
+        self._last_named_emit_trace: List[List[int]] = []
+        # FR-P2-05: frame_key của frame đang xử lý (frame_ts + hash nội dung) — gắn vào
+        # mọi phiếu OCR để cùng frame lặp lại không được tính 2 phiếu.
+        self._current_frame_key: Optional[str] = None
 
         if self._is_mock_mode():
             logger.warning(
@@ -398,6 +509,43 @@ class AlprPipeline:
                 "SQLite offline đều bị vô hiệu hóa. CHỈ dùng cho kiểm thử/--mock.",
                 self.camera_code,
             )
+
+    @staticmethod
+    def _require_valid_zone_config(zone_config: Optional[GateZoneConfig], camera_code: str) -> GateZoneConfig:
+        """Fail-fast (FR-P2-10.3): enable_roi=True mà thiếu/hỏng ROI thì raise, không fail-open."""
+        if zone_config is None:
+            raise ValueError(
+                f"[ALPR] Thiếu cấu hình ROI/trigger cho camera '{camera_code}'. "
+                "Không chạy fail-open — hãy khai báo trong roi_config.json hoặc dùng --no-roi có chủ đích."
+            )
+        if not bool(getattr(zone_config, "enabled", False)):
+            raise ValueError(
+                f"[ALPR] ROI/trigger cho camera '{camera_code}' đang tắt (enabled=False) khi enable_roi=True — "
+                "không chạy fail-open; dùng --no-roi nếu thật sự tắt lọc ROI."
+            )
+        for field in ("detection_roi", "trigger_zone"):
+            polygon = getattr(zone_config, field, None)
+            if not isinstance(polygon, (list, tuple)) or len(polygon) < 3:
+                raise ValueError(
+                    f"[ALPR] Cấu hình ROI '{field}' cho camera '{camera_code}' không hợp lệ "
+                    "(cần polygon >= 3 điểm, tọa độ chuẩn hóa 0..1)."
+                )
+            for point in polygon:
+                if not isinstance(point, (list, tuple)) or len(point) < 2:
+                    raise ValueError(
+                        f"[ALPR] Cấu hình ROI '{field}' cho camera '{camera_code}' có điểm không hợp lệ: {point!r}"
+                    )
+                try:
+                    x, y = float(point[0]), float(point[1])
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"[ALPR] Cấu hình ROI '{field}' cho camera '{camera_code}' có tọa độ không phải số: {point!r}"
+                    ) from None
+                if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+                    raise ValueError(
+                        f"[ALPR] Cấu hình ROI '{field}' cho camera '{camera_code}' phải là tọa độ chuẩn hóa 0..1: {point!r}"
+                    )
+        return zone_config
 
     @staticmethod
     def _is_local_url(url: Optional[str]) -> bool:
@@ -529,6 +677,24 @@ class AlprPipeline:
                     empty_since_epoch=now_epoch - elapsed,
                     clear_seconds=elapsed,
                 )
+
+    def _note_camera_unavailable(self) -> None:
+        """Snapshot HTTP lỗi/503: camera mất tín hiệu, KHÔNG coi khoảng trống là làn trống.
+
+        Ngắt chuỗi quan sát lane-state: reset về unknown để lần có frame kế tiếp phải
+        quan sát lại từ đầu (không cộng dồn thời gian offline vào clear_confirmed).
+        """
+        if not bool(getattr(self, "lane_state_enabled", False)):
+            return
+        previous = getattr(self, "_lane_state", "unknown")
+        self._lane_state = "unknown"
+        self._lane_empty_since = None
+        self._lane_last_measure_ts = None
+        if previous != "unknown":
+            logger.warning(
+                "[ALPR LANE] [camera=%s] Mất frame (snapshot lỗi/503) khi lane=%s — reset về unknown, KHÔNG coi là làn trống.",
+                getattr(self, "camera_code", "?"), previous,
+            )
 
     @staticmethod
     def _format_display_plate(norm_plate: str) -> str:
@@ -730,6 +896,8 @@ class AlprPipeline:
             use_sharpness_filter=self.enable_sharp_filter,
             sharp_filter_ratio=self.sharp_filter_ratio,
             sharp_filter_min_frames=self.sharp_filter_min_frames,
+            min_avg_conf=self.min_avg_conf,
+            min_weighted_score=self.min_weighted_score,
         )
 
     def _best_candidate_for_track(self, track) -> Optional[Dict]:
@@ -791,6 +959,62 @@ class AlprPipeline:
         min_area = max(1.0, min(area_a, area_b))
         return inter / min_area
 
+    @staticmethod
+    def _bbox_center(box) -> Tuple[float, float]:
+        return ((float(box[0]) + float(box[2])) / 2.0, (float(box[1]) + float(box[3])) / 2.0)
+
+    @staticmethod
+    def _bboxes_touch_or_adjacent(boxA, boxB, frame_w: int, frame_h: int) -> bool:
+        """True nếu 2 bbox chồng nhau hoặc kề sát nhau (gap <= 10% cạnh khung hình)."""
+        try:
+            ax1, ay1, ax2, ay2 = [float(c) for c in boxA]
+            bx1, by1, bx2, by2 = [float(c) for c in boxB]
+        except (TypeError, ValueError, IndexError):
+            return False
+        overlap_x = min(ax2, bx2) - max(ax1, bx1)
+        overlap_y = min(ay2, by2) - max(ay1, by1)
+        if overlap_x > 0 and overlap_y > 0:
+            return True
+        gap_x = max(0.0, -overlap_x)
+        gap_y = max(0.0, -overlap_y)
+        max_gap_x = float(frame_w) * DEPARTING_EXIT_ADJACENCY_GAP_RATIO
+        max_gap_y = float(frame_h) * DEPARTING_EXIT_ADJACENCY_GAP_RATIO
+        if overlap_y > 0 and gap_x <= max_gap_x:
+            return True
+        if overlap_x > 0 and gap_y <= max_gap_y:
+            return True
+        return False
+
+    @classmethod
+    def _moves_outward_toward_exit_edge(cls, ref_box, new_box, frame_w: int, frame_h: int) -> bool:
+        """True nếu new_box nằm lệch ra phía mép thoát (mà nó đang chạm) so với ref_box."""
+        try:
+            x1, _y1, x2, y2 = [float(c) for c in new_box]
+        except (TypeError, ValueError, IndexError):
+            return False
+        ref_cx, ref_cy = cls._bbox_center(ref_box)
+        new_cx, new_cy = cls._bbox_center(new_box)
+        if x2 >= float(frame_w) * DEPARTING_EXIT_EDGE_RATIO and new_cx > ref_cx:
+            return True
+        if y2 >= float(frame_h) * DEPARTING_EXIT_EDGE_RATIO and new_cy > ref_cy:
+            return True
+        if x1 <= float(frame_w) * DEPARTING_EXIT_NEAR_EDGE_RATIO and new_cx < ref_cx:
+            return True
+        return False
+
+    @staticmethod
+    def _compute_frame_key(frame: np.ndarray, frame_ts: Optional[float] = None) -> Optional[str]:
+        """FR-P2-05: định danh frame = frame_ts + hash nội dung (hoặc hash nếu thiếu ts)."""
+        if frame is None or getattr(frame, "size", 0) == 0:
+            return None
+        try:
+            digest = hashlib.sha1(np.ascontiguousarray(frame).tobytes()).hexdigest()[:16]
+        except Exception:
+            return None
+        if frame_ts is not None:
+            return f"ts:{float(frame_ts):.3f}:{digest}"
+        return f"hash:{digest}"
+
     def _is_departing_exit_remnant(
         self,
         track,
@@ -801,19 +1025,14 @@ class AlprPipeline:
     ) -> bool:
         """True nếu track chỉ là phần đuôi/hông xe vừa chốt biển đang thoát mép khung hình.
 
-        Sự cố CAM_OUT_01 22:03:49: xe `75H-057.05` đã chốt biển & mở barie, khi rẽ phải
-        thoát khung hình thì tracker mất IoU và tạo track mới chỉ còn thân/đuôi xe bị cắt
-        sát mép. Track mới không có biển nên sau vài frame bắn UNVERIFIED rác đè lên sự
-        kiện đúng trên Gate Monitor.
-
-        CHỈ trả True khi hội đủ 3 điều kiện an toàn:
-        1. Track chưa từng thấy biển (``has_plate=False`` và 0 phiếu OCR).
-        2. Bbox bị cắt sát mép thoát của khung hình (mũi xe đã ra khỏi tầm nhìn).
-        3. Có xe đã chốt biển THẬT ngay trước đó (trong ``DEPARTING_EXIT_WINDOW_SEC``)
-           hoặc trùng/sát một track đã ``emitted_plate`` đang còn hoạt động.
-
-        BẤT BIẾN: xe thật không biển/biển mờ đang tiến vào GIỮA làn (không cắt mép và
-        không phải đuôi xe vừa mở barie) KHÔNG khớp helper này => vẫn phát UNVERIFIED.
+        FR-P2-09 (C-13): BỎ tiêu chí thô "cùng class trong 8s". Track chỉ bị coi là remnant
+        khi có quan hệ thật với track đã emitted_plate:
+        - overlap hiện tại hoặc với trace gần nhất (IoU / overlap ratio), HOẶC
+        - quỹ đạo nối tiếp: bbox kề sát bbox cuối của xe đã chốt (gap <= 10% cạnh khung
+          hình) VÀ nằm lệch ra phía mép thoát mà nó đang chạm, trong cửa sổ
+          DEPARTING_EXIT_WINDOW_SEC.
+        Track cùng class nhưng đi vào từ mép (không overlap, không kề sát) KHÔNG bị chặn
+        oan — vẫn phát UNVERIFIED bình thường.
         """
         if track is None or vehicle_bbox is None:
             return False
@@ -844,27 +1063,39 @@ class AlprPipeline:
         if not touches_exit_edge:
             return False
 
-        # Điều kiện 3a: vừa có xe chốt biển thật trong cửa sổ thoát làn.
+        # Chỉ xét trong cửa sổ thoát làn ngay sau khi có xe chốt biển thật.
         now = float(now_ts) if now_ts is not None else time.time()
-        if (
-            self._last_named_emit_ts > 0.0
-            and (now - self._last_named_emit_ts) <= DEPARTING_EXIT_WINDOW_SEC
-        ):
-            # Tàn dư đuôi/hông phải là CÙNG loại xe vừa chốt biển. Xe khác class (VD xe tải
-            # đang chờ/đi qua ở mép khung hình sau khi xe con vừa chốt biển) KHÔNG phải
-            # tàn dư — nếu chặn sẽ mất sự kiện UNVERIFIED của xe thật (hồi quy 2026-12-14).
-            last_class = getattr(self, "_last_named_emit_class", None)
-            current_class = getattr(track, "class_name", None)
-            if not last_class or not current_class or str(last_class) == str(current_class):
-                return True
+        if self._last_named_emit_ts <= 0.0:
+            return False
+        if (now - self._last_named_emit_ts) > DEPARTING_EXIT_WINDOW_SEC:
+            return False
 
-        # Điều kiện 3b: trùng/sát một track đã chốt biển thật đang còn hoạt động.
-        for other in getattr(self.tracker, "tracks", []):
+        # Gom bbox + trace gần nhất của mọi track đã chốt biển thật (kể cả track vừa hết hạn).
+        emitted_boxes: List[List[int]] = []
+        for other in list(getattr(self.tracker, "tracks", [])) + list(
+            getattr(self.tracker, "last_expired_tracks", [])
+        ):
             if other is track or other.emitted_plate in (None, "", "UNKNOWN", "UNVERIFIED"):
                 continue
-            if self.tracker.compute_iou(other.bbox, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_IOU:
+            if getattr(other, "bbox", None) is not None:
+                emitted_boxes.append(other.bbox)
+            emitted_boxes.extend(
+                list(getattr(other, "bbox_history", []) or [])[-DEPARTING_EXIT_TRACE_FRAMES:]
+            )
+        if self._last_named_emit_bbox is not None:
+            emitted_boxes.append(self._last_named_emit_bbox)
+        emitted_boxes.extend(self._last_named_emit_trace[-DEPARTING_EXIT_TRACE_FRAMES:])
+
+        for ref_box in emitted_boxes:
+            if ref_box is None:
+                continue
+            if self.tracker.compute_iou(ref_box, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_IOU:
                 return True
-            if self._bbox_overlap_ratio(other.bbox, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_RATIO:
+            if self._bbox_overlap_ratio(ref_box, vehicle_bbox) >= DEPARTING_EXIT_OVERLAP_RATIO:
+                return True
+            if self._bboxes_touch_or_adjacent(ref_box, vehicle_bbox, frame_w, frame_h) and (
+                self._moves_outward_toward_exit_edge(ref_box, vehicle_bbox, frame_w, frame_h)
+            ):
                 return True
         return False
 
@@ -1341,7 +1572,13 @@ class AlprPipeline:
             return
 
         track.record_raw_ocr_candidate(plate_number, confidence)
-        track.record_plate_vote(plate_number, confidence, plate_color, sharpness=crop_sharpness)
+        track.record_plate_vote(
+            plate_number,
+            confidence,
+            plate_color,
+            sharpness=crop_sharpness,
+            frame_key=self._current_frame_key,
+        )
         track.evaluate_and_update_plate(plate_crop, plate["bbox"], float(plate.get("confidence", 0.0)))
         consensus = self._consensus_for_track(track, allow_char_consensus=True)
         if (
@@ -1409,8 +1646,18 @@ class AlprPipeline:
         # đuôi xe đang thoát mép khung hình bắn UNVERIFIED rác.
         if plate_number not in (None, "", "UNKNOWN", "UNVERIFIED"):
             self._last_named_emit_ts = float(frame_ts) if frame_ts is not None else time.time()
-            vehicle_class = (vehicle or {}).get("class_name")
-            self._last_named_emit_class = str(vehicle_class).strip() if vehicle_class else None
+            vehicle_bbox_snapshot = (vehicle or {}).get("bbox")
+            self._last_named_emit_bbox = (
+                [int(x) for x in vehicle_bbox_snapshot] if vehicle_bbox_snapshot is not None else None
+            )
+            trace = (
+                list(getattr(matching_track, "bbox_history", []) or [])
+                if matching_track is not None
+                else []
+            )
+            self._last_named_emit_trace = [
+                [int(x) for x in box] for box in trace[-DEPARTING_EXIT_TRACE_FRAMES:]
+            ]
 
         # Bbox biển chỉ hợp lệ khi thật sự có biển; TUYỆT ĐỐI không dùng bbox thân xe.
         plate_bbox_valid = self._is_real_plate_bbox(plate_bbox, vehicle.get("bbox"), matching_track)
@@ -1459,6 +1706,7 @@ class AlprPipeline:
             "snapshot_path": self.normalize_snapshot_path(snapshot_path),
             "plate_crop_path": saved_plate_crop,
             "event_time": datetime.now().isoformat(),
+            "event_id": str(uuid.uuid4()),
             # raw_bbox nullable (CameraEventRequest 'raw_bbox' => nullable|array):
             # None khi chưa có biển thật, KHÔNG gửi bbox thân xe giả.
             "raw_bbox": [int(x) for x in plate_bbox] if plate_bbox_valid else None,
@@ -1568,6 +1816,7 @@ class AlprPipeline:
             return []
 
         self._frame_seq += 1
+        self._current_frame_key = self._compute_frame_key(frame, frame_ts)
         frame_h, frame_w = frame.shape[:2]
         roi_poly = self.zone_config.detection_roi if (self.zone_config and self.zone_config.enabled) else None
         det_conf = 0.35 if roi_poly else 0.45
@@ -1825,6 +2074,7 @@ class AlprPipeline:
                             confidence,
                             plate_color,
                             sharpness=crop_sharpness,
+                            frame_key=self._current_frame_key,
                         )
                 elif not (in_trigger_now and matching_track is not None and len(matching_track.plate_votes) >= self.min_votes):
                     if in_trigger_now and matching_track is not None:
@@ -2140,10 +2390,17 @@ class AlprPipeline:
                         http_status INTEGER,
                         error_preview TEXT,
                         reason TEXT NOT NULL,
-                        failed_at TEXT NOT NULL
+                        failed_at TEXT NOT NULL,
+                        event_id TEXT
                     )
                     """
                 )
+                dead_letter_cols = {
+                    row[1] for row in conn.execute("PRAGMA table_info(offline_camera_events_dead_letter)")
+                }
+                if "event_id" not in dead_letter_cols:
+                    # DB cũ (trước P2-F): bổ sung cột event_id để đối soát dead-letter 4xx.
+                    conn.execute("ALTER TABLE offline_camera_events_dead_letter ADD COLUMN event_id TEXT")
                 conn.commit()
         except Exception as exc:
             logger.error(
@@ -2152,22 +2409,47 @@ class AlprPipeline:
             )
             raise
 
+    def _resolve_hmac_key(self) -> str:
+        """Key ký HMAC: GATE_DEVICE_KEYS_JSON[camera_code] nếu có, ngược lại shared key."""
+        raw_map = read_config_value("GATE_DEVICE_KEYS_JSON")
+        if raw_map:
+            try:
+                device_keys = json.loads(raw_map)
+            except (TypeError, ValueError):
+                logger.warning("[ALPR] GATE_DEVICE_KEYS_JSON không phải JSON hợp lệ — bỏ qua, dùng shared key.")
+                device_keys = None
+            if isinstance(device_keys, dict):
+                device_key = device_keys.get(self.camera_code)
+                if isinstance(device_key, str) and device_key.strip():
+                    return device_key.strip()
+        shared = (getattr(self, "api_key", "") or "").strip()
+        if shared:
+            return shared
+        return read_config_value("GATE_DEVICE_API_KEY").strip()
+
     def _build_auth_headers(self, raw_body: str = "") -> Dict[str, str]:
+        """Header HMAC (FR-P2-08.1/.4): sig = sha256=HMAC(key, "{ts}.{nonce}.{raw_body}").
+
+        KHÔNG gửi X-Gate-Api-Key khi đã ký HMAC (tránh fallback static làm vô hiệu HMAC).
+        Nonce sinh mới mỗi request để backend chống replay bằng Cache::add.
+        """
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
             "X-Gate-Device-Code": self.camera_code,
         }
-        if self.api_key:
+        signing_key = self._resolve_hmac_key()
+        if signing_key:
             ts = str(int(time.time()))
+            nonce = secrets.token_hex(16)
             sig = hmac.new(
-                self.api_key.encode("utf-8"),
-                f"{ts}.{raw_body}".encode("utf-8"),
+                signing_key.encode("utf-8"),
+                f"{ts}.{nonce}.{raw_body}".encode("utf-8"),
                 hashlib.sha256,
             ).hexdigest()
             headers["X-Gate-Timestamp"] = ts
+            headers["X-Gate-Nonce"] = nonce
             headers["X-Gate-Signature"] = f"sha256={sig}"
-            headers["X-Gate-Api-Key"] = self.api_key
         return headers
 
     def _enqueue_offline_event(self, payload: Dict):
@@ -2225,14 +2507,21 @@ class AlprPipeline:
         error_preview: str = "",
     ) -> None:
         """Chuyển 1 row sang dead-letter + xóa khỏi queue chính trong CÙNG transaction."""
+        event_id = None
+        try:
+            parsed_payload = json.loads(raw_json)
+            if isinstance(parsed_payload, dict):
+                event_id = parsed_payload.get("event_id") or parsed_payload.get("event_uuid")
+        except (TypeError, ValueError):
+            pass
         try:
             with self._offline_lock:
                 with closing(self._connect_offline_db()) as conn:
                     conn.execute(
                         """
                         INSERT INTO offline_camera_events_dead_letter
-                            (payload_json, created_at, http_status, error_preview, reason, failed_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                            (payload_json, created_at, http_status, error_preview, reason, failed_at, event_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             raw_json,
@@ -2241,6 +2530,7 @@ class AlprPipeline:
                             (error_preview or "")[:300],
                             reason,
                             datetime.now().isoformat(),
+                            str(event_id) if event_id else None,
                         ),
                     )
                     conn.execute("DELETE FROM offline_camera_events WHERE id = ?", (row_id,))
@@ -2249,6 +2539,37 @@ class AlprPipeline:
             logger.error(
                 "[ALPR OFFLINE DEAD-LETTER] Không chuyển được row id=%s [camera=%s] lý do=%s: %s",
                 row_id, self.camera_code, reason, exc,
+            )
+
+    def _record_direct_dead_letter(self, payload: Dict, http_status: int, error_preview: str = "") -> None:
+        """Ghi dead-letter cho event gửi trực tiếp bị 4xx (FR-P2-10.4) — KHÔNG đưa lại queue retry."""
+        raw_json = json.dumps(payload)
+        event_id = payload.get("event_id")
+        try:
+            failed_at = datetime.now().isoformat()
+            with self._offline_lock:
+                with closing(self._connect_offline_db()) as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO offline_camera_events_dead_letter
+                            (payload_json, created_at, http_status, error_preview, reason, failed_at, event_id)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            raw_json,
+                            failed_at,
+                            int(http_status),
+                            (error_preview or "")[:300],
+                            "http_4xx",
+                            failed_at,
+                            str(event_id) if event_id else None,
+                        ),
+                    )
+                    conn.commit()
+        except Exception as exc:
+            logger.error(
+                "[ALPR DEAD-LETTER] Không ghi được dead-letter 4xx event_id=%s [camera=%s] HTTP %s: %s",
+                event_id, self.camera_code, http_status, exc,
             )
 
     def flush_offline_queue(self, limit: int = 10) -> int:
@@ -2475,6 +2796,9 @@ class AlprPipeline:
                 self.camera_code,
             )
             return
+        if not payload.get("event_id"):
+            # event_id uuid4: backend dùng làm event_uuid để dedupe khi retry/timeout.
+            payload["event_id"] = str(uuid.uuid4())
         raw_body = json.dumps(payload)
         headers = self._build_auth_headers(raw_body)
 
@@ -2499,9 +2823,10 @@ class AlprPipeline:
                 )
             elif 400 <= status_code < 500:
                 err_preview = (getattr(resp, "text", "") or "")[:200]
+                self._record_direct_dead_letter(payload, status_code, err_preview)
                 logger.error(
-                    "[ALPR -> API ERROR HTTP %s] [camera=%s] %s",
-                    status_code, self.camera_code, err_preview,
+                    "[ALPR -> API DEAD-LETTER HTTP %s] [camera=%s] event_id=%s: %s",
+                    status_code, self.camera_code, payload.get("event_id"), err_preview,
                 )
             else:
                 logger.warning(
@@ -2647,6 +2972,8 @@ def main():
             pipeline.start_offline_flush_worker(interval=15.0)
         if args.stream_url.startswith(("http://", "https://")):
             try:
+                last_snapshot_etag = None
+                last_snapshot_state = None
                 while True:
                     t0 = time.perf_counter()
                     try:
@@ -2655,18 +2982,37 @@ def main():
                             timeout=2.0,
                             proxies=pipeline._request_proxies(args.stream_url),
                         )
-                        if resp.status_code == 200 and resp.content:
-                            arr = np.frombuffer(resp.content, dtype=np.uint8)
-                            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-                            if frame is not None and frame.size > 0:
-                                evs = pipeline.process_frame(frame)
-                                for ev in evs:
-                                    print(
-                                        f"[ALPR LIVE] {args.camera} | {ev['detected_plate']} ({ev['plate_color']}, {ev['vehicle_type']}) "
-                                        f"conf={ev['confidence']} votes={ev['votes']}",
-                                        flush=True,
-                                    )
+                        frame, frame_ts, last_snapshot_etag, snapshot_state = _consume_http_snapshot_response(
+                            resp,
+                            last_snapshot_etag,
+                            max_age_sec=getattr(pipeline, "frame_max_age_sec", None),
+                        )
+                        if frame is not None:
+                            evs = pipeline.process_frame(frame, frame_ts=frame_ts)
+                            for ev in evs:
+                                print(
+                                    f"[ALPR LIVE] {args.camera} | {ev['detected_plate']} ({ev['plate_color']}, {ev['vehicle_type']}) "
+                                    f"conf={ev['confidence']} votes={ev['votes']}",
+                                    flush=True,
+                                )
+                        elif snapshot_state in ("duplicate_etag", "stale_frame", "missing_timestamp"):
+                            if snapshot_state != last_snapshot_state:
+                                print(
+                                    f"[ALPR LIVE] Bo qua snapshot ({snapshot_state}) — giu nguyen trang thai lan.",
+                                    flush=True,
+                                )
+                        else:
+                            # 503 / snapshot lỗi / body hỏng: KHÔNG xử lý frame, KHÔNG cộng vote,
+                            # KHÔNG coi làn trống (reset lane-state continuity).
+                            pipeline._note_camera_unavailable()
+                            if snapshot_state != last_snapshot_state:
+                                print(
+                                    f"[ALPR LIVE] Snapshot khong san sang ({snapshot_state}) — bo qua frame, KHONG coi la lan trong.",
+                                    flush=True,
+                                )
+                        last_snapshot_state = None if frame is not None else snapshot_state
                     except requests.exceptions.RequestException as e:
+                        pipeline._note_camera_unavailable()
                         print(f"[ALPR LIVE] Tam gian doan ket noi stream ({args.stream_url}): {e}", flush=True)
                     sleep_time = max(0.02, interval - (time.perf_counter() - t0))
                     time.sleep(sleep_time)
