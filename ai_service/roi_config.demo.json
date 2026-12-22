@@ -1,0 +1,58 @@
+{
+  "CAM_IN_01": {
+    "enabled": true,
+    "detection_roi": [
+      [0.15, 0.18],
+      [0.46, 0.15],
+      [0.995, 0.62],
+      [0.995, 0.88],
+      [0.86, 0.88],
+      [0.86, 0.995],
+      [0.31, 0.995]
+    ],
+    "trigger_zone": [
+      [0.179861, 0.3321],
+      [0.652164, 0.318817],
+      [0.995, 0.62],
+      [0.995, 0.88],
+      [0.86, 0.88],
+      [0.86, 0.995],
+      [0.31, 0.995]
+    ],
+    "min_plate_width_ratio": 0.034,
+    "min_plate_height_ratio": 0.024,
+    "high_conf_fast_trigger": 0.90,
+    "reject_retreating": true,
+    "retreat_margin_ratio": 0.06,
+    "require_forward_motion": true,
+    "min_forward_ratio": 0.025
+  },
+  "CAM_OUT_01": {
+    "enabled": true,
+    "detection_roi": [
+      [0.18, 0.22],
+      [0.44, 0.19],
+      [0.995, 0.66],
+      [0.995, 0.88],
+      [0.86, 0.88],
+      [0.86, 0.995],
+      [0.21, 0.995]
+    ],
+    "trigger_zone": [
+      [0.18561, 0.3649],
+      [0.617418, 0.340246],
+      [0.995, 0.66],
+      [0.995, 0.88],
+      [0.86, 0.88],
+      [0.86, 0.995],
+      [0.21, 0.995]
+    ],
+    "min_plate_width_ratio": 0.028,
+    "min_plate_height_ratio": 0.022,
+    "high_conf_fast_trigger": 0.90,
+    "reject_retreating": true,
+    "retreat_margin_ratio": 0.06,
+    "require_forward_motion": true,
+    "min_forward_ratio": 0.025
+  }
+}

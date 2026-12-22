@@ -1833,6 +1833,7 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         import time
         import sqlite3
         from contextlib import closing
+        from datetime import datetime, timezone
         from unittest.mock import MagicMock, patch
         sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
         from edge_offline_resolver import EdgeOfflineResolver
@@ -1844,7 +1845,7 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             with closing(sqlite3.connect(db_path)) as conn:
                 conn.execute(
                     "INSERT INTO cached_whitelist (epc_code, plate_number, vehicle_type, is_active, last_synced_at) VALUES (?, ?, ?, 1, ?)",
-                    ("E2000017221101441890ABCD", "75B54321", "bus_45", "2026-12-07T00:00:00Z"),
+                    ("E2000017221101441890ABCD", "75B54321", "bus_45", datetime.now(timezone.utc).isoformat()),
                 )
                 conn.commit()
 
@@ -1861,6 +1862,253 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
             with closing(sqlite3.connect(db_path)) as conn:
                 pending = conn.execute("SELECT COUNT(*) FROM buffered_events WHERE synced = 0").fetchone()[0]
             self.assertEqual(pending, 0)
+
+    # ------------------------------------------------------------------
+    # P1 / D4 — Whitelist offline: snapshot replace + TTL fail-closed
+    # ------------------------------------------------------------------
+    def _make_whitelist_resolver(self, tmpdir, name="rfid_offline.db"):
+        sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "scripts")))
+        from edge_offline_resolver import EdgeOfflineResolver
+
+        return EdgeOfflineResolver(db_path=os.path.join(tmpdir, name))
+
+    @staticmethod
+    def _seed_whitelist_row(db_path, epc, plate, last_synced_at, is_active=1):
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO cached_whitelist (epc_code, plate_number, vehicle_type, is_active, last_synced_at) VALUES (?, ?, ?, ?, ?)",
+                (epc, plate, "bus_45", is_active, last_synced_at),
+            )
+            conn.commit()
+
+    @staticmethod
+    def _whitelist_rows(db_path):
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            return conn.execute(
+                "SELECT epc_code, plate_number, vehicle_type, is_active, last_synced_at FROM cached_whitelist ORDER BY epc_code"
+            ).fetchall()
+
+    @staticmethod
+    def _buffered_event_count(db_path):
+        import sqlite3
+        from contextlib import closing
+
+        with closing(sqlite3.connect(db_path)) as conn:
+            return conn.execute("SELECT COUNT(*) FROM buffered_events").fetchone()[0]
+
+    def test_update_whitelist_from_server_replaces_old_snapshot(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            self._seed_whitelist_row(db_path, "OLD0000000000000000000001", "75B00001", datetime.now(timezone.utc).isoformat())
+
+            ok_resp = MagicMock(status_code=200)
+            ok_resp.json.return_value = {
+                "data": {
+                    "rfid_tags": [{"epc_code": "NEW0000000000000000000001", "plate_number": "75B99999"}],
+                    "vehicles": [{"plate_number": "75B99999", "vehicle_type": "coach_29", "is_active": True}],
+                }
+            }
+            with patch("edge_offline_resolver.requests.get", return_value=ok_resp):
+                ok, msg = resolver.update_whitelist_from_server("http://127.0.0.1:8000")
+
+            self.assertTrue(ok, msg)
+            rows = self._whitelist_rows(db_path)
+            self.assertEqual([row[0] for row in rows], ["NEW0000000000000000000001"])
+            self.assertEqual(rows[0][1], "75B99999")
+            self.assertEqual(rows[0][2], "coach_29")
+            self.assertEqual(rows[0][3], 1)
+            self.assertTrue(rows[0][4], "last_synced_at phải được gán mốc đồng bộ mới")
+
+    def test_revoked_tag_does_not_survive_next_snapshot_sync(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            now = datetime.now(timezone.utc).isoformat()
+            self._seed_whitelist_row(db_path, "TAGKEEP000000000000000001", "75B11111", now)
+            self._seed_whitelist_row(db_path, "TAGREVOKED0000000000000001", "75B22222", now)
+
+            ok_resp = MagicMock(status_code=200)
+            ok_resp.json.return_value = {
+                "data": {
+                    "rfid_tags": [{"epc_code": "TAGKEEP000000000000000001", "plate_number": "75B11111"}],
+                    "vehicles": [{"plate_number": "75B11111", "vehicle_type": "bus_45", "is_active": True}],
+                }
+            }
+            with patch("edge_offline_resolver.requests.get", return_value=ok_resp):
+                ok, msg = resolver.update_whitelist_from_server("http://127.0.0.1:8000")
+
+            self.assertTrue(ok, msg)
+            self.assertEqual([row[0] for row in self._whitelist_rows(db_path)], ["TAGKEEP000000000000000001"])
+
+            res = resolver.resolve_offline(epc_code="TAGREVOKED0000000000000001", gate_type="in")
+            self.assertEqual(res["action"], "DENY")
+            self.assertEqual(res["decision"], "DENY_UNKNOWN")
+            self.assertEqual(self._buffered_event_count(db_path), 0)
+
+    def test_failed_whitelist_refresh_keeps_previous_snapshot(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            self._seed_whitelist_row(db_path, "OLD0000000000000000000001", "75B00001", datetime.now(timezone.utc).isoformat())
+
+            err_resp = MagicMock(status_code=500)
+            err_resp.json.return_value = {"message": "server error"}
+            with patch("edge_offline_resolver.requests.get", return_value=err_resp):
+                ok, _msg = resolver.update_whitelist_from_server("http://127.0.0.1:8000")
+
+            self.assertFalse(ok)
+            rows = self._whitelist_rows(db_path)
+            self.assertEqual([row[0] for row in rows], ["OLD0000000000000000000001"])
+            self.assertEqual(rows[0][1], "75B00001")
+
+    def test_invalid_whitelist_response_keeps_previous_snapshot(self):
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        invalid_payloads = [
+            {"data": {}},
+            {"data": {"rfid_tags": None, "vehicles": []}},
+            {"data": {"rfid_tags": "not-a-list", "vehicles": []}},
+            {"data": {"rfid_tags": [{"plate_number": "75B00001"}], "vehicles": []}},
+            {"data": {"rfid_tags": [{"epc_code": "   "}], "vehicles": []}},
+            # Danh sách rỗng không được phép xoá snapshot tốt đang có.
+            {"data": {"rfid_tags": [], "vehicles": []}},
+        ]
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            self._seed_whitelist_row(db_path, "OLD0000000000000000000001", "75B00001", datetime.now(timezone.utc).isoformat())
+
+            for payload in invalid_payloads:
+                with self.subTest(payload=payload):
+                    bad_resp = MagicMock(status_code=200)
+                    bad_resp.json.return_value = payload
+                    with patch("edge_offline_resolver.requests.get", return_value=bad_resp):
+                        ok, msg = resolver.update_whitelist_from_server("http://127.0.0.1:8000")
+
+                    self.assertFalse(ok)
+                    self.assertEqual(msg, "Phản hồi API không hợp lệ.")
+                    self.assertEqual([row[0] for row in self._whitelist_rows(db_path)], ["OLD0000000000000000000001"])
+
+    def test_whitelist_replace_is_atomic_on_write_failure(self):
+        import sqlite3
+        from contextlib import closing
+        from datetime import datetime, timezone
+        from unittest.mock import MagicMock, patch
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            self._seed_whitelist_row(db_path, "OLD0000000000000000000001", "75B00001", datetime.now(timezone.utc).isoformat())
+            with closing(sqlite3.connect(db_path)) as conn:
+                conn.execute(
+                    "CREATE TRIGGER reject_bad_tag BEFORE INSERT ON cached_whitelist "
+                    "WHEN NEW.epc_code = 'BAD0000000000000000000001' "
+                    "BEGIN SELECT RAISE(ABORT, 'boom'); END"
+                )
+                conn.commit()
+
+            ok_resp = MagicMock(status_code=200)
+            ok_resp.json.return_value = {
+                "data": {
+                    "rfid_tags": [
+                        {"epc_code": "GOOD00000000000000000001", "plate_number": "75B33333"},
+                        {"epc_code": "BAD0000000000000000000001", "plate_number": "75B44444"},
+                    ],
+                    "vehicles": [],
+                }
+            }
+            with patch("edge_offline_resolver.requests.get", return_value=ok_resp):
+                ok, msg = resolver.update_whitelist_from_server("http://127.0.0.1:8000")
+
+            self.assertFalse(ok)
+            self.assertIn("boom", msg)
+            # Transaction rollback: snapshot cũ còn nguyên, nửa snapshot mới không được ghi.
+            self.assertEqual([row[0] for row in self._whitelist_rows(db_path)], ["OLD0000000000000000000001"])
+
+    def test_offline_whitelist_denies_when_snapshot_is_stale(self):
+        from datetime import datetime, timedelta, timezone
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            resolver = self._make_whitelist_resolver(tmpdir)
+            stale_ts = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+            self._seed_whitelist_row(db_path, "E2000017221101441890ABCD", "75B54321", stale_ts)
+
+            res = resolver.resolve_offline(epc_code="E2000017221101441890ABCD", gate_type="in")
+
+            self.assertEqual(res["action"], "DENY")
+            self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
+            self.assertEqual(res["plate_number"], "75B54321")
+            self.assertTrue(res["is_offline"])
+            self.assertEqual(self._buffered_event_count(db_path), 0)
+
+    def test_offline_whitelist_denies_when_last_synced_at_missing_or_invalid(self):
+        from datetime import datetime, timezone
+
+        for idx, bad_ts in enumerate([None, "", "   ", "not-a-timestamp", "2026-13-40T99:99:99Z"]):
+            with self.subTest(last_synced_at=bad_ts):
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+                    db_path = os.path.join(tmpdir, "rfid_offline.db")
+                    resolver = self._make_whitelist_resolver(tmpdir)
+                    self._seed_whitelist_row(
+                        db_path,
+                        f"E2000017221101441890AB{idx:02d}",
+                        "75B54321",
+                        bad_ts,
+                    )
+
+                    res = resolver.resolve_offline(epc_code=f"E2000017221101441890AB{idx:02d}", gate_type="in")
+
+                    self.assertEqual(res["action"], "DENY")
+                    self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
+                    self.assertEqual(self._buffered_event_count(db_path), 0)
+
+    def test_offline_whitelist_ttl_defaults_to_86400_and_honors_env(self):
+        from datetime import datetime, timedelta, timezone
+
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
+            db_path = os.path.join(tmpdir, "rfid_offline.db")
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("OFFLINE_WHITELIST_MAX_AGE_SEC", None)
+                default_resolver = self._make_whitelist_resolver(tmpdir, "rfid_default.db")
+            self.assertEqual(default_resolver.whitelist_max_age_sec, 86400)
+
+            with patch.dict(os.environ, {"OFFLINE_WHITELIST_MAX_AGE_SEC": "60"}):
+                resolver = self._make_whitelist_resolver(tmpdir)
+            self.assertEqual(resolver.whitelist_max_age_sec, 60)
+
+            self._seed_whitelist_row(
+                db_path,
+                "E2000017221101441890ENV1",
+                "75B60001",
+                (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat(),
+            )
+            res = resolver.resolve_offline(epc_code="E2000017221101441890ENV1", gate_type="in")
+            self.assertEqual(res["decision"], "DENY_STALE_WHITELIST")
+            self.assertEqual(self._buffered_event_count(db_path), 0)
+
+            self._seed_whitelist_row(db_path, "E2000017221101441890ENV1", "75B60001", datetime.now(timezone.utc).isoformat())
+            fresh = resolver.resolve_offline(epc_code="E2000017221101441890ENV1", gate_type="in")
+            self.assertEqual(fresh["action"], "OPEN_BARRIER")
+            self.assertEqual(self._buffered_event_count(db_path), 1)
 
     def test_rtsp_stream_reader_drop_tolerance_and_http_relay(self):
         from unittest.mock import MagicMock, patch
@@ -2187,8 +2435,13 @@ class TestRoiAndTwoZoneGating(unittest.TestCase):
         self.assertIn('RFID_S130L_RF_REGION=$RfidRfRegion', content)
         self.assertIn('RFID_S130L_POWER_DBM=$RfidPowerDbm', content)
         self.assertIn('RFID_S130L_ANTENNA_GAIN_DBI=$RfidAntennaGainDbi', content)
-        # Mặc định phải TẮT cấu hình RF cho tới khi nhà cung cấp xác nhận mã vùng.
-        self.assertIn('[int]$RfidConfigureRf = 0', content)
+        # Mặc định khớp Hopeland S130L firmware 2.7.0.1 đã nghiệm thu thực địa.
+        self.assertIn('[int]$RfidActiveMode = 0', content)
+        self.assertIn('[int]$RfidConfigureRf = 1', content)
+        self.assertIn('[int]$RfidRfRegion = 3', content)
+        self.assertIn('[int]$RfidWorkFreqChannel = 36', content)
+        self.assertIn('[int]$RfidPowerDbm = 20', content)
+        self.assertIn('[string]$RelayComPort = "COM13"', content)
 
     def test_rfid_hardware_bridge_loads_config_from_env(self):
         from pathlib import Path
@@ -4258,6 +4511,145 @@ class TestAiExperimentsLayoutAndHoldoutGuard(unittest.TestCase):
                 timeout=180,
             )
             self.assertEqual(proc.returncode, 0, msg=f"{name}: {(proc.stderr or '')[-800:]}")
+
+
+class TestLanePresenceStateMachine(unittest.TestCase):
+    """Trang thai hien dien lan trong (camera) -> tin hieu clear_confirmed sau 3s."""
+
+    def _make_pipeline(self):
+        from types import SimpleNamespace
+        from roi_zone import GateZoneConfig
+
+        p = AlprPipeline.__new__(AlprPipeline)
+        p.camera_code = "CAM_OUT_01"
+        p.gate_type = "out"
+        p.lane_state_enabled = True
+        p.lane_clear_seconds = 3.0
+        p.lane_state_url = "http://127.0.0.1:8000/api/v1/camera/lane-state"
+        p.zone_config = GateZoneConfig(
+            camera_code="CAM_OUT_01",
+            enabled=True,
+            detection_roi=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            trigger_zone=[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            clearance_zone=[[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]],
+        )
+        p._mock_forced = False
+        p.detector = SimpleNamespace(is_mock=False)
+        p.ocr_engine = SimpleNamespace(is_mock=False, backend_name="fast_plate_ocr")
+        p._lane_state = "unknown"
+        p._lane_empty_since = None
+        p._lane_last_measure_ts = None
+        p._lane_state_post_count = 0
+        p._lane_state_error_count = 0
+        p._send_lane_state = MagicMock(return_value=True)
+        return p
+
+    @staticmethod
+    def _vehicle_in_zone():
+        return [{"bbox": [400, 700, 600, 900], "class_name": "bus_45", "confidence": 0.9}]
+
+    @staticmethod
+    def _vehicle_far_before_gate():
+        return [{"bbox": [400, 100, 600, 400], "class_name": "bus_45", "confidence": 0.9}]
+
+    def test_clear_confirmed_only_after_three_seconds_continuous_empty(self):
+        p = self._make_pipeline()
+        p._update_lane_state([], 1000, 1000, frame_ts=0.0)  # unknown -> không kết luận
+        self.assertEqual(p._send_lane_state.call_count, 0)
+
+        p._update_lane_state(self._vehicle_in_zone(), 1000, 1000, frame_ts=0.5)
+        self.assertEqual(p._send_lane_state.call_args.args[0], "occupied")
+
+        p._update_lane_state([], 1000, 1000, frame_ts=0.7)
+        p._update_lane_state([], 1000, 1000, frame_ts=2.0)
+        p._update_lane_state([], 1000, 1000, frame_ts=3.6)  # 2.9s
+        self.assertEqual(p._send_lane_state.call_count, 1)
+
+        p._update_lane_state([], 1000, 1000, frame_ts=3.8)  # 3.1s
+        self.assertEqual(p._send_lane_state.call_count, 2)
+        self.assertEqual(p._send_lane_state.call_args.args[0], "clear_confirmed")
+        self.assertGreaterEqual(p._send_lane_state.call_args.kwargs["clear_seconds"], 3.0)
+        self.assertIsNotNone(p._send_lane_state.call_args.kwargs["empty_since_epoch"])
+
+    def test_new_vehicle_resets_empty_timer(self):
+        p = self._make_pipeline()
+        p._update_lane_state(self._vehicle_in_zone(), 1000, 1000, frame_ts=0.0)
+        p._update_lane_state([], 1000, 1000, frame_ts=0.1)
+        p._update_lane_state([], 1000, 1000, frame_ts=2.9)
+        p._update_lane_state(self._vehicle_in_zone(), 1000, 1000, frame_ts=3.0)
+        p._update_lane_state([], 1000, 1000, frame_ts=3.1)
+        p._update_lane_state([], 1000, 1000, frame_ts=4.6)  # giữ nhịp frame < gap_limit
+        p._update_lane_state([], 1000, 1000, frame_ts=6.2)  # 3.1s sau khi trống lại
+        states = [c.args[0] for c in p._send_lane_state.call_args_list]
+        self.assertEqual(states, ["occupied", "occupied", "clear_confirmed"])
+
+    def test_frame_gap_never_accrues_clear_time(self):
+        p = self._make_pipeline()
+        p._update_lane_state(self._vehicle_in_zone(), 1000, 1000, frame_ts=0.0)
+        # Camera treo 4.5s; lần kế tiếp không xe -> phải reset về unknown, không clear.
+        p._update_lane_state([], 1000, 1000, frame_ts=4.5)
+        p._update_lane_state([], 1000, 1000, frame_ts=5.0)
+        p._update_lane_state([], 1000, 1000, frame_ts=8.0)
+        self.assertEqual(p._send_lane_state.call_count, 1)
+        self.assertEqual(p._lane_state, "unknown")
+
+    def test_empty_from_startup_without_vehicle_never_confirms_clear(self):
+        p = self._make_pipeline()
+        for t in (0.0, 1.0, 2.0, 4.0, 10.0):
+            p._update_lane_state([], 1000, 1000, frame_ts=t)
+        self.assertEqual(p._send_lane_state.call_count, 0)
+        self.assertEqual(p._lane_state, "unknown")
+
+    def test_vehicle_outside_clearance_zone_is_not_presence(self):
+        p = self._make_pipeline()
+        # Xe còn ở xa, ngoài vùng clearance_zone (y < 0.6) -> không tính là còn trong làn.
+        p._update_lane_state(self._vehicle_far_before_gate(), 1000, 1000, frame_ts=0.0)
+        self.assertEqual(p._send_lane_state.call_count, 0)
+
+    def test_disabled_lane_state_does_nothing(self):
+        p = self._make_pipeline()
+        p.lane_state_enabled = False
+        p._update_lane_state(self._vehicle_in_zone(), 1000, 1000, frame_ts=0.0)
+        self.assertEqual(p._send_lane_state.call_count, 0)
+        self.assertEqual(p._lane_state, "unknown")
+
+    def test_send_lane_state_posts_signed_json_to_lane_state_url(self):
+        import json as _json
+        p = self._make_pipeline()
+        p.lane_state_url = "http://127.0.0.1:8000/api/v1/camera/lane-state"
+        p.api_key = "test-device-key"
+        p._http = MagicMock()
+        p._http.post.return_value = MagicMock(status_code=202)
+        p._lane_state_post_count = 0
+        p._lane_state_error_count = 0
+        # Bo stub tren instance de goi phuong thuc that cua class.
+        del p._send_lane_state
+        ok = p._send_lane_state(
+            "clear_confirmed",
+            1000.0,
+            empty_since_epoch=996.8,
+            clear_seconds=3.2,
+        )
+        self.assertTrue(ok)
+        args, kwargs = p._http.post.call_args
+        self.assertEqual(args[0], p.lane_state_url)
+        sent = _json.loads(kwargs["data"])
+        self.assertEqual(sent["state"], "clear_confirmed")
+        self.assertEqual(sent["gate_type"], "out")
+        self.assertEqual(sent["camera_code"], "CAM_OUT_01")
+        self.assertAlmostEqual(sent["clear_seconds"], 3.2)
+        self.assertIn("X-Gate-Signature", kwargs["headers"])
+
+    def test_clearance_zone_config_for_cam_out_is_loaded_and_used(self):
+        from roi_zone import load_camera_zone
+        cfg = load_camera_zone("CAM_OUT_01")
+        self.assertIsNotNone(cfg)
+        self.assertTrue(cfg.clearance_zone)
+        # Vung clearance ban dau = detection_roi (toan bo long duong); xe trong ROI la con xe.
+        self.assertTrue(cfg.is_vehicle_in_clearance_zone([400, 700, 600, 900], 1000, 1000))
+        self.assertTrue(cfg.is_vehicle_in_clearance_zone([400, 100, 600, 400], 1000, 1000))
+        self.assertFalse(cfg.is_vehicle_in_clearance_zone([0, 0, 20, 20], 1000, 1000))
+
 
 
 if __name__ == "__main__":

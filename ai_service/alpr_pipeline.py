@@ -230,6 +230,7 @@ class AlprPipeline:
         sharp_filter_ratio: float = 0.55,
         sharp_filter_min_frames: int = 3,
         post_emit_max_refines: int = 3,
+        lane_state_url: Optional[str] = None,
     ):
         self.camera_code = camera_code
         self.gate_type = gate_type
@@ -302,6 +303,44 @@ class AlprPipeline:
         else:
             self.zone_config = None
 
+        # --- Tin hieu hien dien lan trong tu camera (chi cho lan RA) ---
+        # AI chi gui trang thai occupied / clear_confirmed khi GATE_AUTO_CLOSE_ENABLED=1.
+        # clear_confirmed = da co xe trong vung clearance_zone, roi khoi vung do
+        # lien tuc >= GATE_AUTO_CLOSE_CLEAR_SECONDS (khong gui lai vao SQLite offline:
+        # tin hieu cu se rat nguy hiem neu phat lai tres).
+        auto_close_env = (
+            os.getenv("GATE_AUTO_CLOSE_ENABLED", "").strip()
+            or load_dotenv_value("GATE_AUTO_CLOSE_ENABLED")
+            or ""
+        ).strip().lower()
+        self.lane_state_enabled = (
+            bool(send_api)
+            and (gate_type or "").strip().lower() == "out"
+            and auto_close_env in ("1", "true", "yes", "on")
+        )
+        try:
+            self.lane_clear_seconds = max(
+                0.5,
+                float(
+                    os.getenv("GATE_AUTO_CLOSE_CLEAR_SECONDS", "").strip()
+                    or load_dotenv_value("GATE_AUTO_CLOSE_CLEAR_SECONDS")
+                    or "3.0"
+                ),
+            )
+        except (TypeError, ValueError):
+            self.lane_clear_seconds = 3.0
+        if lane_state_url is not None and str(lane_state_url).strip():
+            self.lane_state_url = str(lane_state_url).strip()
+        else:
+            self.lane_state_url = re.sub(
+                r"/camera/event/?$", "/camera/lane-state", str(api_url or "")
+            )
+        self._lane_state = "unknown"
+        self._lane_empty_since = None
+        self._lane_last_measure_ts: Optional[float] = None
+        self._lane_state_post_count = 0
+        self._lane_state_error_count = 0
+
         os.makedirs(self.snapshots_dir, exist_ok=True)
         safe_cam = re.sub(r"[^A-Za-z0-9_-]+", "_", (camera_code or "cam").strip().lower()) or "cam"
         if offline_queue_db:
@@ -369,6 +408,127 @@ class AlprPipeline:
 
     def _request_proxies(self, url: Optional[str]) -> Optional[Dict[str, Optional[str]]]:
         return {"http": None, "https": None} if self._is_local_url(url) else None
+
+    def _send_lane_state(
+        self,
+        state: str,
+        observed_at_epoch: float,
+        *,
+        empty_since_epoch: Optional[float] = None,
+        clear_seconds: Optional[float] = None,
+    ) -> bool:
+        """Gui trang thai hien dien lan trong len Laravel (khong dua vao offline queue).
+
+        Tin hieu lan trong la tin hieu thoi gian thuc: neu mat ket noi thi bo qua,
+        tuyet doi khong phat lai muon vi co the dong barie trong khi da co xe moi.
+        """
+        if not self.lane_state_enabled or self._is_mock_mode():
+            return False
+        payload: Dict = {
+            "camera_code": self.camera_code,
+            "gate_type": self.gate_type,
+            "state": state,
+            "observed_at": round(float(observed_at_epoch), 3),
+        }
+        if state == "clear_confirmed":
+            payload["empty_since"] = round(float(empty_since_epoch if empty_since_epoch is not None else observed_at_epoch), 3)
+            payload["clear_seconds"] = round(float(clear_seconds or 0.0), 3)
+        raw_body = json.dumps(payload)
+        try:
+            resp = self._http.post(
+                self.lane_state_url,
+                data=raw_body,
+                headers=self._build_auth_headers(raw_body),
+                timeout=min(2.0, LARAVEL_API_TIMEOUT_SEC),
+                proxies=self._request_proxies(self.lane_state_url),
+            )
+            status_code = int(getattr(resp, "status_code", 0) or 0)
+            self._lane_state_post_count += 1
+            if 200 <= status_code < 300:
+                logger.info(
+                    "[ALPR LANE] %s %s -> HTTP %s (clear=%.2fs)",
+                    self.camera_code,
+                    state,
+                    status_code,
+                    float(clear_seconds or 0.0),
+                )
+                return True
+            self._lane_state_error_count += 1
+            logger.warning(
+                "[ALPR LANE] HTTP %s khi gui trang thai %s [camera=%s] - bo qua (khong offline queue).",
+                status_code,
+                state,
+                self.camera_code,
+            )
+            return False
+        except requests.exceptions.RequestException as exc:
+            self._lane_state_error_count += 1
+            logger.warning(
+                "[ALPR LANE] Mat ket noi khi gui trang thai %s [camera=%s]: %s - bo qua (khong offline queue).",
+                state,
+                self.camera_code,
+                exc,
+            )
+            return False
+
+    def _update_lane_state(
+        self,
+        vehicles: List[Dict],
+        frame_w: int,
+        frame_h: int,
+        frame_ts: Optional[float] = None,
+    ) -> None:
+        """Cap nhat may trang thai hien dien lan trong tu detection cua frame hien tai.
+
+        - occupied: co it nhat mot xe trong clearance_zone.
+        - clear_confirmed: da tung co xe, sau do vang mat lien tuc >= lane_clear_seconds.
+        - unknown: chua co xe / mat tinh lien tuc (khoang trong frame qua lon) => khong ket luan.
+        """
+        if not self.lane_state_enabled or self._is_mock_mode():
+            return
+        measure_now = float(frame_ts) if frame_ts is not None else time.time()
+        previous_measure = self._lane_last_measure_ts
+        self._lane_last_measure_ts = measure_now
+        gap_limit = max(1.0, self.lane_clear_seconds)
+        if previous_measure is not None and (measure_now - previous_measure) > gap_limit:
+            # Camera bo frame / treo: khoang trong khong duoc cong don thanh 3 giay.
+            self._lane_state = "unknown"
+            self._lane_empty_since = None
+
+        occupied = False
+        for vehicle in vehicles or []:
+            bbox = vehicle.get("bbox") if isinstance(vehicle, dict) else None
+            if not bbox or len(bbox) < 4:
+                continue
+            if self.zone_config is None or not self.zone_config.enabled:
+                occupied = True
+                break
+            if self.zone_config.is_vehicle_in_clearance_zone(bbox, frame_w, frame_h):
+                occupied = True
+                break
+
+        if occupied:
+            self._lane_empty_since = None
+            if self._lane_state != "occupied":
+                self._lane_state = "occupied"
+                self._send_lane_state("occupied", time.time())
+            return
+
+        if self._lane_state == "occupied":
+            self._lane_empty_since = measure_now
+            self._lane_state = "clearing"
+            return
+        if self._lane_state == "clearing" and self._lane_empty_since is not None:
+            elapsed = measure_now - self._lane_empty_since
+            if elapsed >= self.lane_clear_seconds - 1e-6:
+                self._lane_state = "clear_confirmed"
+                now_epoch = time.time()
+                self._send_lane_state(
+                    "clear_confirmed",
+                    now_epoch,
+                    empty_since_epoch=now_epoch - elapsed,
+                    clear_seconds=elapsed,
+                )
 
     @staticmethod
     def _format_display_plate(norm_plate: str) -> str:
@@ -1418,6 +1578,22 @@ class AlprPipeline:
         # Tích hợp Tracker: Cập nhật cả xe có biển và xe bị che biển để chống bám đuôi
         self.tracker.update(matches, all_vehicles=detection.get("vehicles", []))
 
+        # Tín hiệu hiện diện làn trống (chỉ làn RA, khi bật GATE_AUTO_CLOSE_ENABLED):
+        # chạy trên MỌI khung hình, kể cả khung không có biển số, trước khi xử lý event.
+        try:
+            self._update_lane_state(
+                detection.get("vehicles", []),
+                frame_w,
+                frame_h,
+                frame_ts=frame_ts,
+            )
+        except Exception as lane_exc:  # lỗi tín hiệu phụ không được làm chết luồng ALPR
+            logger.warning(
+                "[ALPR LANE] Lỗi cập nhật trạng thái làn [camera=%s]: %s",
+                self.camera_code,
+                lane_exc,
+            )
+
         is_mock = self._is_mock_mode()
         plate_overlay_map: Dict[int, Dict] = {}
         extra_overlay_plates: List[Dict] = []
@@ -2345,6 +2521,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--camera", default="CAM_IN_01", help="Ma camera (CAM_IN_01 / CAM_OUT_01)")
     parser.add_argument("--gate", default="in", choices=["in", "out"], help="Loai cong (in / out)")
     parser.add_argument("--url", default="http://127.0.0.1:8000/api/v1/camera/event", help="URL API Laravel")
+    parser.add_argument(
+        "--lane-state-url",
+        default=None,
+        help="URL API Laravel cho tín hiệu làn trống (mặc định suy ra từ --url: /camera/lane-state)",
+    )
     parser.add_argument("--snapshots-dir", default=default_snapshots_dir(), help="Thu muc luu anh chup su kien (mac dinh kiosk_rental/public/snapshots)")
     parser.add_argument("--mock", action="store_true", help="Chay thu nghiem 1 frame gia lap")
     parser.add_argument("--video", default=None, help="Duong dan file video .mp4 de chay thu nghiem offline")
@@ -2444,6 +2625,7 @@ def main():
         enable_sharp_filter=args.sharp_filter,
         sharp_filter_ratio=args.sharp_filter_ratio,
         sharp_filter_min_frames=args.sharp_filter_min_frames,
+        lane_state_url=args.lane_state_url,
     )
 
     if args.mock:

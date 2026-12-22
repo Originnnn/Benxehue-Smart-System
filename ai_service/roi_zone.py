@@ -27,6 +27,9 @@ class GateZoneConfig:
     retreat_margin_ratio: float = 0.06
     require_forward_motion: bool = False
     min_forward_ratio: float = 0.025
+    # Vung xac nhan "lan trong" (sau khi xe di qua cong). Neu khong khai bao
+    # thi dung detection_roi hien huu - khong bao gio coi la trong ngoai vung nay.
+    clearance_zone: Optional[List[List[float]]] = None
 
     @staticmethod
     def to_pixel_polygon(norm_poly: Sequence[Sequence[float]], frame_w: int, frame_h: int) -> np.ndarray:
@@ -97,6 +100,16 @@ class GateZoneConfig:
         anchor = self.vehicle_ground_anchor(vehicle_bbox)
         return self.point_in_polygon(anchor, self.trigger_zone, frame_w, frame_h)
 
+    def is_vehicle_in_clearance_zone(self, vehicle_bbox: Sequence[float], frame_w: int, frame_h: int) -> bool:
+        """Kiem tra xe con nam trong vung xac nhan lan trong hay khong."""
+        if not self.enabled:
+            return True
+        polygon = self.clearance_zone or self.detection_roi
+        if not polygon:
+            return True
+        anchor = self.vehicle_ground_anchor(vehicle_bbox)
+        return self.point_in_polygon(anchor, polygon, frame_w, frame_h)
+
     def is_plate_large_enough(self, plate_bbox: Sequence[float], frame_w: int, frame_h: int) -> bool:
         """Kiem tra bien so du lon de bo phieu OCR tin cay (ho tro bien 1 dong det ngang)."""
         if not self.enabled or frame_w <= 0 or frame_h <= 0:
@@ -114,6 +127,7 @@ class GateZoneConfig:
         return {
             "detection_roi": self.detection_roi,
             "trigger_zone": self.trigger_zone,
+            "clearance_zone": self.clearance_zone or [],
         }
 
 
@@ -147,4 +161,5 @@ def load_camera_zone(camera_code: str, config_path: Optional[str] = None) -> Opt
         retreat_margin_ratio=float(entry.get("retreat_margin_ratio", 0.06)),
         require_forward_motion=bool(entry.get("require_forward_motion", False)),
         min_forward_ratio=float(entry.get("min_forward_ratio", 0.025)),
+        clearance_zone=[list(map(float, p)) for p in entry.get("clearance_zone", [])] or None,
     )
