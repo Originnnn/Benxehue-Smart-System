@@ -1,7 +1,65 @@
-# AI SERVICE EVALUATION — số liệu thật và giới hạn (2026-12-13)
+# AI SERVICE EVALUATION — số liệu thật và giới hạn (cập nhật 2026-12-22, Phase 3)
 
-> Tài liệu này phân biệt rõ **val trong train-run** (có thể lạc quan) với **holdout độc lập**
-> (nguồn đo trung thực để báo cáo). Không tuyên bố đạt ≥98% ngoài thực địa.
+> Tài liệu này là **nguồn sự thật duy nhất cho số liệu AI**; phân biệt rõ **val trong train-run** (có thể lạc quan)
+> với **holdout độc lập** (nguồn đo trung thực để báo cáo). Không tuyên bố đạt ≥98% ngoài thực địa.
+>
+> **Phase 3 (2026-12-22):** đã audit rò rỉ dataset (SHA-256 + dHash≤6 + group-id), rebuild split zero-leak,
+> chạy lại holdout (raw JSON + SHA weights) và đối chiếu multiseed. Chi tiết §0; raw JSON trong
+> `scripts/ai_experiments/results/phase3/`; log trong `logs/checkpoint/p3/data_*`.
+
+## 0. Phase 3 (2026-12-22) — audit rò rỉ, rebuild split, chạy lại holdout
+
+### 0.1. Dataset trước → sau (zero-leak)
+
+- Script tái lập: `scripts/ai_experiments/audit_dataset_leakage.py` — SHA-256 file, dHash 64-bit (ảnh xám 9×8,
+  Hamming ≤ 6), group-id theo passage/xe/biển/clip; exit 0 chỉ khi 0 cặp chéo split.
+- **Trước (legacy gốc):** 1 cặp SHA trùng chéo split (`vn_plate_001_futa_bus_75B01234` ↔
+  `vn_plate_012_test_futa_exit_75B01234`), **1732** cặp dHash≤6, **7838** cặp group; day val **22/38** ảnh
+  thuộc 9 nhóm train; night **29/29** val thuộc nhóm train. (Số 25/28/8 ở audit 12-22 không tái lập được vì
+  không lưu script/biến thể dHash; dùng số tái lập ở `data_leakage_audit_before.json`.) → FAIL.
+- **Sau (canonical grouped):** **0 / 0 / 0** cặp chéo split; holdout 47 ảnh so với 4 dataset canonical khác
+  cũng **0** cặp (SHA/dHash/group) → **PASS**. Raw: `logs/checkpoint/p3/data_leakage_audit_before.json`,
+  `data_leakage_audit_after.json`, `data_leakage_{before,after}.log`, `data_leakage_pairs_*.csv`.
+- Rebuild: `scripts/ai_experiments/rebuild_leak_free_splits.py` (union-find group-id + SHA + dHash≤6; không sửa
+  dataset gốc — chỉ tạo bản `*_grouped`/`hue_gate_weather_labeled`). Manifest: `dataset_manifest.json` v2
+  (`leakage_audit`, `inventory`, `legacy_datasets`).
+
+| Dataset canonical | Train | Val | Test | Ghi chú |
+| --- | ---: | ---: | ---: | --- |
+| `yolo_plate_crop_grouped` | 136 | 15 | – | 3 ảnh `pos_` label rỗng bị loại; val = 14 pos + 1 neg |
+| `yolo_plate_crop_night_grouped` | 123 | 6 | – | val = 1 xe `v2_truck75C` |
+| `vietnam_plates_grouped` | 358 | 103 | 53 | đổi thành viên, giữ nguyên kích thước |
+| `hue_gate_weather_labeled` | 57 | – | – | chỉ ảnh CÓ label; 201 ảnh chưa label bị loại khỏi `data.yaml`; train-only |
+| `yolo_plate_crop_night_holdout` (EVAL ONLY) | – | 47 | – | 17 xe; KHÔNG đổi |
+
+- **Ảnh hưởng:** val day 38→15, val night 29→6. Các số `night_val`/`day_val` cũ (96.39% / 91.11%) thuộc split
+  có rò rỉ → **KHÔNG còn là số reportable** (xem §4.4). Holdout giữ nguyên 47 ảnh/17 xe.
+- **Limitation:** checkpoint production (v3_nightboost/seed_42) đã huấn luyện trên `yolo_merged_gate_grouped_nightboost`
+  (gatenight chứa dữ liệu night gốc) nên val grouped mới **không phải holdout** cho model hiện tại; chỉ holdout
+  47 ảnh là độc lập. Các dataset grouped ngoài repo (`yolo_merged_gate_grouped*`) không có trong repo nên
+  không audit lại được — holdout là bằng chứng ngoài-domain duy nhất.
+
+### 0.2. Chạy lại holdout 47 ảnh (raw JSON + SHA weights)
+
+| Model | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 | Raw JSON (2026-12-22) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| seed_42 ONNX (production) | 100.00% | 93.62% | **93.50%** | 76.46% | `scripts/ai_experiments/results/phase3/holdout_best_hue_gate_onnx.json` |
+| seed_42 PT | 100.00% | 89.36% | 89.50% | 71.38% | `scripts/ai_experiments/results/phase3/holdout_best_hue_gate_pt.json` |
+
+- Lệnh: `python ai_service/evaluate.py --weights ai_service/weights/best_hue_gate.onnx --data datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/data.yaml --split val --out-json ...`
+  (log `logs/checkpoint/p3/data_eval_holdout_onnx.log`; PT: `data_eval_holdout_pt.log`).
+- SHA weights trong raw JSON: ONNX `9a0b63db…e598f5`, PT `ae2a7dfb…dea5c7` — khớp `ai_service/weights/MANIFEST.json`.
+- **Kết quả trùng khít số công bố** (93.50 / 93.62 / 100.00; PT 89.50 / 89.36 / 100.00) — không đổi.
+- Multiseed 3 seed (42/123/2026, ONNX): mAP@0.5 từng seed **93.50 / 89.41 / 80.50** → mean **87.80%**,
+  **std mẫu (ddof=1, n−1) = 6.65%**; recall 87.94% ± 6.50; precision 99.22% ± 1.34; mAP50-95 70.22% ± 7.32.
+  Đối chiếu tự động: `scripts/ai_experiments/verify_ai_evidence_phase3.py` → **PASS**;
+  `scripts/ai_experiments/results/phase3/evidence_summary.json`; raw per-seed `runs/eval_multiseed/seed*_onnx_night_holdout.json`
+  và `multiseed_summary.json`.
+- **Provenance:** `ai_service/weights/training_metrics.json` có `model = ai_service/weights/yolov8n.pt` — đó là
+  **model nền YOLOv8n** (train_yolo.py ghi field `model` = base weights truyền vào), **KHÔNG phải** model production;
+  không dùng 98.63 / 99.69 / 99.43 làm số production. `hue_gate_training_metrics.json` là val trong train-run
+  (đã dùng chọn model/epoch) → không phải generalization. Số production chỉ lấy từ holdout ở trên.
+- **Tests AI:** `python -m unittest test_alpr.py` → **Ran 178 tests — OK** (2026-12-22, `logs/checkpoint/p3/data_ai_unittest.log`).
 
 ## 1. Model production
 
@@ -38,6 +96,8 @@
 | ---: | ---: | ---: | ---: | ---: |
 | 97.03% | 97.73% | **99.20%** | 80.09% | 12 |
 
+> Lưu ý: đây là **val trong train-run** (đã dùng chọn model/epoch) — không phải generalization. Số này cũng không tái lập được sau rebuild vì split val cũ có rò rỉ; chỉ giữ để đối chứng.
+
 ### 4.2. Holdout đêm độc lập (47 ảnh / 17 xe)
 
 | Model | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |
@@ -47,6 +107,8 @@
 | baseline v2 ONNX (cũ) | 100.00% | 69.85% | 70.50% | 59.83% |
 | v3 grouped ONNX | 100.00% | 80.85% | 80.50% | 59.93% |
 
+**Chạy lại 2026-12-22 (Phase 3):** seed_42 ONNX ra đúng 100.00% / 93.62% / 93.50% / 76.46%, PT đúng 100.00% / 89.36% / 89.50% / 71.38% — raw JSON + SHA weights xem §0.2. Các dòng baseline v2 / v3 grouped là số lịch sử 2026-12-13 (không chạy lại).
+
 ### 4.3. Mean ± std 3 seed trên holdout (ONNX)
 
 | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 |
@@ -55,13 +117,17 @@
 
 (PT: mAP50 86.50% ± 5.20; recall 86.52% ± 4.91.)
 
-### 4.4. Các tập khác (ONNX, mean 3 seed)
+Cách tính (đối chiếu 2026-12-22 bởi `scripts/ai_experiments/verify_ai_evidence_phase3.py`): mAP@0.5 ONNX từng seed = 93.50 / 89.41 / 80.50 (seed 42/123/2026); mean = trung bình cộng = 87.80%; std = **độ lệch chuẩn mẫu (ddof=1, n−1)** = 6.65%. Recall 93.62/89.36/80.85 → 87.94 ± 6.50; precision 100/97.67/100 → 99.22 ± 1.34. Raw per-seed: `runs/eval_multiseed/seed42|123|2026_onnx_night_holdout.json`; tổng hợp: `runs/eval_multiseed/multiseed_summary.json`.
+
+### 4.4. Các tập khác (ONNX, mean 3 seed) — LEGACY LEAKY SPLIT, KHÔNG REPORTABLE
 
 | Tập | mAP@0.5 | ghi chú |
 | --- | ---: | --- |
-| night val (29 ảnh) | 96.39% ± 0.20 | in-domain, dùng chọn model |
-| day val (38 ảnh) | 91.11% ± 7.27 | biến động seed lớn |
-| vcrop grouped test (134 ảnh) | 98.81% ± 0.54 | crop phương tiện ngoài camera |
+| night val cũ (29 ảnh) | ~~96.39% ± 0.20~~ | **RÒ RỈ** — 29/29 val thuộc nhóm train; KHÔNG dùng |
+| day val cũ (38 ảnh) | ~~91.11% ± 7.27~~ | **RÒ RỈ** — 22/38 val thuộc 9 nhóm train; KHÔNG dùng |
+| vcrop grouped test (134 ảnh) | 98.81% ± 0.54 | dataset ngoài repo, chưa audit lại được; chỉ tham khảo |
+
+Sau rebuild (§0.1), val day mới = 15 ảnh và val night mới = 6 ảnh/1 xe — quá nhỏ và model production đã thấy dữ liệu này khi train, nên **không chạy lại để thay holdout** và không dùng để kết luận. Số tổng quát hóa duy nhất vẫn là holdout 93.50% mAP / 93.62% recall.
 
 ### 4.5. Tập con 14 xe đồng thuận (40 ảnh)
 
@@ -108,25 +174,33 @@ UNVERIFIED audit chi tiết: `docs/P0_UNVERIFIED_AUDIT.md` (precision xe thật 
 4. Biển ứng viên `79H16385`/`75C10289` chưa được người xác nhận; không ghi là biển thật.
 5. Subset 14 xe đồng thuận bị chọn theo model (selection bias) — chỉ dùng để so sánh tương đối.
 6. Toàn bộ số liệu đo trên GPU DirectML/CPU Ryzen; FPS phụ thuộc máy, không cam kết cho edge khác.
+7. **Dataset leak (đã sửa 2026-12-22):** split day/night/vn gốc có rò rỉ (xem §0.1); các số `night_val`/`day_val` cũ **không reportable**. Split canonical grouped mới zero-leak nhưng val quá nhỏ (day 15 ảnh; night 6 ảnh/1 xe) và model production đã thấy dữ liệu này khi train → không thay được holdout.
+8. `yolo_merged_gate_grouped*` (dataset train production) nằm ngoài repo → không audit lại được; holdout 47 ảnh là bằng chứng độc lập duy nhất.
+9. `training_metrics.json` (`model = yolov8n.pt`) là model nền, không phải production; không trích dẫn 98.63/99.69/99.43 như kết quả hệ thống.
 
 ## 6. Tái lập
 
 ~~~powershell
-# 1. Dữ liệu train/eval ngoài repo
+# 1. Audit rò rỉ: legacy (FAIL baseline) rồi canonical (PASS 0 cặp)
+python scripts/ai_experiments/audit_dataset_leakage.py --scope legacy --out-json logs/checkpoint/p3/data_leakage_audit_before.json --out-csv logs/checkpoint/p3/data_leakage_pairs_before.csv
+python scripts/ai_experiments/audit_dataset_leakage.py --scope canonical --out-json logs/checkpoint/p3/data_leakage_audit_after.json --out-csv logs/checkpoint/p3/data_leakage_pairs_after.csv
+# 2. Rebuild zero-leak (idempotent; không sửa dataset gốc) + manifest
+python scripts/ai_experiments/rebuild_leak_free_splits.py
+python scripts/ai_experiments/build_phase3_manifest.py
+# 3. Eval holdout (raw JSON + SHA weights) — 2026-12-22
+python ai_service/evaluate.py --weights ai_service/weights/best_hue_gate.onnx --data datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/data.yaml --split val --out-json scripts/ai_experiments/results/phase3/holdout_best_hue_gate_onnx.json
+python ai_service/evaluate.py --weights ai_service/weights/best_hue_gate.pt --data datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/data.yaml --split val --out-json scripts/ai_experiments/results/phase3/holdout_best_hue_gate_pt.json
+# 4. Đối chiếu multiseed + provenance + SHA (PASS)
+python scripts/ai_experiments/verify_ai_evidence_phase3.py
+python scripts/verify_weights.py
+# 5. Multiseed + holdout đầy đủ (tốn thời gian, cần dữ liệu ngoài repo)
 $env:AI_EXPERIMENTS_CLEAN_DIR = 'D:/datasets/anh-xe-benxehue-clean'
 $env:AI_EXPERIMENTS_VIDEO_DIR  = 'D:/videos/cong_dem'
-# 2. Cài môi trường
-python -m pip install -r requirements-train.txt
-# 3. Kiểm weights
-python scripts/verify_weights.py
-# 4. Eval holdout
-python ai_service/evaluate.py --weights ai_service/weights/best_hue_gate.onnx --data datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/data.yaml --split val --out-json runs/eval_audit/holdout.json
-# 5. Multiseed + holdout (tốn thời gian, cần dữ liệu ngoài repo)
 python scripts/ai_experiments/run_multiseed_and_holdout_eval.py
 ~~~
 
-Manifest dữ liệu: `dataset_manifest.json` (số ảnh, split, SHA danh sách file, nguồn) và
-`ai_service/weights/MANIFEST.json` (SHA weights).
+Manifest dữ liệu: `dataset_manifest.json` v2 (canonical datasets + `leakage_audit` + `inventory` +
+`legacy_datasets` để đối chứng) và `ai_service/weights/MANIFEST.json` (SHA weights).
 
 ### 6.1. Kiểm chứng bằng venv sạch (2026-12-13)
 
@@ -135,6 +209,8 @@ Manifest dữ liệu: `dataset_manifest.json` (số ảnh, split, SHA danh sách
   AI unittest có import Edge bridge (`http_relay_server`, `rfid_hardware_bridge`).
 - `python -m unittest test_alpr.py` trong venv: **Ran 127 tests — OK** (2026-12-13).
   Đo lại 2026-12-14 sau fix guard/log: **Ran 134 tests — OK**, `62.1s`.
+- Cập nhật 2026-12-22 (Phase 3): chạy lại `python -m unittest test_alpr.py` → **Ran 178 tests — OK**
+  (`logs/checkpoint/p3/data_ai_unittest.log`).
 - Chạy `alpr_pipeline.py --video night_gate_highlight_v2.mp4` trong venv: **PASS**, 2 event
   (1 biển chốt + 1 UNVERIFIED candidate `79H16385`), weights SHA `9a0b63db…` đúng.
 - Lưu ý trung thực: FPS đo trong venv sạch ~5.1 FPS so với 14–18 FPS ở môi trường dev (cùng clip,

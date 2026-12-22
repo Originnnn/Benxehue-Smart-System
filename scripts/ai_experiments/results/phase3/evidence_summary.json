@@ -1,0 +1,160 @@
+{
+  "generated_at": "2026-12-22T17:36:13+07:00",
+  "checks": {
+    "holdout_onnx": true,
+    "holdout_pt": true,
+    "multiseed_precision": true,
+    "multiseed_recall": true,
+    "multiseed_map50": true,
+    "multiseed_map50_95": true,
+    "seed42_equals_holdout_rerun": true,
+    "raw_seed_42_matches_summary": true,
+    "raw_seed_123_matches_summary": true,
+    "raw_seed_2026_matches_summary": true,
+    "provenance": true
+  },
+  "ok": true,
+  "holdout": {
+    "onnx": {
+      "raw_json": "scripts/ai_experiments/results/phase3/holdout_best_hue_gate_onnx.json",
+      "weights": "ai_service\\weights\\best_hue_gate.onnx",
+      "weights_sha256": "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5",
+      "timestamp": "2026-12-22T17:31:24.065632",
+      "samples": 47,
+      "metrics": {
+        "precision": 1.0,
+        "recall": 0.9361702127659575,
+        "map50": 0.935,
+        "map50_95": 0.7646164902837517
+      },
+      "match_expected": true
+    },
+    "pt": {
+      "raw_json": "scripts/ai_experiments/results/phase3/holdout_best_hue_gate_pt.json",
+      "weights": "ai_service\\weights\\best_hue_gate.pt",
+      "weights_sha256": "ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7",
+      "timestamp": "2026-12-22T17:31:40.887533",
+      "samples": 47,
+      "metrics": {
+        "precision": 1.0,
+        "recall": 0.8936170212765957,
+        "map50": 0.895,
+        "map50_95": 0.7138186818463559
+      },
+      "match_expected": true
+    }
+  },
+  "multiseed": {
+    "source": "runs/eval_multiseed/multiseed_summary.json",
+    "seeds": [
+      42,
+      123,
+      2026
+    ],
+    "metrics": {
+      "precision": {
+        "values": [
+          1.0,
+          0.9767441860465116,
+          1.0
+        ],
+        "mean": 0.9922480620155039,
+        "std_sample_ddof1": 0.01342675044627039,
+        "summary_mean": 0.9922,
+        "summary_std": 0.0134,
+        "match": true
+      },
+      "recall": {
+        "values": [
+          0.9361702127659575,
+          0.8936170212765957,
+          0.8085106382978723
+        ],
+        "mean": 0.8794326241134751,
+        "std_sample_ddof1": 0.06500107368731692,
+        "summary_mean": 0.8794,
+        "summary_std": 0.065,
+        "match": true
+      },
+      "map50": {
+        "values": [
+          0.935,
+          0.8940697674418605,
+          0.805
+        ],
+        "mean": 0.8780232558139536,
+        "std_sample_ddof1": 0.0664689243298582,
+        "summary_mean": 0.878,
+        "summary_std": 0.0665,
+        "match": true
+      },
+      "map50_95": {
+        "values": [
+          0.7646164902837517,
+          0.7204116955826259,
+          0.6216741397661424
+        ],
+        "mean": 0.7022341085441733,
+        "std_sample_ddof1": 0.07318433845967426,
+        "summary_mean": 0.7022,
+        "summary_std": 0.0732,
+        "match": true
+      }
+    },
+    "seed42_equals_holdout_rerun": true,
+    "formula": "mean = arithmetic mean over 3 seed (42,123,2026); std = sample standard deviation (ddof=1, n-1)",
+    "raw_per_seed": {
+      "42": {
+        "raw_json": "runs/eval_multiseed/seed42_onnx_night_holdout.json",
+        "weights_sha256": "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5",
+        "metrics": {
+          "precision": 1.0,
+          "recall": 0.9361702127659575,
+          "map50": 0.935,
+          "map50_95": 0.7646164902837517
+        },
+        "matches_summary": true
+      },
+      "123": {
+        "raw_json": "runs/eval_multiseed/seed123_onnx_night_holdout.json",
+        "weights_sha256": "682c5116c1a2c14c6615f75eac60a11f7c57fd809df39ca81b70b54be1f926cb",
+        "metrics": {
+          "precision": 0.9767441860465116,
+          "recall": 0.8936170212765957,
+          "map50": 0.8940697674418605,
+          "map50_95": 0.7204116955826259
+        },
+        "matches_summary": true
+      },
+      "2026": {
+        "raw_json": "runs/eval_multiseed/seed2026_onnx_night_holdout.json",
+        "weights_sha256": "83f9669dcad4ff29ebc85275e95ad062f9831ff7b2be05ade0af95216aa0b7ff",
+        "metrics": {
+          "precision": 1.0,
+          "recall": 0.8085106382978723,
+          "map50": 0.805,
+          "map50_95": 0.6216741397661424
+        },
+        "matches_summary": true
+      }
+    }
+  },
+  "provenance": {
+    "training_metrics": {
+      "model": "ai_service/weights/yolov8n.pt",
+      "epochs": 20,
+      "map50": 0.9943,
+      "role": "BASE yolov8n (train_yolo.py, vietnam_plates) — KHÔNG phải production; train_yolo.py ghi field 'model' = base weights truyền vào (--model)."
+    },
+    "hue_gate_training_metrics": {
+      "model": "ai_service/weights/best_hue_gate.pt",
+      "epochs": 12,
+      "map50": 0.992,
+      "role": "v3 seed_42 — val trong train-run (split cũ, đã dùng chọn model/epoch) => KHÔNG phải generalization."
+    }
+  },
+  "leaky_legacy_metrics_not_reportable": {
+    "night_val_mean_map50": null,
+    "note": "night_val/day_val trong multiseed_summary.json được đo trên split CŨ có rò rỉ group/dHash (xem data_leakage_audit_before.json) → KHÔNG dùng làm số tổng quát hóa."
+  }
+}

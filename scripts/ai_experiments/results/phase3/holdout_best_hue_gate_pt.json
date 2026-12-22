@@ -1,0 +1,33 @@
+{
+  "weights": "ai_service\\weights\\best_hue_gate.pt",
+  "weights_sha256": "ae2a7dfb608385d8bafbbf094266d2235988ff292cf450495a781ea4f2dea5c7",
+  "dataset": "datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout\\data.yaml",
+  "dataset_root": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout",
+  "split": "val",
+  "samples": {
+    "split": "val",
+    "images": 47,
+    "labels": 47,
+    "images_dir": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout\\images\\val",
+    "labels_dir": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout\\labels\\val"
+  },
+  "conf": 0.45,
+  "iou": 0.5,
+  "classes": {
+    "0": "license_plate"
+  },
+  "metrics": {
+    "precision": 1.0,
+    "recall": 0.8936170212765957,
+    "map50": 0.895,
+    "map50_95": 0.7138186818463559
+  },
+  "speed_ms": {
+    "preprocess": 0.8846212766273195,
+    "inference": 27.44425106388046,
+    "loss": 0.0001234041887305756,
+    "postprocess": 0.5347170212034859
+  },
+  "inference_time_ms": 27.44425106388046,
+  "timestamp": "2026-12-22T17:31:40.887533"
+}

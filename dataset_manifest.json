@@ -1,135 +1,294 @@
 {
-  "schema_version": 1,
-  "generated_at": "2026-12-13T15:57:45.936031",
+  "schema_version": 2,
+  "generated_at": "2026-12-22T17:36:12+07:00",
   "project": "Kiosk_Rental_System / ai_service ALPR",
+  "phase": "Phase 3 (2026-12-22) — dataset leak audit + rebuild + manifest",
   "weight_production": "v3_nightboost/seed_42 (best_hue_gate.onnx sha 9a0b63db…; xem ai_service/weights/MANIFEST.json)",
-  "notes": "File nhị phân/dataset lớn không commit (datasets/, runs/ bị gitignore). Dataset ngoài repo đặt qua env AI_EXPERIMENTS_*.",
+  "notes": "datasets/ bị .gitignore (available_in_repo=false, available_on_disk=true). Số đo chuẩn: docs/reports/PROJECT_FACTS.md; số AI: docs/AI_SERVICE_EVAL.md. Legacy leaky gốc giữ trong legacy_datasets để đối chứng, KHÔNG kiểm kê.",
   "datasets": {
-    "hue_bus_station_field/yolo_plate_crop": {
-      "path": "datasets/hue_bus_station_field/yolo_plate_crop",
-      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop\\data.yaml",
-      "available_in_repo": true,
+    "hue_bus_station_field/yolo_plate_crop_grouped": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop_grouped",
+      "data_yaml": "datasets/hue_bus_station_field/yolo_plate_crop_grouped/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
       "eval_only": false,
-      "source": "Ảnh thực địa camera Imou cổng bến (ban ngày)",
-      "usage": "Train v3 nightboost (phần gateday) + day val",
+      "canonical": true,
+      "source": "Rebuild từ datasets/hue_bus_station_field/yolo_plate_crop (ảnh thực địa camera Imou cổng bến, ban ngày). 3 ảnh pos_ label rỗng bị loại.",
+      "usage": "Canonical day split (zero-leak) cho train/eval tương lai; KHÔNG dùng số liệu production cũ.",
       "splits": {
         "train": {
-          "images": 116,
-          "labels": 116,
+          "images": 136,
+          "labels": 136,
+          "labeled_images": 37,
+          "blank_label_files": 99,
           "unlabeled_images": 0
         },
         "val": {
-          "images": 38,
-          "labels": 38,
+          "images": 15,
+          "labels": 15,
+          "labeled_images": 14,
+          "blank_label_files": 1,
           "unlabeled_images": 0
         }
       },
-      "notes": "",
-      "file_list_sha256": "20cf03b0e8cf46b059240747ed4a00fe592381c65c29d3d9944f22f523827479",
-      "files_total": 308
+      "files_total": 304,
+      "file_list_sha256": "8886504c93a2373c37d84d757aadd8ebe81ec66f7666731633439beb1081ed5f",
+      "notes": "Rebuild zero-leak: union-find(group-id, sha256, dhash<=6). Chi tiết: rebuild_meta.json trong thư mục dataset."
     },
-    "hue_bus_station_field/yolo_plate_crop_night": {
-      "path": "datasets/hue_bus_station_field/yolo_plate_crop_night",
-      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night\\data.yaml",
-      "available_in_repo": true,
+    "hue_bus_station_field/yolo_plate_crop_night_grouped": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop_night_grouped",
+      "data_yaml": "datasets/hue_bus_station_field/yolo_plate_crop_night_grouped/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
       "eval_only": false,
-      "source": "Ảnh thực địa camera Imou cổng bến (ban đêm 07/12/2026)",
-      "usage": "Train v3 nightboost (phần gatenight) + night val",
+      "canonical": true,
+      "source": "Rebuild từ datasets/hue_bus_station_field/yolo_plate_crop_night (ảnh thực địa ban đêm 07/12/2026).",
+      "usage": "Canonical night split (zero-leak); val=6 ảnh/1 xe, không dùng thay holdout.",
       "splits": {
         "train": {
-          "images": 100,
-          "labels": 100,
+          "images": 123,
+          "labels": 123,
+          "labeled_images": 123,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         },
         "val": {
-          "images": 29,
-          "labels": 29,
+          "images": 6,
+          "labels": 6,
+          "labeled_images": 6,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         }
       },
-      "notes": "",
-      "file_list_sha256": "23b00f752249ab6d8343b0b25afef380f33b89cfc2a7a5bafa3053a349e62235",
-      "files_total": 258
+      "files_total": 260,
+      "file_list_sha256": "584ff5b2a72dd1370464890e2b293f6211745b88a408f1226cd0963ef495fe64",
+      "notes": "Rebuild zero-leak: union-find(group-id, sha256, dhash<=6). Chi tiết: rebuild_meta.json trong thư mục dataset."
     },
     "hue_bus_station_field/yolo_plate_crop_night_holdout": {
       "path": "datasets/hue_bus_station_field/yolo_plate_crop_night_holdout",
-      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_bus_station_field\\yolo_plate_crop_night_holdout\\data.yaml",
-      "available_in_repo": true,
+      "data_yaml": "datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
       "eval_only": true,
-      "source": "Holdout đêm tách theo xe (clip 12/12/2026 + phần chưa dùng của 07/12/2026), zero-leakage",
-      "usage": "EVAL ONLY — đánh giá độc lập, KHÔNG huấn luyện",
+      "canonical": true,
+      "source": "Holdout đêm tách theo xe (clip 12/12/2026 + phần chưa dùng của 07/12/2026), zero-leakage, KHÔNG đổi.",
+      "usage": "EVAL ONLY — đánh giá độc lập, KHÔNG huấn luyện.",
       "splits": {
         "val": {
           "images": 47,
           "labels": 47,
+          "labeled_images": 47,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         }
       },
-      "notes": "EVAL ONLY — 17 xe (12 nhóm biển UNREADABLE_BLUR, 5 nhóm đọc được để đối chiếu leakage); xem leakage_check.csv + holdout_plates.csv.",
-      "file_list_sha256": "70264991ca92078919b4321419b9c5da2352ca7749a3adcc71b775f0b46f79c5",
-      "files_total": 94
+      "files_total": 99,
+      "file_list_sha256": "3627519088d981834a96a5e650a1e38d07676772de274080580d31332ff0f4fe",
+      "holdout_vehicles": 17,
+      "holdout_csv": "datasets/hue_bus_station_field/yolo_plate_crop_night_holdout/holdout_plates.csv",
+      "notes": "EVAL ONLY — 47 ảnh / 47 label / 17 xe; zero-leakage đã kiểm bằng audit (holdout vs mọi dataset canonical = 0 cặp)."
     },
-    "vietnam_plates": {
-      "path": "datasets/vietnam_plates",
-      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\vietnam_plates\\data.yaml",
-      "available_in_repo": true,
+    "vietnam_plates_grouped": {
+      "path": "datasets/vietnam_plates_grouped",
+      "data_yaml": "datasets/vietnam_plates_grouped/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
       "eval_only": false,
-      "source": "Dataset biển số Việt Nam tổng quát (2 class license_plate/vehicle)",
-      "usage": "Val/test ngoài miền + train best_base (không dùng cho production v3)",
+      "canonical": true,
+      "source": "Rebuild từ datasets/vietnam_plates (dataset biển số VN tổng quát, 2 class license_plate/vehicle).",
+      "usage": "Canonical fallback/base dataset (zero-leak).",
       "splits": {
         "train": {
           "images": 358,
           "labels": 358,
+          "labeled_images": 358,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         },
         "val": {
           "images": 103,
           "labels": 103,
+          "labeled_images": 103,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         },
         "test": {
           "images": 53,
           "labels": 53,
+          "labeled_images": 53,
+          "blank_label_files": 0,
           "unlabeled_images": 0
         }
       },
-      "notes": "",
-      "file_list_sha256": "15662305973d0a86c9a5e14578f0edee33d25f710d55682cf4c1a21f1857ff41",
-      "files_total": 1028
+      "files_total": 1030,
+      "file_list_sha256": "ade8cbeef67d773643c35399000530433dd5e749420ef86e9d29d43d390218be",
+      "notes": "Rebuild zero-leak: union-find(group-id, sha256, dhash<=6). Chi tiết: rebuild_meta.json trong thư mục dataset."
+    },
+    "hue_gate_weather_labeled": {
+      "path": "datasets/hue_gate_weather_labeled",
+      "data_yaml": "datasets/hue_gate_weather_labeled/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
+      "eval_only": false,
+      "canonical": true,
+      "source": "Chỉ 57 ảnh CÓ label từ datasets/hue_gate_weather (đã loại 201 ảnh chưa label). Train-only.",
+      "usage": "Pool ảnh có label để train/tham chiếu; KHÔNG chấm mAP (train-only, cùng clip).",
+      "splits": {
+        "train": {
+          "images": 57,
+          "labels": 57,
+          "labeled_images": 57,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        }
+      },
+      "files_total": 116,
+      "file_list_sha256": "6565f2f2c02b6ad65ad5cc37c380af8521da009e6532bf20df8895b708c5d045",
+      "notes": "57 ảnh CÓ label (train-only); 201 ảnh chưa label đã loại khỏi data.yaml. Không tách val vì 52/57 cùng 1 dHash component + chỉ 2 clip."
+    },
+    "hue_gate_night_eval": {
+      "path": "datasets/hue_gate_night_eval",
+      "data_yaml": null,
+      "available_in_repo": false,
+      "available_on_disk": true,
+      "eval_only": false,
+      "canonical": true,
+      "source": "Clip đêm thực địa (highlight) + JSON benchmark cũ — không phải YOLO dataset.",
+      "usage": "Benchmark end-to-end cũ; KHÔNG phải YOLO dataset.",
+      "splits": {},
+      "files_total": 6,
+      "file_list_sha256": "4e2454796984de9876b3be119479b104424913081d6d8be50e09718932c16b94",
+      "notes": "Video clip + JSON benchmark; không phải YOLO dataset (splits rỗng).",
+      "files": 6
+    }
+  },
+  "legacy_datasets": {
+    "hue_bus_station_field/yolo_plate_crop": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop",
+      "data_yaml": "datasets/hue_bus_station_field/yolo_plate_crop/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
+      "eval_only": false,
+      "canonical": false,
+      "source": "",
+      "usage": "",
+      "splits": {
+        "train": {
+          "images": 116,
+          "labels": 116,
+          "labeled_images": 33,
+          "blank_label_files": 83,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 38,
+          "labels": 38,
+          "labeled_images": 18,
+          "blank_label_files": 20,
+          "unlabeled_images": 0
+        }
+      },
+      "files_total": 312,
+      "file_list_sha256": "2be1a9386ce63465a2b0d64d5d392f44af432e1fa64b7d773e90c9456566f18e",
+      "legacy_leaky": true,
+      "notes": "LEGACY/LẠC HẬU — split gốc có rò rỉ; giữ lại để đối chứng (xem logs/checkpoint/p3/data_leakage_audit_before.json). KHÔNG dùng train/eval."
+    },
+    "hue_bus_station_field/yolo_plate_crop_night": {
+      "path": "datasets/hue_bus_station_field/yolo_plate_crop_night",
+      "data_yaml": "datasets/hue_bus_station_field/yolo_plate_crop_night/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
+      "eval_only": false,
+      "canonical": false,
+      "source": "",
+      "usage": "",
+      "splits": {
+        "train": {
+          "images": 100,
+          "labels": 100,
+          "labeled_images": 100,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 29,
+          "labels": 29,
+          "labeled_images": 29,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        }
+      },
+      "files_total": 260,
+      "file_list_sha256": "8409c27372b0692a31222156b81ba9906ac7162ca5660dd84109fe9dc13aee95",
+      "legacy_leaky": true,
+      "notes": "LEGACY/LẠC HẬU — split gốc có rò rỉ; giữ lại để đối chứng (xem logs/checkpoint/p3/data_leakage_audit_before.json). KHÔNG dùng train/eval."
+    },
+    "vietnam_plates": {
+      "path": "datasets/vietnam_plates",
+      "data_yaml": "datasets/vietnam_plates/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
+      "eval_only": false,
+      "canonical": false,
+      "source": "",
+      "usage": "",
+      "splits": {
+        "train": {
+          "images": 358,
+          "labels": 358,
+          "labeled_images": 358,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        },
+        "val": {
+          "images": 103,
+          "labels": 103,
+          "labeled_images": 103,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        },
+        "test": {
+          "images": 53,
+          "labels": 53,
+          "labeled_images": 53,
+          "blank_label_files": 0,
+          "unlabeled_images": 0
+        }
+      },
+      "files_total": 1032,
+      "file_list_sha256": "2f1cbb9e86b8fa2ef8e884996b5f483c75969633cf48346995fc733a7ea78bbb",
+      "legacy_leaky": true,
+      "notes": "LEGACY/LẠC HẬU — split gốc có rò rỉ; giữ lại để đối chứng (xem logs/checkpoint/p3/data_leakage_audit_before.json). KHÔNG dùng train/eval."
     },
     "hue_gate_weather": {
       "path": "datasets/hue_gate_weather",
-      "data_yaml": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\datasets\\hue_gate_weather\\data.yaml",
-      "available_in_repo": true,
+      "data_yaml": "datasets/hue_gate_weather/data.yaml",
+      "available_in_repo": false,
+      "available_on_disk": true,
       "eval_only": false,
-      "source": "Ảnh đêm/mưa thực địa + ảnh trích clip (một phần chưa gán nhãn)",
-      "usage": "Pool cần gán nhãn/loại; KHÔNG dùng chấm mAP khi chưa gán nhãn",
+      "canonical": false,
+      "source": "",
+      "usage": "",
       "splits": {
         "train": {
           "images": 207,
           "labels": 48,
+          "labeled_images": 48,
+          "blank_label_files": 0,
           "unlabeled_images": 159
         },
         "val": {
           "images": 51,
           "labels": 9,
+          "labeled_images": 9,
+          "blank_label_files": 0,
           "unlabeled_images": 42
         }
       },
-      "notes": "Còn 159 train + 42 val ảnh chưa gán nhãn (needs_review_manifest.json) — xem docs/FIELD_ACCEPTANCE_PROTOCOL.md.",
-      "file_list_sha256": "a0d9c10a1f66bd1215240fac8808ba76a4248bbc9087002efba4adfb79c76441",
-      "files_total": 315
-    },
-    "hue_gate_night_eval": {
-      "path": "datasets/hue_gate_night_eval",
-      "data_yaml": null,
-      "available_in_repo": true,
-      "eval_only": true,
-      "source": "Clip đêm thực địa (highlight)",
-      "usage": "Benchmark end-to-end night_v2 + báo cáo cũ",
-      "splits": {},
-      "files": 7,
-      "notes": "Video clip + JSON báo cáo; không phải YOLO dataset."
+      "files_total": 317,
+      "file_list_sha256": "7093263ca397448879d7a6328f6e0ee0edf2c69fe14a321a490ec35928f37f7e",
+      "legacy_leaky": true,
+      "notes": "LEGACY/LẠC HẬU — split gốc có rò rỉ; giữ lại để đối chứng (xem logs/checkpoint/p3/data_leakage_audit_before.json). KHÔNG dùng train/eval."
     }
   },
   "external_datasets": {
@@ -137,22 +296,108 @@
       "available_in_repo": false,
       "env_var": "AI_EXPERIMENTS_CLEAN_DIR",
       "relative_under_clean_dir": "yolo_merged_gate_grouped",
-      "usage": "Nguồn grouped split (zero leakage) cho v3_grouped",
-      "source": "Dataset gộp từ gateday + gatenight + busvcrop, chia theo nhóm biển"
+      "usage": "Nguồn grouped split (zero leakage) cho v3_grouped"
     },
     "yolo_merged_gate_grouped_nightboost": {
       "available_in_repo": false,
       "env_var": "AI_EXPERIMENTS_NIGHTBOOST_YAML",
       "relative_under_clean_dir": "yolo_merged_gate_grouped_nightboost",
-      "usage": "Train 3 seed v3 (42/123/2026), 12 epochs, imgsz=416",
-      "source": "Bản nightboost 3x cho gatenight (dimblur/glareblur), giữ nguyên val/test"
+      "usage": "Train 3 seed v3 (42/123/2026), 12 epochs, imgsz=416"
     },
     "yolo_vcrop_grouped": {
       "available_in_repo": false,
       "env_var": "AI_EXPERIMENTS_VCROP_GROUPED_YAML",
       "relative_under_clean_dir": "yolo_vcrop_grouped",
-      "usage": "vcrop grouped test (134 ảnh) để đo tổng quát hóa",
-      "source": "Crop phương tiện từ ảnh sân bãi, chia theo nhóm biển"
+      "usage": "vcrop grouped test (134 ảnh) để đo tổng quát hóa"
     }
+  },
+  "leakage_audit": {
+    "generated_at": "2026-12-22T17:36:00+07:00",
+    "script": "scripts/ai_experiments/audit_dataset_leakage.py",
+    "report_json": "logs/checkpoint/p3/data_leakage_audit_after.json",
+    "report_csv": "logs/checkpoint/p3/data_leakage_pairs_after.csv",
+    "thresholds": {
+      "dhash_bits": 64,
+      "dhash_max_hamming": 6,
+      "sha256": "exact file bytes"
+    },
+    "result": {
+      "passed": true,
+      "cross_split_pairs_sha": 0,
+      "cross_split_pairs_dhash": 0,
+      "cross_split_pairs_group": 0,
+      "holdout_cross_split_pairs": {
+        "sha256": 0,
+        "dhash": 0,
+        "group": 0
+      },
+      "datasets_checked": [
+        "hue_bus_station_field/yolo_plate_crop_grouped",
+        "hue_bus_station_field/yolo_plate_crop_night_grouped",
+        "hue_bus_station_field/yolo_plate_crop_night_holdout",
+        "vietnam_plates_grouped",
+        "hue_gate_weather_labeled"
+      ]
+    },
+    "before_rebuild": {
+      "report_json": "logs/checkpoint/p3/data_leakage_audit_before.json",
+      "report_csv": "logs/checkpoint/p3/data_leakage_pairs_before.csv",
+      "scope": "legacy (4 dataset gốc)",
+      "cross_split_pairs_sha": 1,
+      "cross_split_pairs_dhash": 1732,
+      "cross_split_pairs_group": 7838,
+      "holdout_cross_split_pairs": {
+        "sha256": 0,
+        "dhash": 0,
+        "group": 0
+      },
+      "datasets": {
+        "hue_bus_station_field/yolo_plate_crop": {
+          "sha256": 0,
+          "dhash": 581,
+          "group": 306
+        },
+        "hue_bus_station_field/yolo_plate_crop_night": {
+          "sha256": 0,
+          "dhash": 99,
+          "group": 976
+        },
+        "vietnam_plates": {
+          "sha256": 1,
+          "dhash": 103,
+          "group": 1
+        },
+        "hue_gate_weather": {
+          "sha256": 0,
+          "dhash": 949,
+          "group": 6555
+        }
+      }
+    }
+  },
+  "inventory": {
+    "canonical_datasets": 6,
+    "canonical_images": 898,
+    "canonical_labels": 898,
+    "holdout_images": 47,
+    "holdout_labels": 47,
+    "holdout_vehicles": 17,
+    "day_grouped_train_images": 136,
+    "day_grouped_val_images": 15,
+    "night_grouped_train_images": 123,
+    "night_grouped_val_images": 6,
+    "weather_labeled_images": 57,
+    "weather_unlabeled_excluded": 201
+  },
+  "rebuild": {
+    "date": "2026-12-22",
+    "script": "scripts/ai_experiments/rebuild_leak_free_splits.py",
+    "summary": "datasets/phase3_rebuild_summary.json",
+    "excluded_blank_pos_labels": [
+      "pos_v0_p005_f06456_0010.jpg",
+      "pos_v0_p013_f10464_0025.jpg",
+      "pos_v1_p016_f00760_0037.jpg"
+    ],
+    "impact": "day val 38 -> 15 (14 pos + 1 neg), day train 116 -> 136 (sau khi loại 3 pos rỗng); night val 29 -> 6 (1 xe v2_truck75C), night train 100 -> 123; vn giữ 358/103/53 nhưng đổi thành viên; weather 258 -> 57 labeled train-only. Val/day/night cũ KHÔNG còn hợp lệ — không tuyên bố số cũ là sạch. Holdout KHÔNG đổi (47 ảnh/17 xe)."
   }
 }
