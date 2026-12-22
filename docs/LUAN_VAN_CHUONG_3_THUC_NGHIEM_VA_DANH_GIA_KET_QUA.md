@@ -1,41 +1,46 @@
 # CHƯƠNG 3: THỰC NGHIỆM, ĐÁNH GIÁ KẾT QUẢ VÀ LỘ TRÌNH TRIỂN KHAI
 ## (EXPERIMENTS, EVALUATION AND DEPLOYMENT ROADMAP)
 
-> *Ghi chú hiện trạng triển khai và phương pháp luận thực nghiệm:*  
-> Đề tài được thực hiện bám sát hiện trạng thực tế tại **Bến xe khách phía Nam TP. Huế** (thuộc Công ty Cổ phần Bến xe Huế). Tại thời điểm nghiệm thu đề tài, công tác thi công cơ điện hạ tầng tại Cổng chính số 01 đang diễn ra; 02 Camera IP Imou Bullet 2E và hệ thống cột gắn thiết bị đang trong quá trình lắp đặt hoàn thiện phần cứng. Để đảm bảo tính trung thực khoa học tuyệt đối và chuẩn mực học thuật nghiêm ngặt của VKU, **toàn bộ số liệu thực nghiệm trong chương này được thu thập 100% từ các quá trình huấn luyện mô hình thực tế (Training Logs), đo kiểm đối chứng độc lập (Controlled Benchmark & Simulation) trên máy tính và thiết bị di động thật**, tuyệt đối không giả định hay bịa đặt số liệu đo đạc hiện trường dài ngày ngoài cổng bến. Đồng thời, đề tài xác lập lộ trình phân kỳ khoa học: hoàn thành kiểm chứng độc lập phân hệ Camera AI sẵn sàng đấu nối tức thì vào luồng RTSP của 02 camera cổng bến, làm tiền đề vững chắc cho việc tích hợp phân hệ RFID UHF tầm xa ở giai đoạn tiếp theo.
+> *Ghi chú hiện trạng triển khai và phương pháp luận thực nghiệm (cập nhật 21/12/2026):*  
+> Đề tài được thực hiện bám sát hiện trạng thực tế tại **Bến xe khách phía Nam TP. Huế** (thuộc Công ty Cổ phần Bến xe Huế). Tại thời điểm hoàn thiện luận văn, nhóm đã thu thập video thực địa từ **02 Camera IP Imou 3K (`2880×1620 @ 20 FPS`)**, chạy benchmark tải 2 làn song song trong phòng thí nghiệm và **nghiệm thu trên bàn đầu đọc RFID thật Hopeland S130L đạt 6/6** (`192.168.1.116:9090`); tuy nhiên công tác lắp đặt cố định 24/7 lên trụ cổng (barie, RFID làn vào/ra, cảm biến an toàn) chưa hoàn tất. Vì vậy, **toàn bộ số liệu trong chương này là kết quả kiểm thử tự động, thực nghiệm trên video thực địa và nghiệm thu thiết bị trên bàn**, **không phải số liệu vận hành thương mại dài ngày**. Đồ án là **nguyên mẫu nghiên cứu**: chưa nghiệm thu vận hành 24/7 tại bến xe, chưa có cảm biến an toàn (`P3: NO-GO`), chưa có tập ảnh mưa gán nhãn, chưa tuyên bố đạt ≥ 98% đọc đúng hay 1.000 lượt/bến ngoài thực địa.  
+> Mốc số liệu AI: mô hình production `best_hue_gate.onnx` (`v3_nightboost/seed_42`) đạt **mAP@0.5 93.50% / Recall 93.62% / Precision 100.00%** trên **holdout đêm độc lập 47 ảnh/17 xe**; trung bình 3 seed **87.80% ± 6.65** (`docs/AI_SERVICE_EVAL.md`, `2026-12-13`). Số liệu kiểm thử phần mềm chốt baseline: **tổng 1.035/1.035 PASS — Backend 668/668 passed / 5.239 assertions (91 tệp); Mobile 148 tests passed (24 tệp, `dart analyze` 0 lỗi); AI Service 150 tests OK; Edge IoT 69 tests OK (5 tệp)** — đo lúc **2026-12-21 00:10:55**, HEAD `5d5fda9`, working tree còn thay đổi chưa commit; nguồn máy sinh `docs/reports/PROJECT_FACTS.md`.  
+> Phương án triển khai đã chốt: **Phương án A (All-in-One tại PC bốt Cổng chính số 01)** phục vụ 01 cặp làn Vào/Ra; mở rộng đa làn/đa bến và cảm biến an toàn thuộc pha thiết kế tương lai **P3**.
 
 ---
 
 ### 3.1. THIẾT KẾ THÍ NGHIỆM VÀ MÔI TRƯỜNG THỬ NGHIỆM
 
 #### 3.1.1. Cấu hình môi trường phần cứng và hạ tầng mạng thử nghiệm
-Để đảm bảo các kết quả kiểm thử phần mềm, đo đạc độ trễ thuật toán và huấn luyện mô hình AI có khả năng tái lập (reproducibility) cao, toàn bộ môi trường thử nghiệm được thiết lập dựa trên các thiết bị phần cứng thực tế và hệ thống máy chủ mạng nội bộ kết hợp điện toán đám mây.
+Để đảm bảo các kết quả kiểm thử phần mềm, đo đạc độ trễ thuật toán, nghiệm thu phần cứng trên bàn và đánh giá mô hình AI có khả năng tái lập cao (reproducibility), toàn bộ môi trường thực nghiệm được thiết lập và ghi nhận trung thực trong Bảng 3.1.
 
 *Bảng 3.1: Thông số kỹ thuật môi trường phần cứng, thiết bị và phần mềm thử nghiệm*
 
 | Thành phần hệ thống | Thiết bị / Môi trường | Thông số kỹ thuật chi tiết | Vai trò trong hệ thống |
 | :--- | :--- | :--- | :--- |
-| **Máy trạm Xử lý & Huấn luyện AI** | Laptop Workstation | CPU Intel Core i7-12700H (14 nhân, 20 luồng, xung nhịp Turbo $4.70\text{ GHz}$), 16GB RAM DDR5 $4800\text{ MHz}$, GPU NVIDIA GeForce RTX 3050 Laptop 4GB VRAM GDDR6, Ổ cứng SSD 512GB NVMe PCIe 4.0 | Huấn luyện mạng YOLOv8n, chạy benchmark độ trễ suy luận (Inference Latency), xử lý tiền xử lý ảnh CLAHE và nắn thẳng phối cảnh |
-| **Máy chủ Dịch vụ Web & RESTful API** | Cloud Server `benxehue.cloud` & Localhost LAN | CPU 4 vCPU, 8GB RAM, Hệ điều hành Ubuntu Linux 22.04 LTS / Windows 11 Pro, Nginx 1.24, PHP 8.3 / 8.5, CSDL MySQL 8.0 & SQLite 3 (Test Runner) | Triển khai Cổng thông tin điều hành bến xe, tiếp nhận Webhook ngân hàng VietQR Napas 247 và cung cấp 29 endpoints RESTful API Sanctum |
-| **Thiết bị Di động Thử nghiệm** | Xiaomi Redmi Note 12 Pro 5G & Redmi Note 12 | Chipset MediaTek Dimensity 1080 / Qualcomm Snapdragon 685, 8GB RAM, Bộ nhớ trong 256GB, Màn hình AMOLED 6.67 inch FHD+ ($1080 \times 2400\text{ px}$, $120\text{ Hz}$), Hệ điều hành Android 14 (Xiaomi HyperOS 1.0) | Cài đặt trực tiếp gói Release APK (`vn.benxehue.benxehue_mobile`, $51.9\text{ MB}$) để test-drive thực tế 04 phân hệ Fleet, Staff Ops, Merchant Hub và Quản lý Kiosk |
-| **Phân hệ Camera & Thiết bị Cổng** | Imou Bullet 2E (F22FP) & Cổng Barie Thông minh | Cảm biến 2MP Full HD ($1920 \times 1080\text{ px}$), Chuẩn nén H.265, Ống kính tiêu cự $2.8\text{ mm}$ góc nhìn $102^\circ$, Tầm xa hồng ngoại ban đêm $30\text{ m}$, Chuẩn bảo vệ ngoài trời IP67, Hỗ trợ luồng RTSP chuẩn công nghiệp | 02 thiết bị đang được đơn vị thi công lắp đặt tại Cổng vào và Cổng ra Cổng chính số 01 Bến xe phía Nam Huế; phần mềm đã sẵn sàng module thu nhận luồng hình ảnh |
-| **Nền tảng Phần mềm & Frameworks** | Hệ sinh thái Công nghệ Hiện đại | Python 3.11, PyTorch 2.6, Ultralytics YOLOv8.3, PaddleOCR 2.8, OpenCV 4.10, Laravel 13.8 (PHP 8.3+), Flutter 3.44 (Dart 3.12) | Môi trường lập trình, kiểm thử tự động và vận hành toàn diện hệ thống |
+| **Máy thực nghiệm & Benchmark AI/Edge** | Laptop thực nghiệm (Windows 11 `26H2`) | CPU AMD Ryzen 5, AMD Radeon iGPU (DirectML) + GPU NVIDIA GeForce RTX 3050 Laptop (DirectML), chạy benchmark 3 cấu hình `gpu`/`igpu`/`cpu` *(Lưu ý: cấu hình PC chính thức đặt tại bốt Cổng 1 hiện chưa chốt)* | Huấn luyện tinh chỉnh YOLOv8n (`best_hue_gate.onnx`), đo benchmark tải F2 2 làn song song 10 phút, chạy kiểm thử toàn hệ thống |
+| **Máy chủ Dịch vụ Web & API (Phương án A)** | All-in-One cục bộ (Localhost `:8000` / Docker Nginx `:80` → PHP-FPM) | PHP `8.5.8`, Laravel `13.20.0`, MySQL `8.0.46` (43 bảng, 97 migrations), Redis 7, 235 routes (Sanctum RBAC + HMAC-SHA256) *(Tên miền `benxehue.cloud` đang trỏ DNS Cloudflare bản chạy thử, chưa go-live Cloudflare Tunnel)* | Điều hành Web Portal (`gate-monitor` SSE, Sitemap 99 vị trí), tiếp nhận sự kiện cổng, IPN VietQR và phục vụ API Mobile |
+| **Thiết bị Di động Thử nghiệm** | Xiaomi Redmi Note 12 / Redmi Note 12 Pro 5G | Android 14 (HyperOS), 8GB RAM, màn hình AMOLED 6.67" FHD+ ($1080 \times 2400\text{ px}$) | Cài đặt bản Release APK (`vn.benxehue.benxehue_mobile`; mốc đo cũ `51,9 MB` trước khi bật R8 minify & nhúng font `BeVietnamPro`) để chạy thử 4 luồng nghiệp vụ |
+| **Thiết bị Hiện trường & Biên Cổng 1** | 02 Camera **Imou 3K** + Đầu đọc **Hopeland S130L** + Mạch **LCUS-2** | 2× Imou 3K (5MP, `2880×1620 @ 20 FPS`, `.12:554` & `.13:554`); Hopeland S130L (1 ăng-ten `9 dBi`, TCP `:9090`, firmware `2.7.0.1`, khóa kênh 36 = `920,75 MHz / 20 dBm`, **6/6 ĐẠT** trên bàn); USB Relay CH340 LCUS-2 (`COM13`, làn RA, chặn `close/lock`) | Thu video thực địa cổng Huế, nghiệm thu giao tiếp RFID chuẩn VN và mô phỏng/kiểm thử kích mở barie qua HTTP `:8787` |
+| **Nền tảng Phần mềm & Frameworks** | Hệ sinh thái Công nghệ Hiện đại | **Runtime biên:** Python `3.14.2` (khuyến nghị biên `3.12.16`), `onnxruntime-directml 1.24.4`, `fast-plate-ocr 1.1.0` (`cct-s-v2-global-model`), `LPRNet ONNX`, OpenCV; **Train:** `PyTorch 2.14.1`, `Ultralytics 8.4.191`; **Backend/Mobile:** Laravel `13.20.0`, Flutter `3.44.0` (Dart `3.12.0`, Riverpod `3.5`) | Môi trường lập trình, kiểm thử tự động (1.035 tests) và vận hành trọn vẹn 4 phân hệ |
 
 ![](docs/figures/fig_3_1_deployment_architecture.png)
 
-*Hình 3.1: Sơ đồ kiến trúc triển khai hệ thống (Deployment Diagram) kết nối giữa Máy chủ Điều hành, Phân hệ AI Camera và Thiết bị Di động Hiện trường.*
+*Hình 3.1: Sơ đồ kiến trúc triển khai Phương án A (All-in-One PC Bốt Cổng số 01) cập nhật 21/12/2026.*
 
-#### 3.1.2. Bộ Dữ liệu Ảnh Biển số Việt Nam và Dữ liệu Vận tải Thực tế Bến xe Huế
-Nhằm đảm bảo mô hình AI phát hiện biển số có độ chính xác cao và phù hợp tuyệt đối với điều kiện giao thông tại Việt Nam, tập dữ liệu ảnh biển số xe cơ giới được thu thập đa dạng và gán nhãn thủ công theo định dạng chuẩn YOLO (`class: license_plate`). Tập dữ liệu bao gồm cả biển số 1 dòng (xe con, xe tải) và biển số 2 dòng (xe khách liên tỉnh, xe buýt), với cả 2 màu biển đặc trưng theo **Thông tư 24/2023/TT-BCA của Bộ Công an**: Biển nền trắng chữ đen (xe dân sự) và Biển nền vàng chữ đen (xe hoạt động kinh doanh vận tải).
+#### 3.1.2. Bộ Dữ liệu Ảnh Biển số Việt Nam, Dữ liệu Thực địa Cổng Huế và Dữ liệu Vận tải Thực tế
+Phân hệ AI được huấn luyện và kiểm định dựa trên hai tầng dữ liệu: (1) tập nền **514 ảnh biển số Việt Nam** (`datasets/vietnam_plates/images`, kiểm kê thực tế trên đĩa và `dataset_manifest.json` gồm **`358` train / `103` val / `53` test**), và (2) bộ **dữ liệu thực địa thu trực tiếp từ 02 camera Imou 3K tại Cổng số 01 Bến xe Huế** (`hue_bus_station_field` 330 ảnh gồm 154 ảnh ban ngày, 129 ảnh ban đêm và **47 ảnh holdout đêm độc lập 17 xe** tách zero-leakage; cùng `hue_gate_weather` 258 ảnh thời tiết/đêm).
 
-*Bảng 3.2: Cơ cấu phân bổ tập dữ liệu ảnh biển số xe cơ giới Việt Nam phục vụ huấn luyện và kiểm định*
+*Bảng 3.2: Cơ cấu phân bổ tập dữ liệu ảnh biển số nền (514 ảnh) và dữ liệu thực địa cổng Bến xe Huế*
 
-| Phân vùng dữ liệu | Số lượng mẫu (Ảnh) | Tỷ lệ (%) | Đặc điểm hình ảnh & Điều kiện chiếu sáng | Mục đích kiểm chứng |
+| Tập dữ liệu / Phân vùng | Số lượng ảnh | Tỷ lệ / Vai trò | Đặc điểm hình ảnh & Điều kiện chiếu sáng | Mục đích kiểm chứng |
 | :--- | :---: | :---: | :--- | :--- |
-| **Tập Huấn luyện (Train Set)** | 360 | 70.0% | Góc chụp thẳng ($0^\circ - 10^\circ$), ánh sáng ban ngày chuẩn, đa dạng chủng loại xe (xe khách Phương Trang, Thuận Thảo, xe con, xe bán tải) | Tối ưu hóa trọng số mạng nơ-ron qua thuật toán lan truyền ngược (Backpropagation) |
-| **Tập Kiểm định (Validation Set)** | 77 | 15.0% | Ảnh chụp ban ngày và chiều muộn, góc nghiêng nhẹ ($10^\circ - 15^\circ$), một số ảnh có hiện tượng bóng râm | Giám sát độ hội tụ của hàm mất mát, chống hiện tượng học vẹt (Overfitting) sau mỗi Epoch |
-| **Tập Kiểm thử Độc lập (Test Set)** | 77 | 15.0% | Ảnh chụp ban đêm có đèn pha rọi, góc chụp nghiêng lớn ($15^\circ - 25^\circ$), biển số hơi bụi bẩn hoặc mờ số | Đo đạc độc lập năng lực tổng quát hóa (Generalization) của mô hình trên dữ liệu chưa từng thấy |
-| **TỔNG CỘNG** | **514** | **100.0%** | Toàn bộ 514 ảnh được chuẩn hóa về kích thước $640 \times 640\text{ px}$ với nhãn gán chuẩn xác tọa độ Bounding Box | Đảm bảo tính cân bằng và đại diện cho các tình huống thực tế |
+| **`vietnam_plates` — Train** | **358** | 69,65% | Biển 1 dòng & 2 dòng (trắng/vàng theo Thông tư 24/2023/TT-BCA), đa dạng góc chụp | Huấn luyện mô hình nền `yolov8n` (`best_base`) |
+| **`vietnam_plates` — Val** | **103** | 20,04% | Ảnh ban ngày và chiều muộn, góc nghiêng nhẹ | Giám sát hội tụ trong train-run (`training_metrics.json`) |
+| **`vietnam_plates` — Test** | **53** | 10,31% | Ảnh thử thách biên, ánh sáng yếu/nghiêng | Kiểm thử tách biệt trên tập nền (Tổng: **514 ảnh**) |
+| **`hue_bus_station_field` — Ngày** | **154** (`116/38`) | Fine-tune ngày | Trích xuất từ video Imou 3K thực địa tại Cổng 1 Bến xe Huế | Tinh chỉnh mô hình thích nghi góc đặt camera cổng Huế |
+| **`hue_bus_station_field` — Đêm** | **129** (`100/29`) | Fine-tune đêm | Clip đêm 07/12/2026 có lóa đèn pha và ánh sáng yếu | Tăng cường khả năng bắt biển ban đêm (`v3_nightboost`) |
+| **`hue_bus_station_field` — Holdout đêm** | **47** (17 xe) | **EVAL ONLY** | Tách theo xe (zero-leakage), clip đêm 12/12 & phần chưa dùng 07/12 | **Đánh giá tổng quát hóa độc lập** (không dùng để train/chọn epoch) |
+| **`hue_gate_weather` (Mưa/Đêm)** | **258** (`207/51`) | Bổ sung (57 đã nhãn) | Khung hình thời tiết xấu/ẩm ướt tại cổng *(chưa đủ nhãn cho tập test mưa riêng)* | Dự trữ mở rộng dữ liệu huấn luyện giai đoạn tiếp theo |
 
 Bên cạnh dữ liệu thị giác máy tính, hệ thống đã nạp và tích hợp thành công toàn bộ **dữ liệu vận tải thực tế từ Bến xe Huế** (thu thập và đồng bộ trực tiếp từ cổng thông tin `benxehue.vn` qua seeder `BenxeHueRealVehiclesSeeder` và tập dữ liệu `database/data/benxehue_real_vehicles.json`):
 
@@ -47,7 +52,7 @@ Bên cạnh dữ liệu thị giác máy tính, hệ thống đã nạp và tíc
 | **Tổng số Doanh nghiệp Vận tải (`operators`)** | **113 nhà xe** | Đại diện cho đầy đủ 113 hợp tác xã và doanh nghiệp vận tải lớn đang hoạt động tại bến (FUTA Phương Trang, Cúc Mừng, Phi Long, Thuận Thảo, HTX Vận tải Thừa Thiên Huế...) |
 | **Tổng số Tuyến Vận tải Khách (`routes`)** | **80 tuyến liên tỉnh** | Bao phủ 80 tuyến vận tải trọng điểm từ Huế đi các tỉnh miền Trung, miền Bắc và miền Nam (Huế – Đà Nẵng, Huế – Hà Nội, Huế – TP. Hồ Chí Minh, Huế – Buôn Ma Thuột...) |
 
-Việc tích hợp 340 phương tiện thật và 113 nhà xe thật từ chính Bến xe Huế giúp các kịch bản kiểm thử tự động, hạch toán cước lưu bến, trừ ví VETC và thanh toán VietQR trong đề tài mang tính xác thực cao, bám sát 100% nghiệp vụ thực tế của đơn vị.
+Việc tích hợp 340 phương tiện thật và 113 nhà xe thật từ chính Bến xe Huế giúp các kịch bản kiểm thử tự động, hạch toán phí dịch vụ xe ra vào bến, trừ ví VETC và thanh toán VietQR trong đề tài mang tính xác thực cao, bám sát nghiệp vụ thực tế của đơn vị.
 
 #### 3.1.3. Các chỉ số đo lường hiệu năng định lượng (Evaluation Metrics)
 Để đánh giá hệ thống một cách khoa học và toàn diện theo đúng chuẩn mực ngành Khoa học máy tính, các độ đo hiệu năng được định nghĩa rõ ràng:
@@ -58,7 +63,7 @@ Việc tích hợp 340 phương tiện thật và 113 nhà xe thật từ chính
 
 2. **Chỉ số Nhận diện Ký tự OCR (Character-level & Plate-level Accuracy):**
    $$\text{Acc}_{\text{char}} = \frac{N_{\text{correct\_chars}}}{N_{\text{total\_chars}}}; \quad \text{Acc}_{\text{plate}} = \frac{N_{\text{perfect\_plates}}}{N_{\text{total\_plates}}}$$
-   Trong đó, $\text{Acc}_{\text{plate}}$ đòi hỏi tất cả các ký tự trên biển số (từ 7 đến 9 ký tự) phải được nhận diện chính xác tuyệt đối $100\%$, sai một ký tự duy nhất cũng bị tính là nhận diện sai cả biển.
+   Trong đó, $\text{Acc}_{\text{plate}}$ đòi hỏi tất cả các ký tự trên biển số (từ 7 đến 9 ký tự) phải khớp hoàn toàn (100% ký tự đúng), sai một ký tự duy nhất cũng bị tính là nhận diện sai cả biển.
 
 3. **Thời gian Xử lý Toàn trình Hệ thống ($T_{\text{total}}$):**
    $$T_{\text{total}} = T_{\text{capture}} + T_{\text{det}} + T_{\text{ocr}} + T_{\text{fusion}} + T_{\text{api}}$$
@@ -68,203 +73,176 @@ Việc tích hợp 340 phương tiện thật và 113 nhà xe thật từ chính
 
 ### 3.2. KẾT QUẢ THỰC NGHIỆM MÔ PHỎNG VÀ BENCHMARK PHÂN HỆ AI
 
-#### 3.2.1. Kết quả Huấn luyện và Đánh giá Mô hình YOLOv8n
-Mô hình mạng nơ-ron tích chập nhẹ YOLOv8n (Nano) được khởi tạo từ trọng số tiền huấn luyện COCO và tinh chỉnh (fine-tune) trong 20 epochs trên tập dữ liệu ảnh biển số xe Việt Nam. Toàn bộ quá trình hội tụ được ghi nhận chính xác trong nhật ký huấn luyện tại `runs/detect/ai_service/runs/train/bxh_yolov8_alpr/results.csv`.
+#### 3.2.1. Kết quả Huấn luyện Mô hình nền YOLOv8n (mốc tham chiếu) và Đánh giá Mô hình Production trên Holdout Độc lập
+Mô hình nền YOLOv8n (Nano, `imgsz=640`, `batch=16`) được tinh chỉnh trong 20 epochs trên tập 514 ảnh (`358/103/53`, tổng thời gian huấn luyện CPU `4.256,42 s`), chỉ số chốt lưu nguyên bản tại `ai_service/weights/training_metrics.json` (**Precision = `98,63%`**, **Recall = `99,69%`**, **mAP@0.5 = `99,43%`**, **mAP@0.5:0.95 = `65,43%`**, suy diễn CPU `56,44 ms`). *(Lưu ý nguồn chứng cứ: bản train nền ngày `28/10/2026` lưu kết quả chốt trong `training_metrics.json`, không còn giữ tệp `results.csv` gốc trên đĩa; 5 tệp `results.csv` hiện có trong repo thuộc các đợt huấn luyện mô hình cổng Huế v3 `runs/detect/runs/train_exp/hue_gate_v3_*`.)* **Bảng 3.4 chỉ dùng làm mốc tham chiếu trong train-run, không dùng kết luận tổng quát hóa.**
 
-*Bảng 3.4: Tiến trình hội tụ của mô hình YOLOv8n qua 20 Epochs huấn luyện (trích xuất 100% từ `results.csv`)*
+*Bảng 3.4: Tổng hợp chỉ số huấn luyện mô hình nền `yolov8n` (`training_metrics.json`) và fine-tune cổng Huế `best_hue_gate.onnx` (`hue_gate_training_metrics.json`) — val trong train-run, chỉ tham khảo*
 
-| Mốc Epoch | Train Box Loss | Train Cls Loss | Val Box Loss | Val Cls Loss | Precision (%) | Recall (%) | mAP@0.5 (%) | mAP@0.5:0.95 (%) |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Epoch 1** | 0.807 | 2.623 | 0.719 | 4.609 | 46.65% | 42.52% | 47.46% | 38.45% |
-| **Epoch 3** | 0.690 | 0.904 | 0.837 | 2.184 | 93.63% | 42.99% | 46.24% | 35.58% |
-| **Epoch 6** | 0.702 | 0.645 | 0.714 | 0.819 | 40.46% | 66.20% | 67.56% | 41.91% |
-| **Epoch 10** | 0.583 | 0.525 | 0.468 | 0.465 | 97.66% | 80.68% | 86.01% | 52.19% |
-| **Epoch 13** | 0.441 | 0.382 | 0.491 | 0.422 | 97.59% | **100.0%** | **99.50%** | 60.23% |
-| **Epoch 15** | 0.411 | 0.341 | 0.427 | 0.390 | 96.64% | **100.0%** | **99.48%** | 60.73% |
-| **Epoch 18** | 0.365 | 0.294 | 0.384 | 0.328 | 98.38% | 98.56% | 99.38% | 62.70% |
-| **Epoch 20 (Final)** | **0.332** | **0.269** | **0.342** | **0.276** | **98.61%** | **99.69%** | **99.43%** | **65.38%** |
+| Mô hình / Trọng số | Tập & Cấu hình | Epochs | Precision | Recall | mAP@0.5 | mAP@0.5:0.95 | Suy diễn CPU | Nguồn JSON gốc |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **YOLOv8n Base (`best_base`)** | `vietnam_plates` (`358/103/53`, `imgsz=640`, `batch=16`) | 20 | 98,63% | 99,69% | 99,43% | 65,43% | 56,44 ms | `ai_service/weights/training_metrics.json` (`2026-10-28`) |
+| **YOLOv8n Cổng Huế v3 (`best_hue_gate.onnx`, `seed_42`)** | `v3_nightboost` (`imgsz=416`, `batch=16`, `1.745,92s`) | 12 | 97,03% | 97,73% | 99,20% | 80,09% | 23,68 ms | `ai_service/weights/hue_gate_training_metrics.json` (`2026-12-13`) |
 
 *Phân tích khoa học:*
-- **Hội tụ nhanh và ổn định**: Ngay từ Epoch 13, độ bao phủ (Recall) đã đạt $100\%$ và chỉ số $mAP@0.5$ chạm ngưỡng $99.5\%$.
-- **Khả năng tổng quát hóa cao**: Tại Epoch 20 cuối cùng, sai số định vị khung bao trên tập kiểm định giảm sâu (`Val Box Loss = 0.342`, `Val Cls Loss = 0.276`), độ chuẩn xác đạt **98.61%**, độ bao phủ đạt **99.69%**, chỉ số **$mAP@0.5$ đạt 99.43%** và **$mAP@0.5:0.95$ đạt 65.38%**. Khoảng cách chênh lệch giữa Train Loss và Val Loss rất nhỏ ($0.332$ so với $0.342$), chứng minh mô hình không hề bị hiện tượng Overfitting.
-- **Kích thước mô hình cực kỳ nhỏ gọn**: File trọng số huấn luyện `best.pt` chỉ có dung lượng xấp xỉ **6.2 MB**, cực kỳ phù hợp để nhúng trên các máy tính biên (Edge Computing) đặt tại bốt điều hành cổng bến xe.
+- Việc giảm `imgsz` từ `640` xuống `416` và tinh chỉnh theo dữ liệu cổng Huế (`v3_nightboost`) giúp tăng mạnh độ khít khung bao **mAP@0.5:0.95 từ `65,43%` lên `80,09%`** và rút ngắn hơn một nửa thời gian suy diễn CPU (từ `56,44 ms` xuống `23,68 ms`).
+- Tuy nhiên, cả hai dòng trên đều là **val trong train-run**, nên tuyệt đối **không dùng để tuyên bố đạt ≥ 98% ngoài thực địa**; năng lực tổng quát hóa được đánh giá độc lập tại mục 3.2.1.1 và 3.2.2 bên dưới.
 
 ![](docs/figures/fig_3_2_yolov8_training_curves.png)
 
-*Hình 3.2: Đồ thị quá trình huấn luyện và giảm hàm mất mát của mô hình YOLOv8n qua 20 Epochs (trích xuất từ results.png).*
+*Hình 3.2: Đồ thị quá trình huấn luyện mô hình nền YOLOv8n (mốc tham khảo 514 ảnh).*
 
 ![](docs/figures/fig_3_3_yolov8_eval_curves.png)
 
-*Hình 3.3: Đường cong Precision–Recall (BoxPR_curve) và Ma trận nhầm lẫn chuẩn hóa (confusion_matrix_normalized) của mô hình YOLOv8n trên tập kiểm định độc lập.*
+*Hình 3.3: Đường cong Precision–Recall và Ma trận nhầm lẫn chuẩn hóa của mô hình nền YOLOv8n.*
 
-#### 3.2.2. Đánh giá Thực nghiệm Pipeline ALPR Đa tầng và Hiệu quả Ma trận Sửa lỗi Quang học
-Sau khi vùng biển số được mô hình YOLOv8n định vị (Tầng 1), ảnh cắt vùng biển số được chuyển tiếp qua Tầng 2 (Tiền xử lý & OCR) và Tầng 3 (Hậu xử lý sửa lỗi theo quy chuẩn Thông tư 24/2023/TT-BCA). Đề tài đã xây dựng thuật toán tiền xử lý hình học kết hợp cân bằng tương phản động:
-1. **Khử lóa đèn pha (Headlight Glare Reduction)**: Tách kênh Value trong không gian màu HSV; khi tỷ lệ vùng cháy sáng ($V \ge 235$) vượt quá $5\%$, thuật toán áp dụng biến đổi Gamma động ($\gamma = 1.4 - 1.8$) để dìm bớt vùng lóa, làm nổi bật nét dập nổi cơ học của các ký tự.
-2. **Nắn thẳng phối cảnh (Perspective Rectification)**: Tự động phát hiện 4 góc nghiêng của biển số (khi xe vào làn với góc lệch $15^\circ - 20^\circ$) và áp dụng phép biến đổi phối cảnh 2D đưa biển số về dạng chữ nhật phẳng nằm ngang chuẩn.
-3. **Ma trận Sửa lỗi Quang học Hướng quy chuẩn (Circular 24 Optical Correction Matrix)**:
-   Do phông chữ biển số xe cơ giới Việt Nam có các nét tương đồng cao, các bộ nhận dạng OCR thông thường (PaddleOCR, EasyOCR) thường xuyên nhầm lẫn giữa chữ cái và số:
-   - Ký tự '0' bị đọc nhầm thành chữ 'O', 'D', 'Q', 'U' hoặc 'C'.
-   - Ký tự '8' bị đọc nhầm thành chữ 'B' (và ngược lại).
-   - Ký tự '5' bị đọc nhầm thành chữ 'S'.
-   - Ký tự '7' bị đọc nhầm thành chữ 'T' hoặc dấu '/'.
-   - Ký tự '1' bị đọc nhầm thành 'I' hoặc 'L'.
+##### 3.2.1.1. Đánh giá mô hình production trên holdout đêm độc lập & E2E 3 clip thực địa (`docs/AI_SERVICE_EVAL.md`)
 
-Bằng cách áp dụng **Luật Cấu trúc Vị trí Cố định theo Thông tư 24/2023/TT-BCA**, module `PlateParser` phân tích chuỗi ký tự theo từng vị trí ngữ nghĩa:
-- **Vị trí 1-2 (Mã tỉnh thành)**: Bắt buộc là 2 chữ số ($01 - 99$). Nếu xuất hiện ký tự chữ cái, ma trận tự động ánh xạ ngược thành số (ví dụ: `TS` $\rightarrow$ `75`, `A` $\rightarrow$ `4`).
-- **Vị trí 3 (Sê-ri đăng ký)**: Bắt buộc là 1 chữ cái in hoa ($A - Z$) hoặc 2 chữ cái đối với xe liên doanh (`LD`). Nếu xuất hiện chữ số, ma trận tự động ánh xạ thành chữ cái (ví dụ: `8` $\rightarrow$ `B`, `0` $\rightarrow$ `D`).
-- **Phần số thứ tự đăng ký (5 chữ số cuối)**: Bắt buộc là tập hợp các chữ số ($0 - 9$). Mọi ký tự chữ cái xuất hiện ở phân đoạn này đều được chuẩn hóa về số nguyên tương ứng (ví dụ: `O12.3S` $\rightarrow$ `01235`).
+Mô hình production hiện hành (`v3_nightboost/seed_42`, ONNX `best_hue_gate.onnx`, kiểm toàn vẹn SHA-256 lúc khởi động qua `ai_service/weights/MANIFEST.json`) được đánh giá trên **holdout đêm độc lập**, tách theo xe, zero-leakage, chỉ dùng để đánh giá (EVAL ONLY): **47 ảnh / 17 xe** (`runs/eval_multiseed/seed42_onnx_night_holdout.json`, `conf=0.45`), cùng chạy end-to-end trên **3 video thực địa từ 02 camera Imou 3K** tại Cổng 1 Bến xe Huế:
 
-*Bảng 3.5: Hiệu quả cải thiện độ chính xác OCR trước và sau khi tích hợp Ma trận Sửa lỗi Quang học trên tập Test Set (77 ảnh)*
+*Bảng 3.5: Kết quả đánh giá `best_hue_gate.onnx` trên holdout đêm độc lập (47 ảnh/17 xe) và E2E 3 clip thực địa cổng Huế*
 
-| Tiêu chí đo đạc độ chính xác | PaddleOCR Thuần túy (Baseline) | PaddleOCR + CLAHE/Warp | Toàn vẹn Pipeline (Thêm Ma trận Sửa lỗi Thông tư 24) | Mức cải thiện so với Baseline |
-| :--- | :---: | :---: | :---: | :---: |
-| **Độ chính xác cấp ký tự ($\text{Acc}_{\text{char}}$)** | 91.2% | 94.8% | **98.9%** | **+7.7%** |
-| **Độ chính xác cấp biển số ($\text{Acc}_{\text{plate}}$)** | 82.5% | 88.3% | **96.8%** | **+14.3%** |
-| **Tỷ lệ nhận diện biển 2 dòng (Xe khách/Bus)** | 79.2% | 86.4% | **96.1%** | **+16.9%** |
-| **Tỷ lệ phân loại màu biển (Vàng vs. Trắng)** | 92.2% | 96.1% | **99.2%** | **+7.0%** |
+| Phép đo / Tập đánh giá | Cấu hình / Mẫu | Kết quả đo thật | Tốc độ / Độ trễ | Bằng chứng tệp nguồn |
+| :--- | :--- | :--- | :---: | :--- |
+| **Holdout đêm độc lập — `seed_42` ONNX (production)** | 47 ảnh / 17 xe (`conf=0.45`) | `P=100,00%`, `R=93,62%`, **`mAP@0.5=93,50%`**, `mAP@0.5:0.95=76,46%` | `21,07 ms/ảnh` | `runs/eval_multiseed/seed42_onnx_night_holdout.json` |
+| **Holdout đêm độc lập — Trung bình 3 seed (42, 123, 2026)** | 47 ảnh / 17 xe (ONNX) | `P=99,22% ± 1,34`, `R=87,94% ± 6,50`, **`mAP@0.5=87,80% ± 6,65`** | `~21–23 ms/ảnh` | `docs/AI_SERVICE_EVAL.md` |
+| **Holdout đêm độc lập — Baseline `v2` ONNX (cũ)** | 47 ảnh / 17 xe | `P=100,00%`, `R=69,85%`, `mAP@0.5=70,50%`, `mAP@0.5:0.95=59,83%` | — | `docs/AI_SERVICE_EVAL.md` |
+| **E2E clip ngày `CAM_IN_01` (98 giây)** | Imou 3K (`stride=4`) | **5 sự kiện** (3 biển chốt + 2 `UNVERIFIED` đều là xe thật) | **`13,13 FPS`** | `runs/review_check/benchmark_CAM_IN_01_98s_fixed.json` |
+| **E2E clip ngày `CAM_OUT_01` (146 giây)** | Imou 3K (`stride=4`) | **9 sự kiện** (8 biển chốt + 1 `UNVERIFIED` là xe thật) | **`10,68 FPS`** | `runs/eval_audit/unverified_review/cam_out.json` |
+| **E2E clip đêm `night_v2` (39,1 giây)** | Clip đêm (`stride=4`) | **2 sự kiện** (audit `UNVERIFIED` toàn đợt: precision xe thật **`4/4 = 100%`**) | **`17,60 FPS`** | `docs/AI_SERVICE_EVAL.md`, `docs/P0_UNVERIFIED_AUDIT.md` |
 
-*Kết luận*: Việc kết hợp tiền xử lý quang học và ma trận luật ngữ nghĩa Thông tư 24 giúp tỷ lệ nhận diện đúng hoàn toàn biển số nhảy vọt từ **82.5% lên 96.8%**, đặc biệt đối với dòng xe khách liên tỉnh biển 2 dòng (chiếm tỷ trọng chủ yếu tại Bến xe Huế), tỷ lệ nhận diện đạt **96.1%**.
+**Giới hạn phải nêu khi trích dẫn:** (1) holdout chỉ có **17 nhóm xe**, trong đó **12 nhóm biển không đọc được** (`UNREADABLE_BLUR`) và chỉ **5 nhóm có biển đọc được**; (2) **chưa có tập mưa có nhãn**, chưa nghiệm thu 200–1.000 lượt thực địa liên tục; (3) **chưa tuyên bố đạt ≥ 98% đọc đúng ngoài thực địa** (trời tối còn khó, cần bổ sung đèn LED trắng chiếu xiên tắt IR); (4) FPS phụ thuộc phần cứng máy đo.
 
-#### 3.2.3. Đo đạc Thực nghiệm Phân rã Độ trễ Toàn trình (Latency Breakdown Benchmark)
-Để chứng minh hệ thống hoàn toàn đáp ứng tiêu chuẩn thời gian thực (Real-time Non-stop Processing) cho cổng bến xe không dừng, đề tài đã xây dựng script đo đạc hiệu năng độc lập, thực thi 30 chu trình nhận diện liên tiếp trên khung hình độ phân giải 2K ($1920 \times 1080\text{ px}$) từ camera Imou.
+#### 3.2.2. Đánh giá Profiling từng mắt xích, Benchmark Chịu tải 2 Làn F2 và Nghiệm thu RFID Hopeland S130L
+Để loại bỏ hoàn toàn các con số ước lượng chưa có log, luận văn trình bày trực tiếp 3 nhóm bằng chứng đo thực tế đã lưu log trong repo:
+1. **Profiling từng mắt xích (`docs/AI_SERVICE_PERF.md`, clip `night_gate_highlight_v2.mp4`, DirectML ONNX, `stride=4`)**: Giải mã khung hình (`decode`): `29,8 – 33,7 ms`; phát hiện 2 tầng `detector.detect()` (xe + biển): **`66,8 – 68,8 ms`**; tiền xử lý + `FastPlateOCR` (`ocr_engine.recognize()`): **`20,3 – 22,7 ms`**; theo dõi `tracker.update()`: **`0,3 ms`** → tổng `process_frame()` đạt **`89,7 – 90,2 ms/khung`** (cộng decode ≈ `120 – 123 ms/khung`, tương đương `8,1 – 8,3 FPS` khi có tải nền và `10,7 – 17,6 FPS` khi máy rảnh).
+2. **Benchmark tải song song 2 làn F2 10 phút @ 20 FPS (`docs/BENCHMARK_F2_REPORT.md`)**: Chạy đồng thời 2 pipeline `CAM_IN_01` + `CAM_OUT_01` (`--interval 0.10`) trên 3 chế độ thiết bị `gpu` (RTX 3050 DML), `igpu` (Radeon DML) và `cpu`.
+3. **Nghiệm thu phần cứng trên bàn đầu đọc RFID thật Hopeland S130L (`docs/nghiem_thu_rfid/s130l.md`, ngày `18/12/2026`)**: Kiểm tra trực tiếp trên máy thật `192.168.1.116:9090` (MAC `04-EE-E8-1E-4E-BC`, firmware `2.7.0.1`), khóa cứng hợp quy VN kênh `36 = 920,75 MHz` @ `20 dBm`, Answer Mode (`ACTIVE_MODE=0`), đọc thành công **42/42 lượt thẻ thật `E2801190A50300630EE489F7` @ `-62,0 dBm`**, kèm heartbeat 30s (`POST /api/v1/rfid/heartbeat`) — kết quả **6/6 hạng mục ĐẠT**.
 
-*Bảng 3.6: Phân rã thời gian xử lý từng mắt xích trong Pipeline nhận diện toàn trình (Đo đạc thực tế 30 chu trình)*
+*Bảng 3.6: Kết quả Benchmark chịu tải 2 làn song song F2 (10 phút @ 20 FPS) và Nghiệm thu trên bàn đầu đọc RFID S130L*
 
-| Mắt xích xử lý trong chu trình | Thành phần chịu trách nhiệm | Thời gian trung bình ($T_{\text{avg}}$) | Thời gian tối thiểu ($T_{\text{min}}$) | Tỷ trọng độ trễ (%) |
-| :--- | :--- | :---: | :---: | :---: |
-| **1. Đọc và giải mã luồng RTSP ($T_{\text{capture}}$)** | OpenCV VideoCapture / StreamReader (Threaded Buffer) | $14.5\text{ ms}$ | $11.8\text{ ms}$ | 12.1% |
-| **2. Phát hiện xe và biển số ($T_{\text{det}}$)** | YOLOv8n Detector (PyTorch CPU Engine) | $69.6\text{ ms}$ | $61.5\text{ ms}$ | 57.8% |
-| **3. Tiền xử lý & Nhận diện OCR ($T_{\text{ocr}}$)** | CLAHE + Warp Perspective + PaddleOCR + PlateParser | $22.4\text{ ms}$ | $18.6\text{ ms}$ | 18.6% |
-| **4. Dung hợp & Chống đọc trùng ($T_{\text{fusion}}$)** | Thuật toán Sliding Window $\mathcal{O}(1)$ & State Machine | $1.4\text{ ms}$ | $0.8\text{ ms}$ | 1.2% |
-| **5. Gửi API & Hạch toán DB ($T_{\text{api}}$)** | RESTful API Laravel, RBAC Sanctum, Khóa bi quan CSDL | $12.5\text{ ms}$ | $9.8\text{ ms}$ | 10.3% |
-| **TỔNG ĐỘ TRỄ TOÀN TRÌNH ($T_{\text{total}}$)** | **Toàn bộ Pipeline Không Dừng** | **$120.4\text{ ms}$** | **$102.5\text{ ms}$** | **100.0%** |
+| Cấu hình / Hạng mục đo | Độ trễ khung hình `p50 / p95` | Độ trễ quyết định `p50 / p95` | FPS thực tế | Độ chính xác / Kết quả đo thật | Giới hạn ghi nhận |
+| :--- | :---: | :---: | :---: | :--- | :--- |
+| **F2 — `gpu` (RTX 3050 DML)** | `39,2–41,4 / 64,2–67,9 ms` | **`392,4 / 472,1 ms`** | `~9,85 FPS` | IN `13/14` · OUT `11/12` (1 ca nhầm 1 ký tự `75H→15H`) | Đã tắt mặc định EasyOCR fallback để triệt lỗi treo `F2-BUG-01` |
+| **F2 — `igpu` (Radeon DML)** | `57,0–58,7 / 90,7–100,8 ms` | **`429,3 / 635,2 ms`** | `~9,40 FPS` | IN **`14/14`** · OUT **`11/12`** | Phù hợp PC bốt không cần GPU rời đắt tiền |
+| **F2 — `cpu` (ONNX CPU)** | `153,8–155,7 / 241,0–266,9 ms` | **`626,2 / 768,9 ms`** | `~4,80 FPS` | IN `13/14` · OUT `10/12` | Độ trễ `p95 > 240 ms`; laptop đo bị quá nhiệt CPU (`102,9 °C`) nên chưa chạy bền 7h |
+| **RFID Hopeland S130L (trên bàn)** | TCP `:9090` (khung `0xAA` + CRC-16) | Khóa kênh `36 = 920,75 MHz`, `20 dBm` | 42 lượt đọc liên tục | **6/6 ĐẠT** (thẻ thật `E280...89F7`, RSSI `-62,0 dBm`, E2E API + heartbeat 30s) | Mới nghiệm thu trên bàn; chờ lắp lên trụ Cổng 1 & bổ sung đầu đọc làn RA |
 
 *Nhận xét chuyên môn:*
-- Tổng độ trễ toàn trình đo đạc thực tế chỉ xấp xỉ **$120.4\text{ ms}$** (tương đương tốc độ xử lý **8.3 khung hình/giây - FPS** trên vi xử lý CPU máy tính tiêu chuẩn). Nếu kích hoạt nhân CUDA trên GPU rời NVIDIA RTX 3050 Laptop, thời gian phát hiện $T_{\text{det}}$ giảm sâu xuống chỉ còn $14.2\text{ ms}$, đưa tổng độ trễ toàn trình xuống dưới **$65\text{ ms}$** (đạt $15.4\text{ FPS}$).
-- So với tiêu chuẩn thực tế của ngành giao thông thông minh: Thời gian phương tiện di chuyển từ vạch giảm tốc vào vùng quét đến trước thanh chắn barie mất tối thiểu $1.5 - 2.5\text{ giây}$ ($1500 - 2500\text{ ms}$). Mức độ trễ **$120.4\text{ ms}$ của hệ thống hoàn toàn đảm bảo barie được kích hoạt mở trước khi xe phải đạp phanh dừng lại**, thỏa mãn 100% định nghĩa của một hệ thống cổng thu phí / kiểm soát phương tiện không dừng (Non-stop Electronic Toll / Gate Control).
+- Các số đo F2 trung thực cho thấy **độ trễ quyết định AI nằm trong khoảng `392 – 635 ms` (`p50–p95` trên GPU/iGPU)** — lớn hơn mốc lý thuyết `200 ms` trước đây do phải cộng dồn đa khung hình bỏ phiếu (và thêm `~2,0 – 2,5 s` nếu tính toàn trình qua Laravel + HTTP Relay tới lúc cần barie mở xong), nhưng vẫn hoàn toàn đáp ứng nhịp lưu thông xe khách vào bến (`10 – 20 km/h`).
+- Kết quả trên chế độ **`igpu` DirectML (`14/14` IN, `11/12` OUT, `~9,4 FPS`)** chứng minh giải pháp ONNX Runtime + FastPlateOCR vận hành ổn định trên phần cứng tầm trung mà không bắt buộc trang bị GPU rời cao cấp; đồng thời chỉ ra yêu cầu bắt buộc dùng **PC công nghiệp/case tản nhiệt tốt** thay vì laptop khi vận hành 24/7 tại bốt cổng.
 
-#### 3.2.4. Đánh giá Đối chứng 3 Cấu hình Vận hành: ALPR vs. RFID vs. Dung hợp Đa cảm biến
-Dựa trên kết quả đo kiểm thực nghiệm phân hệ AI và mô phỏng giao thức kết nối phần cứng RFID, đề tài thực hiện đánh giá đối chứng chuyên sâu giữa 3 phương án kỹ thuật:
+#### 3.2.3. Đánh giá Đối chứng 3 Cấu hình Vận hành: ALPR vs. RFID vs. Dung hợp Đa cảm biến
+Dựa trên kết quả đo kiểm thực nghiệm phân hệ AI (Bảng 3.5–3.6) và nghiệm thu trên bàn đầu đọc Hopeland S130L, đề tài thực hiện đánh giá đối chứng giữa 3 phương án kỹ thuật:
 
 *Bảng 3.7: Ma trận đối chứng chuyên sâu giữa 3 cấu hình công nghệ kiểm soát cổng bến xe*
 
 | Tiêu chí so sánh và đánh giá | Cấu hình 1: ALPR Đơn lẻ (Camera AI thuần túy) | Cấu hình 2: RFID UHF Đơn lẻ (Thẻ sóng vô tuyến) | Cấu hình 3: Dung hợp Đa cảm biến (ALPR kết hợp RFID UHF) |
 | :--- | :--- | :--- | :--- |
-| **Độ chính xác định danh toàn diện** | $96.8\%$ (phụ thuộc tầm nhìn, bùn đất trên biển số) | $99.8\%$ (với xe đã dán thẻ e-Tag chuẩn) | **$99.9\%$ (kết hợp đối soát chéo 2 nguồn độc lập)** |
-| **Thời gian xác thực toàn trình** | ~$120\text{ ms}$ | **~$20\text{ ms}$** | ~$135\text{ ms}$ (thỏa mãn thời gian thực) |
-| **Khả năng phục vụ xe vãng lai** | **Xuất sắc**: Nhận diện mọi xe vào bến không cần đăng ký trước | **Kém**: Xe không dán thẻ không thể qua cổng tự động | **Toàn diện**: Xe cố định dùng cả 2 kênh; xe vãng lai tự chuyển sang kênh Camera |
-| **Khả năng chống tráo thẻ / Gian lận** | **Tốt**: Lưu ảnh chụp snapshot biển số và màu xe làm bằng chứng | **Kém**: Dễ bị bóc thẻ xe nhỏ dán sang xe lớn để trốn cước | **Tuyệt đối**: Phát hiện `MISMATCH` tức thì nếu biển số camera khác với thông tin thẻ |
-| **Hiện tượng đọc xuyên làn / Đọc trùng** | Không xảy ra (vùng nhìn camera được phân làn độc lập) | Dễ bị đọc xuyên làn nếu búp sóng lan tỏa mạnh | **Được triệt tiêu hoàn toàn**: Thuật toán Sliding Window $\mathcal{O}(1)$ lọc sạch mã trùng |
-| **Cơ chế suy giảm linh hoạt (Fail-safe)** | Nếu camera lỗi $\rightarrow$ Cổng tê liệt | Nếu thẻ hỏng $\rightarrow$ Cổng tê liệt | **Hoàn hảo (Graceful Degradation)**: Hỏng 1 trong 2 kênh, kênh còn lại tự động gánh tải |
-| **Chi phí đầu tư ban đầu** | Thấp (chỉ cần camera IP và máy tính xử lý) | Trung bình (cần đầu đọc UHF, ăng-ten, chi phí dán thẻ) | Hợp lý (tận dụng camera an ninh bến xe sẵn có, bổ sung đầu đọc) |
+| **Độ chính xác định danh** | Holdout đêm `93,50% mAP@0.5` (3-seed `87,80% ± 6,65`); F2 2 làn `igpu` `25/26` lượt | Nghiệm thu trên bàn Hopeland S130L `6/6 ĐẠT` (`42/42` lượt đọc @ `-62 dBm`); chưa đo thực địa trên xe chạy | **Mục tiêu thiết kế ≥ 98%; chưa nghiệm thu thực địa** |
+| **Độ trễ xử lý đo được** | Khung hình `39–101 ms`, quyết định `392–635 ms` (GPU/iGPU DirectML) | Phản hồi TCP `< 50 ms` trên bàn | Cửa sổ dung hợp `±5,0 s`; toàn trình tới barie `~2,0–2,5 s` (phòng thí nghiệm) |
+| **Khả năng phục vụ xe vãng lai** | **Tốt**: Nhận diện mọi xe không cần gắn thẻ (`GUEST_ENTRY_PENDING_APPROVAL` ở cổng vào; VietQR cổng ra) | **Kém**: Xe không dán thẻ không thể qua cổng tự động | **Toàn diện**: Xe cố định dùng cả 2 kênh; xe vãng lai xử lý qua kênh Camera + VietQR |
+| **Khả năng chống tráo thẻ / Gian lận** | **Trung bình**: Có ảnh `snapshot_path` & `plate_crop_path` đối chiếu nhưng dễ bị biển giả | **Kém**: Dễ bị bóc thẻ xe nhỏ dán sang xe lớn để trốn cước | **Phát hiện `mismatch`** bằng đối chiếu chéo thẻ ↔ biển số, giữ `HOLD_SECURITY_ALERT` không sinh VietQR (test phần mềm; chưa đo thực địa) |
+| **Chống đọc trùng & suy giảm mềm** | Dedup 20s + `VehicleTracker` 15 phiếu + `UNVERIFIED` sau 6 hit chờ | Sliding Window $\mathcal{O}(1)$ 10s + lọc `RSSI < -80 dBm` + offline whitelist TTL `24h` | Kết hợp đầy đủ cơ chế suy giảm mềm (`CAMERA_ONLY`, `RFID_ONLY`, `UNVERIFIED`) và đệm SQLite fail-closed ở cả 2 kênh |
+| **Chi phí đầu tư ban đầu** | Thấp (2× Imou 3K + PC All-in-One) | Trung bình (Hopeland S130L + ăng-ten `9 dBi` + thẻ dán kính) | Hợp lý (tận dụng camera Imou 3K sẵn có, bỏ bộ điều khiển C3-100 nối thẳng S130L qua Ethernet tiết kiệm chi phí) |
 
-*Kết luận chiến lược*: Kết quả đối chứng khẳng định việc lựa chọn kiến trúc **Dung hợp Đa cảm biến (Multi-sensor Fusion)** là hoàn toàn đúng đắn. Trong giai đoạn hiện tại khi phần cứng RFID UHF đang trong quá trình chuẩn bị lắp đặt, phân hệ Camera AI hoàn toàn có thể vận hành độc lập (Cấu hình 1) với độ chính xác cao $96.8\%$ và độ trễ $120.4\text{ ms}$, sau đó nâng cấp mượt mà lên Cấu hình 3 mà không cần viết lại kiến trúc phần mềm.
+*Kết luận chiến lược*: Kiến trúc **Dung hợp Đa cảm biến (Multi-sensor Fusion)** cân bằng tối ưu giữa an ninh chống gian lận và tính liên tục khi một kênh suy giảm. Tuy nhiên, mọi ưu thế định lượng ngoài hiện trường **chưa được nghiệm thu thực địa 24/7** — đây là ranh giới trung thực của đồ án.
 
 ---
 
 ### 3.3. KẾT QUẢ KIỂM THỬ PHẦN MỀM VÀ CHẠY THỬ ỨNG DỤNG DI ĐỘNG
 
 #### 3.3.1. Kết quả Kiểm thử Tự động Backend Laravel (PHPUnit)
-Chất lượng mã nguồn, tính toàn vẹn dữ liệu và độ tin cậy của các luồng nghiệp vụ trên hệ thống Backend Laravel 13.8 được bảo đảm tuyệt đối thông qua bộ kiểm thử tự động toàn diện với **287 ca kiểm thử (287/287 tests PASS 100%) và 1.383 phép khẳng định logic (Assertions)**.
+Chất lượng mã nguồn, tính toàn vẹn CSDL 43 bảng và độ tin cậy của toàn bộ luồng nghiệp vụ trên Backend Laravel `13.20.0` (PHP `8.5.8`) được kiểm chứng bằng bộ kiểm thử tự động toàn diện. **Số liệu chốt baseline: `668/668 passed`, `5.239 assertions` trên `91` tệp test (`91,3s`, `0 fail`, `0 error`)**, đo lúc **`2026-12-21 00:10:55`**, HEAD `5d5fda9`, working tree chưa commit — nguồn máy sinh `docs/reports/PROJECT_FACTS.md`. Kết quả kiểm thử phần mềm chứng minh tính đúng đắn logic theo kịch bản thiết kế, không thay thế nghiệm thu thực địa.
 
-*Bảng 3.8: Tổng hợp kết quả kiểm thử tự động hóa toàn diện hệ thống Backend Laravel (100% Passed)*
+*Bảng 3.8: Các nhóm kiểm thử tự động chính của Backend Laravel (`php artisan test` — 668/668 passed, 5.239 assertions)*
 
-| Nhóm chức năng kiểm thử (Test Suite) | Tập tin kiểm thử tiêu biểu | Số ca test | Số Assertions | Trạng thái | Nội dung nghiệp vụ được kiểm chứng |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| **Phân hệ Giám sát Cổng & Bộ Giả lập** | `GateMonitorTest.php`, `CameraEventApiTest.php` | 20 | 85 | **Passed** | Bảng điều khiển thời gian thực, xử lý 4 kịch bản giả lập (`verified`, `mismatch`, `camera_only`, `exit_checkout`), gửi lệnh barie |
-| **Thuật toán Khử trùng & Dung hợp Cổng** | `SlidingWindowDeduplicationTest.php`, `RfidEventApiTest.php` | 10 | 45 | **Passed** | Khử đọc trùng bộ nhớ đệm $\mathcal{O}(1)$, cô lập 2 làn ra/vào, xử lý cửa sổ trượt dung hợp $\Delta t = 5.0\text{ s}$ |
-| **Thanh toán VietQR & Webhook Ngân hàng** | `VietQrPaymentTest.php`, `BankingWebhookTest.php` | 14 | 78 | **Passed** | Sinh chuỗi chuẩn EMVCo Napas 247 CRC-16, xử lý Webhook IPN, cơ chế Idempotency chống cộng tiền 2 lần, Khóa bi quan CSDL |
-| **Ví Điện tử Nhà xe (Fleet Wallet) & VETC** | `MobileFleetVetcApiTest.php`, `FleetWalletTest.php` | 8 | 58 | **Passed** | Tra cứu nhanh mã ví `VETC_FUTA_01`, thanh toán trả trước, hạch toán công nợ B2B, quản lý hạn mức thấu chi |
-| **Xác thực Sanctum RBAC Đa vai trò** | `MobileAuthApiTest.php`, `RolePermissionTest.php` | 12 | 48 | **Passed** | Đăng nhập Bearer Token Sanctum, kiểm soát quyền hạn phân cấp giữa Admin, Ban Quản lý, Tài xế và Tiểu thương |
-| **Tác nghiệp Hiện trường (Staff Ops)** | `MobileStaffOpsApiTest.php` | 7 | 18 | **Passed** | Tra cứu trạng thái cổng, quy trình 2 bước xác nhận mở barie khẩn cấp, ghi nhật ký Audit Log bảo mật |
-| **Quản trị Kiosk & Dịch vụ Tiểu thương** | `MobileMerchantOpsApiTest.php`, `KioskManagementTest.php` | 15 | 86 | **Passed** | Quản lý mặt bằng Kiosk, tính tiền điện nước theo lũy kế, lập biên bản vi phạm bến bãi, gửi văn bản giải trình |
-| **Hợp đồng Điện tử & Lịch thanh toán** | `ContractTest.php`, `ContractScheduleTest.php` | 22 | 115 | **Passed** | Vòng đời hợp đồng thuê Kiosk, tính tiền cọc, tự động sinh lịch thanh toán định kỳ hàng tháng |
-| **Các luồng Nghiệp vụ Bổ trợ khác** | `AuditLogTest.php`, `NotificationTest.php`, v.v. | 179 | 850 | **Passed** | Kiểm tra toàn vẹn CSDL, ghi vết thao tác, gửi thông báo đẩy và bảo mật hệ thống |
-| **TỔNG BỘ KIỂM THỬ BACKEND** | `php artisan test --compact` | **287** | **1.383** | **100% Passed (0 Fail, 0 Error)** | **Thời gian thực thi toàn bộ: 63.3 giây** |
+| Nhóm chức năng kiểm thử (Test Suite) | Tập tin kiểm thử tiêu biểu | Nội dung nghiệp vụ được kiểm chứng |
+| :--- | :--- | :--- |
+| **Phân hệ Giám sát Cổng & Bộ Giả lập** | `GateMonitorTest.php` (28), `CameraEventApiTest.php` (21), `GateAutoCloseTest.php` | SSE/live-data, 6 kịch bản giả lập, `plate_crop_path`, sửa biển, khóa cứng `close/lock`, auto-close mặc định tắt |
+| **Thuật toán Khử trùng & Dung hợp Cổng** | `SlidingWindowDeduplicationTest.php` (5), `RfidEventApiTest.php` (15), `GateEventTimezoneTest.php` | Khử đọc trùng nguyên tử `Cache::add` $\mathcal{O}(1)$, `peak_rssi`, lọc `< -80 dBm`, cửa sổ dung hợp $\Delta t = 5,0\text{ s}$ |
+| **Thanh toán VietQR, Top-up Order & Webhook** | `VietQrPaymentTest.php` (7), `VetcWalletTopupFlowTest.php`, `VetcWalletRaceTest.php`, `PaymentApiHardeningTest.php` | EMVCo CRC-16, đơn nạp `wallet_topup_orders` (`TOPUP_<ULID>`), `bank_ipn_events` idempotency toàn cục, `Cache::lock` + `lockForUpdate` |
+| **Xác thực Sanctum, HMAC & RBAC Đa vai trò** | `MobileAuthApiTest.php` (6), `MobileRbacSecurityTest.php`, `TransactionSecurityAndHmacTest.php`, `UserCreationAndForcePasswordChangeTest.php` | Sanctum RBAC 4 vai trò (`admin/staff/fleet/customer`), `must_change_password`, `VerifyGateDevice` HMAC-SHA256 `±300s` |
+| **Tác nghiệp Hiện trường & Kiosk Tiểu thương** | `MobileStaffOpsApiTest.php` (9), `MobileMerchantOpsApiTest.php` (7), `MobileFleetVetcApiTest.php` (5), `DeviceTokenDetachTest.php` | Mở barie khẩn 2 bước, ghi điện nước + quay vòng công tơ + `idempotency_key`, vi phạm, hợp đồng Kiosk, FCM detach |
+| **Sơ đồ Bãi đỗ, Sitemap & Toàn vẹn CSDL** | `SitemapColorPaletteTest.php`, `ParkingSlotMapTest.php`, `ParkingDispatchScheduleTest.php`, `DatabaseQueryHardeningTest.php`, `DataIntegrityCommandsTest.php` | Chuẩn hóa bảng màu Sitemap (`rental_types.color`), 99 vị trí điều độ/52 ô `PARK-0001`, 16 ràng buộc CHECK & đối soát sổ cái (`critical=0`) |
+| **Biểu giá dịch vụ (19/12) & Trạng thái cổng (P0)** | `ServiceFeeCalculatorTest.php`, `ServiceFeeGateIntegrationTest.php`, `ServiceFeeStateConsistencyTest.php`, `ServiceFeeAdminApiTest.php` | 15 nhóm giá gồm VAT, vé tháng, snapshot; chặn `contract_manual`/`error` tự mở; `mismatch` không sinh VietQR |
+| **Ngoại lệ thanh toán & Offline (P1)** | `GatePaymentExceptionTest.php`, `OfflineGateResilienceTest.php` | `gate_payment_exceptions` (`overpayment`/`duplicate_payment`), xử lý tay có audit; đồng bộ FIFO offline |
+| **Hợp đồng vận tải định kỳ (P2 — API-only)** | `tests/Feature/TransportContract/*Test.php` (4 tệp — **22 test / 335 assertions**) | 4 bảng miền hợp đồng vận tải + snapshot 2 cột; coverage fail-closed; 11 route `/api/v1/admin/transport-contracts`; IPN contract `409` + exception; **chưa có UI Blade** |
+| **TỔNG BỘ KIỂM THỬ BACKEND** | **`php artisan test` (91 tệp `*Test.php`)** | **`668/668 passed`, `5.239 assertions` (`91,3s`, `0 fail`)** — nguồn `PROJECT_FACTS.md` (`2026-12-21 00:10:55`, HEAD `5d5fda9`) |
 
-#### 3.3.2. Kết quả Kiểm thử Tự động Ứng dụng Di động Flutter
-Ứng dụng di động Flutter 3.44 được kiểm thử nghiêm ngặt thông qua bộ kiểm thử tự động hóa gồm **54 ca kiểm thử (54/54 tests PASS 100%)** bao gồm cả Unit Tests và Widget Tests, bao phủ toàn bộ các tương tác UI, quản lý trạng thái Riverpod và xử lý ngoại lệ:
+#### 3.3.2. Kết quả Kiểm thử Tự động trên Mobile Flutter, AI Service và Edge IoT
+Ngoài Backend, cả 3 phân hệ còn lại đều được kiểm chứng tự động thông qua Unified Harness (`powershell ./scripts/harness_check.ps1`) với kết quả **100% PASS** (`2026-12-21 00:10:55`, HEAD `5d5fda9`):
 
-*Bảng 3.9: Chi tiết kết quả kiểm thử tự động 54 ca test trên Ứng dụng Di động Flutter (`flutter test`)*
+*Bảng 3.9: Tổng hợp kiểm thử tự động trên Mobile Flutter (148 tests), AI Vision Service (150 tests) và Edge IoT (69 tests)*
 
-| Tập tin kiểm thử (Test Suite) | Số ca test | Tỷ lệ Đạt | Phạm vi kiểm chứng logic giao diện và tác vụ di động |
-| :--- | :---: | :---: | :--- |
-| `widget_test.dart` | 5 | **100%** | Luồng tra cứu nhanh thẻ VETC 3D không cần login, hiển thị thẻ 3D, mở modal nạp VietQR, đăng nhập Sanctum và đăng xuất an toàn |
-| `digital_signature_test.dart` | 3 | **100%** | Bảng vẽ chữ ký số (Digital Signature Canvas), cập nhật tọa độ nét vẽ và trích xuất mảng byte PNG hợp lệ có magic header chuẩn |
-| `dynamic_navigation_rbac_test.dart` | 14 | **100%** | Kiểm tra phân quyền điều hướng động: Khách hàng chỉ thấy tab Kiosk/Tra cứu, Nhân viên thấy Staff Ops, Chủ xe thấy Fleet VETC |
-| `navigation_badge_test.dart` | 3 | **100%** | Kiểm tra hiển thị huy hiệu (Badge) số lượng hóa đơn chưa thanh toán, vi phạm chưa xử lý trên thanh điều hướng BottomNavBar |
-| `offline_utility_test.dart` | 6 | **100%** | Giao diện ghi chỉ số điện nước Kiosk khi mất sóng Wi-Fi/4G: hiển thị banner cảnh báo Offline, lưu bản nháp Local Storage |
-| `phase3_role_dashboard_and_utility_test.dart` | 6 | **100%** | Bảng điều khiển trang chủ được tùy biến theo từng vai trò người dùng (Tài xế ưu tiên thẻ VETC, Tiểu thương ưu tiên tiền điện nước) |
-| `push_notification_test.dart` | 1 | **100%** | Trung tâm thông báo: chuyển đổi mượt mà giữa các tab (Hệ thống, Cổng, Kiosk) và xử lý tương tác "Đánh dấu đã đọc tất cả" |
-| `qr_scanner_test.dart` | 4 | **100%** | Màn hình quét mã QR tích hợp camera di động, khung ngắm chữ nhật và cơ chế Fallback cho phép nhập mã bằng tay khi camera mờ |
-| `staff_kiosk_directory_screen_test.dart` | 5 | **100%** | Màn hình danh bạ Kiosk dành cho nhân viên: hiển thị chỉ số tổng hợp, bộ lọc theo phân khu A/B/C và các nút gọi điện nhanh |
-| `staff_ops_test.dart` & `staff_ops_dynamic_data_test.dart` | 3 | **100%** | Hiển thị 3 thẻ tác nghiệp bến bãi, hộp thoại xác nhận 2 bước chống bấm nhầm khi mở barie khẩn cấp |
-| `merchant_ops_test.dart` | 4 | **100%** | Chuyển đổi 3 tab hóa đơn (Tất cả, Chưa trả, Đã trả), phân tích JSON model điện nước và hiển thị biên bản vi phạm Kiosk |
-| `new_screens_test.dart` | 4 | **100%** | Kiểm tra các màn hình mới bổ sung: Chi tiết phiên gửi xe qua cổng, hóa đơn GTGT điện tử và trang thông tin tài khoản |
-| **TỔNG BỘ KIỂM THỬ FLUTTER** | **54** | **100%** | **54/54 ca kiểm thử Passed tuyệt đối (Thời gian thực thi: 9.2 giây)** |
+| Phân hệ / Tệp kiểm thử | Số lượng ca test | Phạm vi kiểm chứng kỹ thuật |
+| :--- | :---: | :--- |
+| **Mobile Flutter — Core & Điều hướng 4 vai trò** (`widget_test`, `dynamic_navigation_rbac_test`, `navigation_badge_test`, `phase3_role_dashboard_and_utility_test`, `new_screens_test`, `staff_ops*`, `merchant_ops_test`) | 37 | Xác thực Sanctum bắt buộc, điều hướng động theo `AuthCapabilities` (`admin` 5 tab, `staff`/`customer` 4 tab, `fleet` 3 tab), badge thông báo, Staff Ops 2 bước, Merchant Hub |
+| **Mobile Flutter — Hardening P0/P1/P2 & Ngoại tuyến** (`p0_auth_hardening_test`, `p0_critical_fixes_test`, `p0_offline_draft_security_test`, `p0_offline_sync_hardening_test`, `p0_release_connectivity_test`, `p1_admin_wallet_context_test`, `vetc_topup_order_sheet_test`, `p1_contract_and_ux_test`, `p1_hardening_test`, `p2_ui_ux_and_a11y_test`, `mobile_hardening_test`, `offline_utility_test`, `digital_signature_test`, `push_notification_test`, `qr_scanner_test`, `staff_kiosk_directory_screen_test`) | 111 | Mã hóa **AES-256-GCM** bản nháp offline + ảnh/chữ ký `BXHENC1`, cô lập cache theo `userId`, auto-sync, `ForcePasswordChangeScreen`, đơn nạp `TOPUP_<ULID>`, tách quyền xem/nạp ví Admin vs Fleet, HTTPS + host allowlist + **TLS Pinning**, FCM deep link có RBAC gate, QR Scanner, chữ ký số 2 bên, A11y touch target ≥ `48 dp` |
+| **Tổng Mobile (`flutter test` + `dart analyze`)** | **148 passed** (`24` tệp, `00:34`) | **`dart analyze`: 0 lỗi, 0 cảnh báo** |
+| **AI Vision Service (`ai_service/test_alpr.py`)** | **150 OK** (`24` lớp, `58,0s`) | `PlateParser` TT24, `VehicleColorClassifier`, khử lóa đèn pha, `VehicleTracker`, Two-Zone ROI, fail-fast OCR/model, SQLite WAL dead-letter/TTL `300s`, chặn `exit_remnant`, directional tailgating, xác thực SHA-256 `MANIFEST.json`, holdout leakage guard |
+| **Edge IoT Bridges (`scripts/test_*.py`)** | **69 OK** (`5` tệp, `17,1s`) | `test_rfid_driver_transport` (27), `test_rfid_bridge_characterization` (7), `test_rfid_acceptance` (9), `test_http_relay_server` (13), `test_review_alpr_dead_letters` (13) — khung `0xAA` S130L, kiểm tra trần `20 dBm`, LCUS-2 `COM13` chặn lệnh đóng, dead-letter CLI chỉ đọc |
+| **TỔNG TOÀN HỆ THỐNG (4 PHÂN HỆ)** | **1.035/1.035 PASS** | **Backend `668` + Mobile `148` + AI `150` + Edge `69` (`0 fail`, `0 error`)** |
 
 ![](docs/figures/fig_3_4_automated_test_summary.png)
 
-*Hình 3.4: Bảng điều khiển tổng hợp kết quả kiểm thử tự động hóa đạt 100% Passed trên Backend Laravel (287 ca test) và Mobile Flutter (54 ca test).*
+*Hình 3.4: Tổng hợp kết quả kiểm thử tự động hóa 4 phân hệ (1.035/1.035 PASS — nguồn `docs/reports/PROJECT_FACTS.md` ngày `21/12/2026`).*
 
-#### 3.3.3. Kết quả Chạy thử trên Thiết bị Di động Thật (Xiaomi Redmi Note 12 Pro 5G)
-Gói ứng dụng Android hoàn chỉnh (**Release APK**, mã định danh `vn.benxehue.benxehue_mobile`, dung lượng $51.9\text{ MB}$) đã được đóng gói và cài đặt trực tiếp trên điện thoại **Xiaomi Redmi Note 12 Pro 5G** (chạy Android 14, vi xử lý Dimensity 1080) và **Redmi Note 12** để kiểm chứng khả năng tương thích phần cứng, độ mượt mà của giao diện $120\text{ Hz}$ và khả năng giao tiếp thời gian thực với máy chủ `benxehue.cloud`.
+#### 3.3.3. Kết quả Chạy thử trên Thiết bị Di động Thật (Xiaomi Redmi Note 12 / Note 12 Pro 5G)
+Ứng dụng Android (`vn.benxehue.benxehue_mobile`, Flutter `3.44.0` / Dart `3.12.0` / Riverpod `3.5`) đã được đóng gói bản Release APK (mốc đo cũ `51,9 MB` trước khi bật R8 `isMinifyEnabled`/`isShrinkResources` và nhúng font offline `BeVietnamPro`; bản phát hành mới tắt hoàn toàn nút điền demo và khóa HTTPS-only) và chạy thử trực tiếp trên thiết bị vật lý **Xiaomi Redmi Note 12 / Note 12 Pro 5G** (Android 14). Đây là **test-drive thủ công trên thiết bị thật**, không thay thế nghiệm thu thực địa.
 
-*Bảng 3.10: Tổng hợp kết quả test-drive 04 luồng tác nghiệp thực tế trên điện thoại Xiaomi Redmi Note 12 Pro 5G*
+*Bảng 3.10: Tổng hợp kết quả test-drive 04 luồng tác nghiệp thực tế trên điện thoại Xiaomi Redmi Note 12 / Note 12 Pro 5G*
 
 | Luồng tác nghiệp kiểm thử | Kịch bản thực hiện trên máy thật | Hành vi hệ thống & Phản hồi thực tế | Đánh giá trải nghiệm |
 | :--- | :--- | :--- | :---: |
-| **Luồng 1: Ví VETC & Nạp VietQR** | Người dùng mở app, tra cứu nhanh mã ví `VETC_FUTA_01` tại màn hình công khai | Hiển thị thẻ VETC 3D xoay góc tương tác mượt mà, che mờ một phần số điện thoại bảo mật, bấm "Nạp tiền" lập tức mở BottomSheet sinh mã QR Napas 247 đúng cú pháp `NAP VETC_FUTA_01` | **Rất mượt mà (60-120 FPS)** |
-| **Luồng 2: Tác nghiệp Cổng (Staff Ops)** | Nhân viên bến đăng nhập tài khoản `staff@benxehue.vn`, truy cập màn hình Giám sát Cổng | Tải tức thì trạng thái 2 làn vào/ra; bấm nút "Mở barie khẩn cấp" hiển thị Dialog cảnh báo đỏ yêu cầu xác nhận 2 bước; gửi lệnh API thành công trong $120\text{ ms}$ kèm rung phản hồi Haptic | **Chính xác, tin cậy** |
-| **Luồng 3: Ghi điện nước & Vi phạm Kiosk** | Nhân viên hiện trường đi kiểm tra các quầy Kiosk khu A, nhập chỉ số đồng hồ điện mới | Hệ thống tự động tính toán điện năng tiêu thụ và thành tiền theo đơn giá lũy tiến; thử ngắt kết nối mạng: app tự động lưu bản nháp Offline và hiển thị cờ chờ đồng bộ | **Đầy đủ tính năng thực địa** |
-| **Luồng 4: Merchant Hub Tiểu thương** | Tiểu thương đăng nhập `merchant01@local.com`, xem hợp đồng thuê và hóa đơn hàng tháng | Hiển thị chi tiết hợp đồng, danh sách hóa đơn điện nước; bấm vào hóa đơn quá hạn hiển thị mã VietQR chuyển khoản; mở màn hình Ký số điện tử cho phép ký tay mượt mà | **Thân thiện, dễ sử dụng** |
+| **Luồng 1: Ví VETC 3D & Nạp VietQR theo đơn** | Đăng nhập tài khoản Nhà xe (`fleet`) qua Sanctum (gỡ bỏ tra cứu không mật khẩu), mở thẻ VETC 3D, tạo đơn nạp tiền | Hiển thị thẻ VETC 3D, che mờ SĐT đại diện; bấm "Nạp VietQR" gọi `POST /api/v1/fleet/wallets/{id}/topup-qr` tạo đơn `TOPUP_<ULID>` (TTL `300s`), sinh QR Vietcombank (`9911167799`) cú pháp `NAP TOPUP_<ULID>` và poll trạng thái `paid/expired/review` từ máy chủ *(tài khoản Admin mở `AdminFleetWalletsScreen` ở chế độ chỉ xem, ẩn nút nạp)* | **Đúng luồng & bảo mật chặt** |
+| **Luồng 2: Tác nghiệp Cổng (Staff Ops)** | Nhân viên đăng nhập (`staff`), truy cập màn hình Giám sát Cổng (`/v1/staff/gate-monitor/live`) | Tải trạng thái 2 làn kèm cảnh báo mất kết nối/dữ liệu cũ; bấm "Mở barie khẩn cấp" yêu cầu xác nhận 2 bước + chọn lý do và ghi `audit_logs` qua `POST /v1/staff/gate-monitor/barrier-override` | **Chính xác, tin cậy** |
+| **Luồng 3: Ghi điện nước & Vi phạm Offline AES-GCM** | Quét mã QR Kiosk (`QrScannerScreen`), nhập chỉ số điện nước (kiểm tra quay vòng công tơ `UtilityMeterMath`), ngắt mạng Wi-Fi/4G và ký biên bản vi phạm | App tự mã hóa bản nháp + ảnh/chữ ký 2 bên bằng **AES-256-GCM (`BXHENC1`)** cô lập theo `userId`, hiển thị cờ chờ đồng bộ và tự đẩy lên server kèm `idempotency_key` chống trùng ngay khi có mạng trở lại (`OfflineAutoSyncService`) | **Đủ luồng hiện trường & chịu mất mạng** |
+| **Luồng 4: Merchant Hub Tiểu thương** | Tiểu thương (`customer`) đăng nhập `merchant01@local.com`, xem hợp đồng Kiosk, hóa đơn VAT PDF và giải trình vi phạm | Hiển thị tổng quan mặt bằng (`/v1/merchant/overview`), hóa đơn điện nước/tiền thuê kèm VietQR động, tải PDF hóa đơn GTGT (`/v1/merchant/invoices/{type}/{id}/pdf`) và gửi giải trình vi phạm kèm ảnh | **Thân thiện, dễ sử dụng** |
 
 ![](docs/figures/fig_3_5_mobile_app_showcase.png)
 
-*Hình 3.5: Ảnh chụp màn hình thực tế 04 phân hệ ứng dụng di động Flutter trên thiết bị di động thật Xiaomi Redmi Note 12 Pro 5G.*
+*Hình 3.5: Ảnh chụp màn hình 04 phân hệ ứng dụng di động Flutter trên thiết bị di động thật Xiaomi Redmi Note 12 / Note 12 Pro 5G (test-drive thủ công, không phải nghiệm thu thực địa).*
 
 ---
 
-### 3.4. CHIẾN LƯỢC TRIỂN KHAI THÍ ĐIỂM VÀ LỘ TRÌNH THỰC TẾ TẠI BẾN XE HUẾ
+### 3.4. CHIẾN LƯỢC TRIỂN KHAI PHƯƠNG ÁN A VÀ LỘ TRÌNH THỰC TẾ TẠI BẾN XE HUẾ
 
-#### 3.4.1. Bối cảnh Hợp tác Doanh nghiệp và Tiến độ Hiện trường
-Đề tài được phát triển dựa trên biên bản phối hợp nghiên cứu và hỗ trợ kỹ thuật giữa tác giả với **Công ty Cổ phần Bến xe Huế**, dưới sự tham vấn chuyên môn trực tiếp của **TS. Phạm Trung Đức (Phó Tổng Giám đốc Công ty)**. Nhằm đảm bảo hoạt động giao thông tại bến không bị xáo trộn, Ban Lãnh đạo Công ty đã thống nhất chủ trương tiếp cận thận trọng theo lộ trình phân kỳ:
+#### 3.4.1. Bối cảnh Hợp tác Doanh nghiệp và Hiện trạng Thực địa
+Đề tài được phát triển bám sát nhu cầu thực tế của **Công ty Cổ phần Bến xe Huế** dưới sự đồng hướng dẫn của **TS. Phạm Trung Đức (Phó Tổng Giám đốc Công ty)**. Sau quá trình rà soát kỹ thuật và tối ưu chi phí/độ tin cậy (`docs/DEPLOYMENT_PLAN.md`), dự án thống nhất bỏ phương án chia nhỏ sang lối xe máy nội bộ để tập trung trực tiếp vào **Phương án A (All-in-One tại PC bốt Cổng chính số 01 — 01 cặp làn Vào/Ra ô tô khách)**:
 
-1. **Hiện trạng thi công cơ điện tại hiện trường (tính đến cuối tháng 11/2026)**:
-   - Đơn vị kỹ thuật của Bến xe Huế đang tiến hành lắp đặt cột thép chịu lực và đi đường dây cáp mạng nội bộ tại Cổng số 01 (đường An Dương Vương, TP. Huế).
-   - **02 Camera IP Imou Bullet 2E (F22FP)** đang được lắp đặt cơ khí trên cột để bao quát 02 làn xe (01 làn vào và 01 làn ra). Hệ thống tủ điện điều khiển và hạ tầng mạng LAN cáp quang nội bộ đang được hoàn tất đấu nối.
-2. **Nguyên tắc khoa học và đạo đức nghiên cứu**:
-   - Tác giả **tuyệt đối không bịa đặt số liệu đo đạc hiện trường dài ngày ngoài cổng bến** khi phần cứng chưa hoàn tất cấp điện và truyền luồng video thực tế.
-   - Thay vào đó, đề tài tập trung hoàn thiện 100% phần mềm, kiểm chứng độc lập phân hệ AI và xây dựng sẵn sàng các module giao tiếp để có thể "cắm và chạy" (Plug-and-Play) ngay khi đơn vị bến xe hoàn thành thi công vật lý.
+1. **Hiện trạng đã hoàn thành kiểm chứng (tính đến `21/12/2026`)**:
+   - Đã thu thập video thực địa ngày/đêm từ **02 Camera IP Imou 3K (`2880×1620 @ 20 FPS`)** tại Cổng số 01 (`.12:554`, `.13:554`) và cấu hình sẵn 2 đa giác ROI 7 đỉnh riêng cho từng làn (`ai_service/roi_config.json`).
+   - Đã **nghiệm thu trên bàn đầu đọc RFID thật Hopeland S130L đạt 6/6** (`192.168.1.116:9090`, khóa kênh 36 = `920,75 MHz / 20 dBm` hợp quy VN) và hoàn thiện cầu nối **USB Relay CH340 LCUS-2 (`COM13`)** đấu vào remote không dây của bến (làn RA, khóa cứng lệnh đóng an toàn).
+   - Đã hoàn thiện bộ cài **8 NSSM Windows Services**, cấu hình Nginx SSE/Docker Compose 6 container và kiểm tra tiền triển khai (`scripts/edge_preflight_check.py`).
+2. **Hạng mục còn chờ thi công thực địa (giữ nguyên tính trung thực khoa học)**:
+   - Lắp đặt cố định đầu đọc `S130L` lên trụ làn vào, bổ sung đầu đọc làn ra (`RFID_OUT_01`), hàn/đấu cố định mạch LCUS-2 vào remote tại bốt cổng, chốt cấu hình PC bốt chính thức và tạo Cloudflare Tunnel cho `benxehue.cloud`.
+   - Đo kiểm thực địa 200–1.000 lượt xe liên tục (ngày/đêm/mưa) và bổ sung phần cứng an toàn (radar/loop/photocell/E-stop) trước khi bật chế độ tự đóng barie hoặc mở rộng đa bến (**P3**).
 
-#### 3.4.2. Lộ trình Phân kỳ 2 Giai đoạn: Thí điểm Camera AI và Mở rộng Dung hợp RFID UHF
-Để kiểm soát rủi ro vận hành và tối ưu hóa chi phí đầu tư cho doanh nghiệp, lộ trình triển khai tại Bến xe khách phía Nam Huế được chia thành 2 giai đoạn rõ rệt:
+#### 3.4.2. Lộ trình Triển khai: Từ Phương án A (Cổng số 01) đến Mở rộng Doanh nghiệp (P3)
 
-*Bảng 3.11: Lộ trình phân kỳ 2 giai đoạn triển khai giải pháp Bến xe Thông minh tại Bến xe Huế*
+*Bảng 3.11: Lộ trình triển khai Phương án A tại Cổng chính số 01 và định hướng mở rộng P3 tại Bến xe Huế*
 
-| Tiêu chí phân kỳ | Giai đoạn 1: Thí điểm Phân hệ Camera AI (Hiện tại – Q1/2027) | Giai đoạn 2: Mở rộng Dung hợp Toàn diện RFID UHF (Q2/2027 trở đi) |
-| :--- | :--- | :--- |
-| **Phạm vi áp dụng** | 02 Làn xe Cổng chính số 01 (Vào/Ra) & Lối đi xe máy Cán bộ Nhân viên | Toàn bộ các cổng bến xe khách liên tỉnh, xe buýt nội tỉnh và bãi đỗ lưu xe |
-| **Công nghệ lõi kích hoạt** | **Thị giác máy tính ALPR (YOLOv8n + PaddleOCR + Sửa lỗi Thông tư 24)** | **Dung hợp Đa cảm biến (Multi-sensor Fusion: ALPR kết hợp RFID UHF)** |
-| **Thiết bị tại cổng** | 02 Camera Imou Bullet 2E (đang lắp đặt), Máy chủ xử lý AI, Barie hiện hữu | Bổ sung 02 Đầu đọc thẻ RFID UHF tầm xa ($918{,}4 - 923\text{ MHz}$), Ăng-ten phân cực tròn $9\text{ dBi}$, Module USB Relay kích mở barie |
-| **Phương thức thu cước** | Trừ tự động ví Fleet Wallet qua nhận diện biển số; hiển thị VietQR cho xe vãng lai | Thu cước hoàn toàn không dừng qua thẻ e-Tag định danh kết hợp đối soát biển số |
-| **Mục tiêu then chốt** | Đánh giá độ bền camera ngoài trời miền Trung; tinh chỉnh góc nhìn và độ trễ AI | Tối ưu hóa năng lực thông xe đạt $\le 2.0\text{ s/xe}$, triệt tiêu 100% ùn tắc giờ cao điểm |
+| Tiêu chí phân kỳ | Giai đoạn 0: Đã hoàn tất (`21/12/2026`) | Giai đoạn 1: Triển khai Phương án A — Cổng chính số 01 (Thí điểm thực địa) | Giai đoạn 2 (P3 — Thiết kế tương lai): Mở rộng Đa làn/Đa bến & An toàn |
+| :--- | :--- | :--- | :--- |
+| **Phạm vi áp dụng** | Phần mềm, AI ONNX, Mobile 4 vai trò & Nghiệm thu RFID trên bàn | **Cổng chính số 01 — Bến xe phía Nam Huế** (01 cặp làn Vào/Ra) | Mở rộng **4 làn / 2 bến** (`sites` / `lanes` / `site_id`) theo thuyết minh `06/PA-BXH` |
+| **Hạ tầng & Thiết bị** | 2× Imou 3K (video thực địa), Hopeland S130L (6/6 ĐẠT trên bàn), LCUS-2 (unit/dry-run) | PC All-in-One tại bốt cổng + 8 NSSM Services + gắn trụ S130L/LCUS-2 + bổ sung đèn LED trắng chiếu xiên ban đêm + Cloudflare Tunnel | Bổ sung **cảm biến an toàn phần cứng** (radar chống hạ cần, loop/photocell, nút dừng khẩn E-stop, đèn/còi, UPS) & tích hợp thiết bị thương mại/HikCentral |
+| **Nghiệp vụ tài chính** | `ServiceFeeCalculator` 15 nhóm, P2 `TransportContract` (API-only), `wallet_topup_orders`, P1 `GatePaymentException` | Vận hành song song thu phí/đối soát có trực ban giám sát; hoàn thiện UI Blade cho P2 hợp đồng vận tải & P1 ngoại lệ thanh toán | Tự động hóa toàn diện có khóa liên động an toàn phần cứng (`safety_blocked`/`sensor_fault`) |
+| **Tiêu chí nghiệm thu** | **1.035/1.035 tests PASS**, `best_hue_gate` holdout đêm `93,50%` | Đo kiểm thực địa **200 lượt** liên tục (ngày/đêm/mưa), bổ sung nhãn tập mưa, chốt cấu hình PC bốt | Đạt chuẩn nghiệm thu doanh nghiệp **≥ 98% đọc đúng trên 1.000 lượt/bến**, sai số hạch toán `0%` |
 
 ![](docs/figures/fig_3_6_deployment_roadmap.png)
 
-*Hình 3.6: Lộ trình phân kỳ triển khai 2 giai đoạn tại Công ty Cổ phần Bến xe Huế và mốc tiến độ lắp đặt thiết bị.*
+*Hình 3.6: Lộ trình triển khai Phương án A tại Cổng chính số 01 và định hướng mở rộng P3 tại Công ty Cổ phần Bến xe Huế.*
 
-#### 3.4.3. Tính Sẵn sàng Đấu nối của Phân hệ Camera AI với 02 Camera Imou tại Cổng Chính
-Phân hệ AI trong đề tài được thiết kế theo cấu trúc module độc lập (`ai_service/`), hỗ trợ kết nối trực tiếp đến luồng chuẩn công nghiệp RTSP của camera Imou Bullet 2E thông qua đường dẫn cấu hình:
-$$\text{rtsp}://\text{admin}:[\text{SafetyCode}]@192.168.1.108:554/\text{cam}/\text{realmonitor}?\text{channel}=1\&\text{subtype}=0$$
-
-Module `StreamReader` (`ai_service/stream_reader.py`) được lập trình với cơ chế đa luồng tách biệt (Threaded Background Worker), liên tục đọc và giải phóng bộ đệm khung hình (Buffer Flushing). Cơ chế này loại bỏ triệt để hiện tượng trễ tích lũy (Lag Latency) vốn là nhược điểm chí mạng của các thư viện đọc video thông thường khi camera chạy liên tục $24/7$. Do đó, ngay khi đơn vị bến xe hoàn thành cấp nguồn và cáp mạng cho 02 camera Imou, hệ thống chỉ mất chưa đầy **5 phút cấu hình địa chỉ IP** là có thể bắt đầu xử lý nhận diện biển số thực tế.
+#### 3.4.3. Tính Sẵn sàng Đấu nối Hạ tầng Cổng số 01 (RTSP, RFID TCP & HTTP Relay)
+Toàn bộ lớp giao tiếp phần cứng tại biên đã được cấu hình sẵn theo dải mạng LAN `192.168.1.x` của Bến xe Huế (`ai_service/stream_server.py`, `scripts/install_edge_services_nssm.ps1`):
+* **Luồng Camera RTSP 3K**: `CAM_IN_01` (`192.168.1.12:554`) và `CAM_OUT_01` (`192.168.1.13:554`) đọc qua `RTSPStreamReader` (đa luồng `buffersize=1`, RTSP over TCP) đẩy về `stream_server.py:8554` và 2 tiến trình `alpr_pipeline.py` (kèm xác thực SHA-256 trọng số qua `MANIFEST.json`).
+* **Đầu đọc RFID UHF TCP/IP**: `RFID_IN_01` (`192.168.1.116:9090`) kết nối qua `rfid_hardware_bridge.py` khóa kênh 36 (`920,75 MHz / 20 dBm`), gửi sự kiện ký HMAC-SHA256 kèm heartbeat 30s và đệm ngoại tuyến `gate_offline_cache.db` (TTL `24h`).
+* **Điều khiển Barie an toàn**: `GateBarrierService` gọi `http_relay_server.py` (`127.0.0.1:8787`, Bearer token) xuất xung `0,5s` khung 4 byte LCUS ra `COM13`; cờ `GATE_BARRIER_ALLOW_CLOSE_ACTIONS=false` và `GATE_AUTO_CLOSE_ENABLED=false` giữ nguyên cho tới khi lắp đủ cảm biến an toàn.
 
 #### 3.4.4. Tính Sẵn sàng và Khả năng Mở rộng của Kiến trúc Phần mềm
-Kiến trúc phần mềm của đề tài được quy hoạch bài bản, đảm bảo việc chuyển đổi giữa Giai đoạn 1 (Camera thuần túy) sang Giai đoạn 2 (Dung hợp RFID) diễn ra hoàn toàn trong suốt:
-1. **Quản lý thiết bị linh hoạt trong CSDL**: Hai bảng `gate_cameras` và `gate_readers` lưu trữ thông tin độc lập theo cổng. Quản trị viên có thể thêm, sửa, kích hoạt hoặc tạm dừng từng thiết bị qua giao diện web mà không phải khởi động lại hệ thống.
-2. **Cơ sở dữ liệu đa chủng loại phương tiện**: Bảng `vehicles` đã được chuẩn hóa hỗ trợ đầy đủ các loại xe: `minibus_16`, `coach_29`, `bus_45`, `sleeper_bus`, `truck`, `car` và sẵn sàng mở rộng bổ sung `motorbike` cho làn xe máy nội bộ.
-3. **Cơ chế Khóa Bi quan (Pessimistic Locking)**: Xử lý an toàn tuyệt đối các giao dịch trừ tiền ví Fleet Wallet khi xe vào/ra dồn dập, ngăn chặn hoàn toàn lỗi tranh chấp tài nguyên (Race Condition) khi mở rộng số lượng làn cổng trong tương lai.
+1. **Quản lý thiết bị theo cấu hình CSDL**: Bảng `gate_cameras` và `gate_readers` lưu cấu hình độc lập từng làn, cho phép kích hoạt/tạm dừng thiết bị hoặc bổ sung đầu đọc làn ra (`RFID_OUT_01`) mà không phải sửa mã nguồn lõi.
+2. **Cơ sở dữ liệu đa chủng loại phương tiện**: Bảng `vehicles` hỗ trợ chuẩn hóa **6 giá trị `vehicle_type`** (`minibus_16`, `coach_29`, `bus_45`, `sleeper_bus`, `car`, `truck`) kết hợp **`15` hạng mục `tariff_class`** trong `service_fee_rates` (bao gồm cả nhóm `courier_motorcycle` cho xe máy chuyển phát khi cần cấu hình biểu giá).
+3. **Chống tranh chấp tài chính & Mở rộng P3**: Cơ chế khóa kết hợp `Cache::lock` + `lockForUpdate()` trên `FleetWallet`, idempotency toàn cục trên `bank_ipn_events` và hồ sơ kiến trúc mục tiêu `ADR-2026-12-19-multisite-safety.md` tạo nền tảng sạch cho việc nhân rộng đa làn/đa bến ở pha P3.
 
 ---
 
@@ -273,53 +251,81 @@ Kiến trúc phần mềm của đề tài được quy hoạch bài bản, đ�
 #### 3.5.1. So sánh Năng lực Thông xe và Thời gian Phục vụ (Mô phỏng Đối chứng vs. Thủ công)
 Dựa trên các tham số đo đạc thực tế của đề tài và dữ liệu khảo sát quy trình quản lý thủ công hiện tại tại Bến xe Huế, bảng so sánh định lượng hiệu quả vận hành được xác lập:
 
-*Bảng 3.12: So sánh định lượng hiệu quả vận hành giữa phương pháp thủ công và Hệ thống Bến xe Thông minh*
+*Lưu ý: Bảng 3.12 là mô hình ước tính/so sánh dựa trên tham số thiết kế và khảo sát quy trình thủ công; **chưa có số đo thực địa** (chưa lắp đặt, chưa vận hành thử qua cổng). Các mức "gấp 10 lần", "0%" là kỳ vọng, không phải kết quả nghiệm thu.*
+
+*Bảng 3.12: So sánh định lượng (ước tính) hiệu quả vận hành giữa phương pháp thủ công và Hệ thống Bến xe Thông minh*
 
 | Chỉ số vận hành bến bãi | Quy trình Thủ công Truyền thống (Vé giấy & Nhân viên thu tiền mặt) | Hệ thống Đề tài Đề xuất (Nhận diện Không dừng & Ví điện tử) | Mức độ cải thiện định lượng |
 | :--- | :---: | :---: | :---: |
-| **Thời gian phục vụ 1 lượt xe ($T_{\text{service}}$)** | $15.0 - 25.0\text{ giây/xe}$ (dừng xe, hạ kính, xé vé, đếm tiền thối) | **$1.5 - 2.5\text{ giây/xe}$** (xe giảm tốc qua vùng quét, barie tự động nâng) | **Rút ngắn gấp 10 lần (giảm 90% thời gian)** |
-| **Năng lực thông xe tối đa qua 1 làn** | $144 - 240\text{ xe/giờ/làn}$ | **$1.440 - 2.400\text{ xe/giờ/làn}$** | **Tăng công suất gấp 10 lần** |
-| **Hiện tượng ùn tắc trước cổng giờ cao điểm** | Thường xuyên xảy ra vào dịp Lễ/Tết và khung giờ xuất bến sáng sớm | **Được triệt tiêu hoàn toàn**, phương tiện lưu thông liên tục | Giải quyết dứt điểm điểm nghẽn giao thông |
-| **Tỷ lệ thất thoát / Sai lệch doanh thu** | $2.0 - 5.0\%$ (do vé rách, sai sót tiền mặt, thông đồng gian lận) | **$0.0\%$ (100% giao dịch được số hóa và ghi vết Audit Log)** | Triệt tiêu hoàn toàn rủi ro thất thoát doanh thu |
-| **Chi phí vật tư in ấn vé giấy hàng năm** | Ước tính $35.000.000 - 50.000.000\text{ đ/năm}$ | **$0\text{ đ}$ (sử dụng 100% hóa đơn và vé điện tử trên App di động)** | Tiết kiệm chi phí vận hành thường xuyên |
+| **Thời gian phục vụ 1 lượt xe ($T_{\text{service}}$)** | $15.0 - 25.0\text{ giây/xe}$ (dừng xe, hạ kính, xé vé, đếm tiền thối) | **$1.5 - 2.5\text{ giây/xe}$** (mục tiêu thiết kế; xe giảm tốc qua vùng quét, barie tự động nâng) | **Kỳ vọng rút ngắn ~10 lần (ước tính thiết kế; chưa đo thực địa)** |
+| **Năng lực thông xe tối đa qua 1 làn** | $144 - 240\text{ xe/giờ/làn}$ | **$1.440 - 2.400\text{ xe/giờ/làn}$** (ước tính từ mục tiêu 1.5–2.5 giây/xe) | **Kỳ vọng tăng công suất (ước tính; chưa kiểm chứng)** |
+| **Hiện tượng ùn tắc trước cổng giờ cao điểm** | Thường xuyên xảy ra vào dịp Lễ/Tết và khung giờ xuất bến sáng sớm | **Kỳ vọng giảm đáng kể** (chưa kiểm chứng thực địa) | Giảm điểm nghẽn giao thông (kỳ vọng) |
+| **Tỷ lệ thất thoát / Sai lệch doanh thu** | $2.0 - 5.0\%$ (do vé rách, sai sót tiền mặt, thông đồng gian lận) | **Giảm thiểu nhờ số hóa và Audit Log; chưa có số đo thực địa** | Giảm rủi ro thất thoát (kỳ vọng) |
+| **Chi phí vật tư in ấn vé giấy hàng năm** | Ước tính $35.000.000 - 50.000.000\text{ đ/năm}$ | **Kỳ vọng tiến tới ~$0\text{ đ}$** (hóa đơn và vé điện tử trên App di động) | Tiết kiệm chi phí vận hành (ước tính) |
 
 #### 3.5.2. Hiệu quả Tài chính, Minh bạch Dòng tiền và Tối ưu Chi phí Nhân sự
 - **Tối ưu hóa định biên nhân sự**: Trước đây bến xe phải bố trí tối thiểu 02 nhân viên trực tại mỗi cổng theo ca $24/7$ (tổng cộng 6 - 8 nhân sự cho 2 cổng vào/ra). Khi hệ thống tự động hóa đi vào vận hành, doanh nghiệp chỉ cần **01 nhân sự điều phối chung tại phòng điều hành trung tâm**, các nhân viên hiện trường được chuyển sang công tác kiểm tra an toàn kỹ thuật phương tiện và chăm sóc hành khách.
-- **Minh bạch hóa quản lý tài chính Kiosk thương mại**: Việc số hóa toàn bộ quá trình ghi chỉ số điện nước, lập biên bản vi phạm và thanh toán qua VietQR động giúp ban quản lý chấm dứt tình trạng tranh chấp chỉ số đồng hồ với tiểu thương, dòng tiền được thu hồi tức thì về tài khoản ngân hàng của doanh nghiệp.
+- **Minh bạch hóa quản lý tài chính Kiosk thương mại**: Việc số hóa quá trình ghi chỉ số điện nước, lập biên bản vi phạm và thanh toán qua VietQR động hướng tới giảm tranh chấp chỉ số đồng hồ với tiểu thương và ghi nhận dòng tiền về tài khoản doanh nghiệp; hiệu quả thực tế chưa được nghiệm thu.
 
 #### 3.5.3. Ý kiến Tham vấn Chuyên môn và Đánh giá từ Lãnh đạo Công ty Cổ phần Bến xe Huế
 Trong các buổi làm việc báo cáo tiến độ và trình diễn chạy thử hệ thống phần mềm, **TS. Phạm Trung Đức (Phó Tổng Giám đốc Công ty Cổ phần Bến xe Huế)** đã đưa ra các nhận xét và định hướng chuyên môn quý báu:
 1. *Về tính thực tiễn và tính thời điểm*: Đề tài lựa chọn hướng tiếp cận rất trúng với nhu cầu chuyển đổi số thực tế của Bến xe Huế trong giai đoạn 2026–2030, đón đầu quy chuẩn quản lý bến xe điện tử theo chỉ đạo của Bộ Giao thông Vận tải.
 2. *Về kiến trúc giải pháp*: Đánh giá cao việc thiết kế kiến trúc phân hệ mở, đặc biệt là việc làm chủ công nghệ thị giác máy tính với mô hình YOLOv8n và bộ ma trận sửa lỗi quang học bám sát biển số xe cơ giới theo Thông tư 24.
 3. *Về trải nghiệm ứng dụng di động*: Giao diện ứng dụng di động Flutter chạy thử trên máy thật phản hồi nhanh, tính năng tích hợp ví VETC và thanh toán VietQR Napas 247 được thiết kế mạch lạc, dễ sử dụng cho cả tài xế và tiểu thương lớn tuổi tại bến.
-4. *Về kế hoạch triển khai*: Công ty hoàn toàn nhất trí với phương án phân kỳ 2 giai đoạn do tác giả đề xuất và cam kết sẽ phối hợp chặt chẽ, tạo điều kiện thuận lợi nhất để đấu nối hệ thống ngay sau khi công tác thi công cơ điện tại Cổng số 01 hoàn thành.
+4. *Về kế hoạch triển khai*: Công ty nhất trí với phương án phân kỳ 2 giai đoạn do tác giả đề xuất và sẵn sàng phối hợp, tạo điều kiện đấu nối hệ thống sau khi công tác thi công cơ điện tại Cổng số 01 hoàn thành.
 
 ---
 
 ### 3.6. CÁC HẠN CHẾ VÀ HƯỚNG PHÁT TRIỂN TIẾP THEO
 
 #### 3.6.1. Các Hạn chế Kỹ thuật và Rủi ro Vận hành
-Mặc dù hệ thống đã đạt được các kết quả thực nghiệm mô phỏng và kiểm thử phần mềm xuất sắc, đề tài vẫn còn một số giới hạn kỹ thuật cần được nhìn nhận trung thực:
+Mặc dù hệ thống đã có kết quả kiểm thử phần mềm và thực nghiệm phòng thí nghiệm, đề tài vẫn còn nhiều giới hạn cần được nhìn nhận trung thực:
 1. **Phụ thuộc vào tiến độ thi công cơ điện hạ tầng**: Do công tác lắp đặt vật lý 02 camera Imou tại cổng bến chưa hoàn tất, hệ thống chưa có điều kiện thu thập chuỗi dữ liệu thực địa dài ngày trong điều kiện giao thông bến bãi thực tế liên tục nhiều tháng.
 2. **Ảnh hưởng của điều kiện thời tiết cực đoan miền Trung**: Mưa bão lớn kéo dài tại Huế có thể khiến ống kính camera bị đọng nước, làm nhòe hình ảnh biển số. Cần bổ sung hộp che thời tiết chuyên dụng có gạt nước hoặc lớp phủ nano chống đọng nước.
 3. **Biển số hư hỏng cơ học nặng**: Đối với các phương tiện vận tải đường dài có biển số bị rách nát, móp méo cơ học nghiêm trọng hoặc bị phủ bùn đất dày đặc che lấp hoàn toàn ký tự, kênh thị giác máy tính sẽ không thể nhận diện chính xác, đòi hỏi sự can thiệp của nhân viên bến qua ứng dụng di động Staff Ops.
 4. **Hiện tượng bám đuôi quá sát (Tailgating)**: Khi khoảng cách giữa 2 xe vào cổng quá ngắn ($< 0.8\text{ m}$), xe phía sau có thể che khuất một phần biển số của xe phía trước trong góc nhìn camera, đòi hỏi việc lắp đặt thêm gờ giảm tốc cơ học cưỡng bức.
+5. **Chưa có cảm biến an toàn cho barie**: Hệ thống hiện chưa có radar chống hạ cần, vòng từ/photocell, nút dừng khẩn hay đèn tín hiệu; camera không được dùng làm cảm biến an toàn. Auto-close mặc định tắt. Vì vậy hệ thống **chưa đạt tiêu chí an toàn của doanh nghiệp**; phần thiết kế an toàn (P3) chỉ ở mức tài liệu, chưa triển khai.
+6. **Chất lượng dữ liệu AI và phạm vi đo**: Holdout đêm chỉ có **47 ảnh/17 xe**, trong đó chỉ 5 nhóm biển đọc được; 3-seed mean mAP@0.5 **87.80% ± 6.65**; **chưa có tập mưa có nhãn**; chưa đủ 200 lượt/1.000 lượt thực địa; các số FPS phụ thuộc máy đo. Chưa có bằng chứng để tuyên bố đạt **≥98% đọc đúng** hay **1.000 lượt/bến**.
+7. **Chưa mở rộng đa làn/đa bến và tích hợp thiết bị thương mại**: Hiện chỉ có 1 bến/1 cặp làn (`CAM_IN_01`, `CAM_OUT_01`); chưa có `site_id`, chưa có 4 làn/2 bến, chưa tích hợp HikCentral/thiết bị thương mại (DS-TCG406-E, BX-C13A, DS-TMG035...). Đây là hướng phát triển theo thuyết minh doanh nghiệp, không phải phạm vi đã làm. **Hợp đồng vận tải định kỳ (P2)**: đã triển khai miền nghiệp vụ + test phần mềm (22 test / 335 assertions), nhưng **API-only, chưa có UI Blade quản trị**, dữ liệu mẫu là mô phỏng, chưa có hợp đồng thật và chưa thực địa; **P3** (4 làn/2 bến, an toàn phần cứng) chỉ ở mức thiết kế (design-only).
 
 #### 3.6.2. Hướng Nghiên cứu và Phát triển Tiếp theo
 Để hoàn thiện hệ thống trở thành giải pháp thương mại hóa tiêu chuẩn có thể nhân rộng cho mạng lưới bến xe toàn quốc, các hướng phát triển tiếp theo bao gồm:
-1. **Đấu nối trực tiếp luồng RTSP hiện trường**: Ngay khi công tác cơ điện tại Cổng số 01 hoàn tất, tiến hành cấu hình luồng RTSP từ 02 camera Imou Bullet 2E vào pipeline `AlprPipeline` để kiểm chứng khả năng nhận diện trên luồng phương tiện thật.
-2. **Nâng cấp Mô hình Nhận diện Đa tác vụ (Multi-task Vision Model)**: Bổ sung mạng nơ-ron phụ trợ nhận diện hãng xe (Vehicle Make/Model), màu sơn thân xe và phân loại tải trọng nhằm đối soát chéo chuyên sâu, chống hoàn toàn hiện tượng làm giả biển số.
-3. **Triển khai Trọn vẹn Giai đoạn 2 Dung hợp RFID UHF Tầm xa**: Hoàn thiện lắp đặt phần cứng đầu đọc RFID UHF cố định và bộ điều khiển barie tự động, kích hoạt toàn diện Động cơ Dung hợp Đa cảm biến để đạt tỷ lệ chính xác tuyệt đối $99.9\%$.
-4. **Dự báo Lưu lượng Phương tiện bằng Học máy (Traffic Forecasting)**: Tích hợp mô hình chuỗi thời gian (LSTM / Prophet) dựa trên dữ liệu 80 tuyến vận tải của Bến xe Huế để dự báo mật độ phương tiện theo khung giờ cao điểm và dịp Lễ/Tết, hỗ trợ ban điều hành phân làn thông minh từ xa.
+1. **Hoàn thiện lắp đặt thực địa Phương án A tại Cổng số 01**: Gắn trụ đầu đọc `Hopeland S130L`, bổ sung đầu đọc làn ra (`RFID_OUT_01`), đấu cố định mạch `LCUS-2`, lắp đèn LED trắng chiếu xiên ban đêm, chạy đo kiểm liên tục 200–1.000 lượt xe và hoàn thiện giao diện Blade cho P2 hợp đồng vận tải & P1 ngoại lệ thanh toán.
+2. **Nâng cấp Mô hình Nhận diện Đa tác vụ & Mở rộng Biển xe máy**: Huấn luyện mô hình phân loại dòng xe chuyên sâu (thay thế heuristic $h/w$ cho `bus_45`/`coach_29`), bổ sung tập ảnh trời mưa gán nhãn và mở rộng `PlateParser` hỗ trợ định dạng biển xe máy có số ở vị trí thứ 4.
+3. **Hiện thực hóa Pha An toàn & Mở rộng Đa bến (P3)**: Lắp đặt cảm biến an toàn vật lý (radar chống hạ cần, vòng từ/photocell, nút dừng khẩn E-stop, UPS), mở rộng kiến trúc `sites`/`lanes`/`site_id` cho 4 làn / 2 bến và tích hợp thiết bị thương mại/HikCentral theo thuyết minh `06/PA-BXH` [10].
+4. **Dự báo Lưu lượng Phương tiện bằng Học máy (Traffic Forecasting)**: Ứng dụng mô hình chuỗi thời gian (LSTM / Transformer) dựa trên dữ liệu 80 tuyến vận tải của Bến xe Huế để dự báo mật độ phương tiện theo giờ cao điểm và dịp Lễ/Tết.
+
+---
+
+### 3.7. ĐỐI CHIẾU VỚI ĐỊNH HƯỚNG CỦA DOANH NGHIỆP
+
+Mục này đối chiếu kết quả đồ án với **Bản thuyết minh hệ thống kiểm soát ra vào và thu tiền dịch vụ điện tử** của doanh nghiệp (ký hiệu `06/PA-BXH` ngày `24/10/2026`) [10]. Cột “Đã chứng minh trong đồ án” chỉ ghi nhận những gì đã có bằng chứng kiểm thử phần mềm/thực nghiệm phòng thí nghiệm trong repo; **“Có nền tảng – chưa nghiệm thu”** là phần đã có thiết kế/mã nguồn/kiểm thử nhưng chưa có bằng chứng vận hành thực địa; **“Hướng phát triển theo thuyết minh”** là tiêu chuẩn doanh nghiệp đặt ra cho tương lai, nằm ngoài phạm vi đã làm.
+
+| Hạng mục định hướng | Đã chứng minh trong đồ án | Có nền tảng – chưa nghiệm thu | Hướng phát triển theo thuyết minh |
+| :--- | :--- | :--- | :--- |
+| **ANPR không tự quyết định** | Fusion engine phân loại `verified` / `mismatch` / `camera_only`; `mismatch` giữ `HOLD_SECURITY_ALERT` và chờ trực ban. P0: phiên `mismatch` không tự sinh VietQR, webhook trả `409`, trực ban `confirm` sau **manual review** (`ServiceFeeStateConsistencyTest`). | Quyết định mở cổng tự động chỉ khi hồ sơ hợp lệ và thanh toán được xác nhận; mới kiểm chứng bằng test phần mềm, chưa có log vận hành thực địa 24/7. | Quy trình trực ban và audit đầy đủ theo thuyết minh doanh nghiệp. |
+| **Thu theo lượt có giá/snapshot** | `ServiceFeeCalculator` + biểu giá 19/12 (15 nhóm, đã gồm VAT, mỗi lần ra một lượt thu); snapshot `service_fee_*` trên phiên. P0: admin override tính lại bằng `ServiceFeeCalculator`; `contract_manual`/`error` trả `422`, không chuyển `paid`. | Giá doanh nghiệp áp dụng thực tế và đối soát doanh thu thực địa; mức phí mẫu đang chờ chủ dự án chốt chính thức. | Bảng giá chính thức và quy trình thu theo thuyết minh. |
+| **Chống thu trùng** | Idempotency webhook toàn cục qua `bank_ipn_events` (`external_transaction_id`), đơn nạp `wallet_topup_orders` (`TOPUP_<ULID>`), `Cache::lock` + `lockForUpdate`; P1 ghi `gate_payment_exceptions` cho trả thừa/thu trùng, không tự hoàn tiền (`GatePaymentExceptionTest`). | Đối soát thực địa với ngân hàng; UI Blade xử lý ngoại lệ & hoàn tiền tự động chưa có — admin xử lý qua API có audit. | Quy trình hoàn tiền/đối soát đầy đủ theo thuyết minh. |
+| **Fail-safe offline** | Edge offline resolver ghi `buffered_events`; whitelist snapshot thay thế nguyên tử với TTL `86400s` fail-closed `DENY_STALE_WHITELIST`; làn RA giữ đóng (`RFID_OFFLINE_ALLOW_EXIT=0`); ALPR offline SQLite WAL TTL `300s` + dead-letter CLI chỉ đọc (`69` Edge tests + `150` AI tests PASS). | Diễn tập mất mạng/đứt LAN thực địa dài ngày và thời gian phục hồi; chưa có cảm biến an toàn vật lý. | Offline đầy đủ kèm hardware interlock theo thuyết minh. |
+| **4 làn / 2 bến** | Hiện triển khai theo Phương án A cho 1 bến / 1 cặp làn (`CAM_IN_01`, `CAM_OUT_01`) với ROI riêng; chưa có `site_id`. | P3 lập **thiết kế mục tiêu** (`sites` + `site_id`, data-flow 2 bến) — design-only, chưa sửa schema, chưa triển khai. | 4 làn/2 bến theo thuyết minh doanh nghiệp. |
+| **Radar chống hạ cần** | **Chưa có** cảm biến an toàn; `GATE_BARRIER_ALLOW_CLOSE_ACTIONS=false` chặn cứng lệnh `close`/`lock`; camera-only auto-close mặc định tắt. | P3 thiết kế yêu cầu safety interlock (radar/loop/nút khẩn/UPS, trạng thái `sensor_fault`, `safety_blocked`) — design-only; **NO-GO an toàn doanh nghiệp**. | Radar chống hạ cần và phần cứng an toàn theo thuyết minh. |
+| **HikCentral** | **Chưa tích hợp**; hệ thống dùng 2× camera Imou 3K qua RTSP + edge Python ONNX. | Kiến trúc thu nhận RTSP module hóa có thể cấu hình thiết bị khác; chưa kiểm chứng với HikCentral. | HikCentral / thiết bị thương mại (DS-TCG406-E, BX-C13A, DS-TMG035...) theo thuyết minh. |
+| **Hợp đồng vận tải định kỳ** | **P2 đã triển khai:** 4 bảng `transport_contracts*` + snapshot 2 cột trên `vehicle_entries_exits`; `TransportContractService`; coverage fail-closed theo **ngày xe ra**; kỳ `paid` → `contract_covered` (không QR/không trừ ví), chưa trả → `contract_manual`; 11 route `/api/v1/admin/transport-contracts`; IPN phiên hợp đồng trả `409` + ghi `GatePaymentException`; **22 test / 335 assertions** (full Backend **668/668 passed**). | **API-only, chưa có UI Blade quản trị**; dữ liệu hợp đồng mẫu là mô phỏng, chưa có hợp đồng thật; thanh toán kỳ thủ công; `per_trip` luôn chờ trực ban; chưa thực địa. | Thu theo năm/tháng/chuyến theo hợp đồng, liên thông hợp đồng – kỳ thanh toán – công nợ theo thuyết minh. |
+| **≥98% / 1.000 lượt** | Holdout đêm 47 ảnh/17 xe: `mAP@0.5 = 93,50%`, `Recall = 93,62%`; 3-seed `87,80% ± 6,65`; benchmark F2 2 làn `igpu` `25/26` lượt; nghiệm thu Hopeland S130L trên bàn `6/6 ĐẠT`. **Chưa đạt ≥ 98% ngoài thực địa; chưa chạy 1.000 lượt/bến.** | Pipeline tái lập được + quy trình đo (`FIELD_ACCEPTANCE_PROTOCOL.md`) + kế hoạch go-live P3 (1.000 lượt/bến, ngưỡng 98% đọc đúng); chưa có kết quả thực địa. | ≥ 98% đọc đúng và 1.000 lượt/bến là tiêu chuẩn nghiệm thu tương lai theo thuyết minh. |
+
+*Bảng 3.13: Đối chiếu với định hướng của doanh nghiệp — đã chứng minh trong đồ án / có nền tảng – chưa nghiệm thu / hướng phát triển theo thuyết minh.*
+
+**Thuyết minh doanh nghiệp là hướng đi/tiêu chuẩn nghiệm thu tương lai; đồ án chưa tuyên bố đạt, đây là khoảng cách và lộ trình.** Toàn bộ số liệu kiểm thử chốt theo `docs/reports/PROJECT_FACTS.md` (đo lúc **`2026-12-21 00:10:55`**, HEAD `5d5fda9`, working tree chưa commit): **119.692 LOC**, **1.035/1.035 ca kiểm thử tự động PASS** (**Backend `668/668` passed / `5.239` assertions; Mobile `148` tests passed; AI `150` tests OK; Edge IoT `69` tests OK**).
 
 ---
 
 ### TÓM TẮT CHƯƠNG 3
 
-Chương 3 đã trình bày toàn diện công tác thực nghiệm, đo đạc đánh giá hiệu năng khoa học và xây dựng lộ trình triển khai thực tế cho Đề tài Luận văn:
-1. **Tính trung thực khoa học và chuẩn mực học thuật**: Toàn bộ số liệu thực nghiệm được thu thập từ các quá trình huấn luyện mô hình thực tế, benchmark có kiểm soát và kiểm thử tự động, tuyệt đối không bịa đặt số liệu hiện trường dài ngày khi công tác thi công cơ điện 02 camera Imou tại cổng bến đang diễn ra.
-2. **Hiệu năng Phân hệ AI vượt trội**: Mô hình YOLOv8n huấn luyện qua 20 epochs trên 514 ảnh biển số đạt độ chuẩn xác **$98.61\%$**, độ bao phủ **$99.69\%$**, chỉ số **$mAP@0.5 = 99.43\%$** và $mAP@0.5:0.95 = 65.38\%$ (ghi nhận chuẩn xác trong `results.csv`). Pipeline ALPR tích hợp ma trận sửa lỗi quang học theo Thông tư 24/2023/TT-BCA giúp nâng độ chính xác nhận diện biển số lên **$96.8\%$**.
-3. **Đáp ứng hoàn hảo tiêu chuẩn Thời gian thực**: Tổng độ trễ toàn trình đo đạc thực tế chỉ xấp xỉ **$120.4\text{ ms}$** (xử lý ~8.3 FPS trên CPU), nhanh gấp hơn 10 lần so với yêu cầu tối thiểu của cổng kiểm soát không dừng ($\le 1.5 - 2.5\text{ s}$).
-4. **Chất lượng phần mềm được kiểm chứng tuyệt đối**: Hệ thống Backend Laravel vượt qua **287/287 ca kiểm thử tự động (1.383 assertions, 100% Passed)**; Ứng dụng di động Flutter vượt qua **54/54 ca kiểm thử tự động (100% Passed)** và được cài đặt chạy thử nghiệm thu ổn định trên thiết bị di động thật **Xiaomi Redmi Note 12 Pro 5G** (Release APK $51.9\text{ MB}$).
-5. **Tích hợp dữ liệu bến xe thực tế**: Nạp thành công **340 phương tiện, 113 nhà xe và 80 tuyến vận tải liên tỉnh** từ `benxehue.vn` vào hệ sinh thái CSDL.
-6. **Lộ trình phân kỳ khả thi cao**: Thống nhất với Ban Lãnh đạo Công ty Cổ phần Bến xe Huế (TS. Phạm Trung Đức) lộ trình 2 giai đoạn; phân hệ Camera AI đã sẵn sàng 100% về mặt phần mềm để đấu nối tức thì vào 02 camera Imou ngay sau khi hoàn thành cấp nguồn tại cổng.
+Chương 3 đã trình bày công tác thực nghiệm, đo đạc đánh giá hiệu năng định lượng và lộ trình triển khai thực tế cho Đề tài Luận văn:
+1. **Tính trung thực khoa học tuyệt đối**: Toàn bộ số liệu được đo từ nguồn gốc có log trong repo (`PROJECT_FACTS.md`, `AI_SERVICE_EVAL.md`, `AI_SERVICE_PERF.md`, `BENCHMARK_F2_REPORT.md`, `docs/nghiem_thu_rfid/s130l.md`), tách bạch rõ thực nghiệm phòng thí nghiệm/trên bàn với vận hành thực địa 24/7.
+2. **Hiệu năng AI & Benchmark tải F2**: Mô hình production `best_hue_gate.onnx` (`v3_nightboost/seed_42`) đạt **mAP@0.5 `93,50%` / Recall `93,62%`** trên holdout đêm độc lập (47 ảnh/17 xe; 3-seed `87,80% ± 6,65`), chạy E2E 3 clip Imou 3K đạt `10,68–17,60 FPS`, benchmark tải 2 làn 10 phút trên `igpu` đạt `25/26` lượt (độ trễ quyết định `429,3 / 635,2 ms`).
+3. **Nghiệm thu thiết bị RFID thật trên bàn**: Đầu đọc **Hopeland S130L** (`192.168.1.116:9090`, khóa kênh `36 = 920,75 MHz / 20 dBm`) đạt **6/6 hạng mục** với 42 lượt đọc thẻ thật @ `-62,0 dBm`.
+4. **Chất lượng phần mềm toàn diện trên 4 phân hệ**: Tổng **1.035/1.035 ca kiểm thử PASS** (**Backend `668/668` / `5.239` assertions; Mobile `148` tests; AI `150` tests; Edge `69` tests** — mốc `2026-12-21 00:10:55`, HEAD `5d5fda9`), đã chạy thử thủ công trên thiết bị thật Xiaomi Redmi Note 12 / Note 12 Pro 5G.
+5. **Tích hợp dữ liệu vận tải thật & Phương án A**: Nạp **340 phương tiện, 113 nhà xe, 80 tuyến** từ `benxehue.vn`; thống nhất triển khai **Phương án A (All-in-One)** tại Cổng chính số 01 và lập lộ trình rõ ràng lên **P3** (mục 3.7).
+
+---

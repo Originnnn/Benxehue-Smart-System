@@ -46,12 +46,13 @@ Hệ thống được thiết kế theo tiêu chuẩn giao diện của các n�
 | **Surface Card** | `#FFFFFF` | `bg-white` | Các khối Card, Bảng biểu, Modal, Drawer. |
 
 ### 2.2. Phân định màu: Trạng thái vận hành vs Loại hình kinh doanh
-1.  **Trạng thái thuê (Operational Status):** Biểu thị bằng màu **Semantic Fill** trên bản đồ và **Huy hiệu Viền/Chấm tròn**:
+1.  **Trạng thái thuê (Operational Status):** Biểu thị bằng **Huy hiệu Viền/Chấm tròn, tooltip**; **không** dùng làm màu tô chính của ô sitemap (tránh ghi đè màu phân loại):
     *   🟢 `available`: Xanh ngọc (`#10B981`) -> Sẵn sàng đón khách thuê.
     *   🟠 `rented`: Vàng hổ phách (`#F59E0B`) -> Đang có hợp đồng thuê hoạt động.
     *   🔴 `maintenance`: Đỏ san hô (`#EF4444`) -> Tạm ngưng / bảo dưỡng kỹ thuật.
-2.  **Loại hình kinh doanh (Rental Type):** Lấy từ trường `color` động của bảng `rental_types` (Kho: `#93288F`, Gara: `#2E3192`, Bán Vé: `#3FA9F5`, Ăn uống: `#7AC943`, v.v.), dùng làm **Tag phân loại** và **Bộ lọc ngành hàng**.
+2.  **Loại hình kinh doanh (Rental Type):** Lấy từ trường `color` động của bảng `rental_types`, dùng làm **màu tô ô kiosk trên sitemap** (cùng nguồn với Tag phân loại/Bộ lọc). Palette chuẩn theo bản đồ cũ `benxehue.vn`: Kho `#93268F`, Gara `#2D3192`, Bán Vé `#3FA9F5`, Đỗ xe `#F7921E`, Ăn uống `#8DC73F`, Dịch vụ khác `#FF7BAD`; các loại mới Văn phòng giao dịch `#F15A24`, Phòng nghỉ lái phụ xe `#D81B60`, Mặt bằng cho thuê `#DD3433`, Kiểm soát & Bảo vệ `#0070BA`.
 3.  **Chỉ báo Cảnh báo Vi phạm:** Hiển thị icon tam giác cảnh báo nhấp nháy **`⚠️`** (`.kiosk-violation-indicator`) trên Kiosk có biên bản vi phạm chưa nghiệm thu đóng.
+4.  **Bốn nhóm chờ/đứng tài xe (Đỗ xe):** Tất cả ô đỗ nền cam `#F7921E`, phân biệt bằng chấm màu góc trên-trái theo bản đồ cũ: chờ giường nằm `#FFF100` (70, 78–83, 88–90), chờ 29 ghế `#FE0000` (71–77, 84–87, 91–93), đứng giường nằm `#15D2F2` (53–58, 69), đứng 29 ghế `#18EC3F` (59–68).
 
 ---
 
@@ -68,7 +69,7 @@ Hệ thống được thiết kế theo tiêu chuẩn giao diện của các n�
 
 ### 3.2. Trang Chủ & Bản đồ Mặt bằng Tương tác (`public/kiosks/index.blade.php`)
 *   **Bản đồ SVG nhúng trực tiếp (`Sitemap.svg`):**
-    *   Tự động ánh xạ từng quầy theo mã ID (`MB-0106`, `FNB-0005`, `GAR-0089`, `BX-0067`, v.v.) và tô màu chuẩn theo trạng thái từ CSDL.
+    *   Tự động ánh xạ từng quầy theo mã ID (`MB-0106`, `FNB-0005`, `GAR-0089`, `BX-0067`, v.v.) và tô màu theo **loại hình** lấy từ `rental_types.color` (không hard-code palette trong JS; không đổi màu theo trạng thái). Riêng ô Đỗ xe dùng nền cam + chấm màu 4 nhóm chờ/đứng tài xe kèm chú thích bên dưới bản đồ.
     *   Canvas điều khiển Pan (kéo rê chuột) & Zoom (thu phóng chuột) mượt mà kèm thanh công cụ (+ / - / Reset).
     *   Hiển thị nhãn mã Kiosk (`.kiosk-code-label`) ở tâm từng ô và icon cảnh báo vi phạm `⚠️` nếu có.
 *   **Floating Tooltip:** Rê chuột vào Kiosk hiển thị Popover nổi với thông tin: Mã, Tên quầy, Diện tích, Giá thuê, Ngành hàng.
