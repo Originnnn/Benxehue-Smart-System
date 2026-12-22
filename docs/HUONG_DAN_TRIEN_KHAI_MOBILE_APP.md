@@ -45,27 +45,25 @@ adb shell monkey -p vn.benxehue.benxehue_mobile -c android.intent.category.LAUNC
 
 ---
 
-## 3. CẤU HÌNH KẾT NỐI MÁY CHỦ (MULTI-ENVIRONMENT NETWORK)
+## 3. CẤU HÌNH KẾT NỐI MÁY CHỦ (BUILD-TIME / HTTPS)
 
-Ứng dụng được tích hợp sẵn bộ chuyển đổi môi trường kết nối linh hoạt ngay tại màn hình đăng nhập (biểu tượng bánh răng ⚙️ ở góc trên bên phải):
+Từ bản hardening 17/12, allowlist host và preset của màn hình cấu hình máy chủ được sinh từ cấu hình build; không còn IP LAN hard-code hay phụ thuộc `ENABLE_DEV_TOOLS` để kết nối:
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ 1. Cloud Server Bến xe Huế (Mặc định)                                  │
-│    URL: https://benxehue.cloud/api                                     │
-│    Phạm vi: Cán bộ ra ngoài hiện trường, tài xế lái xe đường dài 4G/5G │
-├────────────────────────────────────────────────────────────────────────┤
-│ 2. Wi-Fi LAN (Phòng Điều hành / Lab Bến xe)                            │
-│    URL: http://192.168.1.62:8000/api                                   │
-│    Phạm vi: Trạm giám sát nội bộ bến xe khi cúp mạng Internet ngoài    │
-├────────────────────────────────────────────────────────────────────────┤
-│ 3. USB Cáp ADB Reverse (Trạm gác cổng Cố định)                         │
-│    URL: http://127.0.0.1:8000/api                                      │
-│    Phạm vi: Tablet / Máy POS cố định tại quầy barie cắm cáp USB vào PC │
-└────────────────────────────────────────────────────────────────────────┘
+- `API_BASE_URL` — endpoint API; mặc định `https://benxehue.cloud/api`.
+- `API_ALLOWED_HOSTS` — host bổ sung (phân tách dấu phẩy) cho phép đổi máy chủ; host của `API_BASE_URL` luôn được thêm.
+- `TLS_CERT_PIN_SHA256` — (tùy chọn) SHA-256 DER của leaf certificate, nhập hex/base64, nhiều pin cách nhau dấu phẩy.
+
+```powershell
+# Debug/LAN: cần build với endpoint tương ứng; HTTP chỉ được phép ở bản debug
+flutter run --dart-define=API_BASE_URL=http://<IP-LAN>:8000/api
+
+# Release/Staging: bắt buộc HTTPS
+flutter build apk --release --dart-define=API_BASE_URL=https://api.<domain>/api --dart-define=API_ALLOWED_HOSTS=api.<domain>
 ```
 
-> **Thao tác nhanh**: Nhấn biểu tượng ⚙️ trên thanh tiêu đề -> Nhấn vào chip mẫu địa chỉ mong muốn -> Nhấn **LƯU VÀ ÁP DỤNG**. Ứng dụng sẽ tự động kiểm tra ping sitemap và cập nhật ngay lập tức mà không cần khởi động lại.
+- Bản release: `network_security_config` chặn cleartext, chỉ tin system CA; bản debug có overlay riêng cho HTTP LAN.
+- Đổi máy chủ thành công sẽ xoá token cũ và buộc đăng nhập lại; nút **Kiểm tra** chỉ ping thử và không tự lưu URL hay gửi token.
+- Màn hình cấu hình chỉ hiển thị các preset được cấu hình theo build (không còn các địa chỉ IP LAN cố định).
 
 ---
 
@@ -76,9 +74,9 @@ adb shell monkey -p vn.benxehue.benxehue_mobile -c android.intent.category.LAUNC
 | Vai trò người dùng | Tài khoản Demo | Mật khẩu | Các phân hệ được cấp quyền trên Mobile |
 | :--- | :--- | :--- | :--- |
 | **Cán bộ Vận hành**<br>*(Staff Operations)* | `staff01@local.com`<br>*(hoặc staff@huebus.com)* | `password123`<br>*(hoặc password)* | • **Trang chủ Cán bộ**: Thống kê ca trực, xe trong bến thời gian thực.<br>• **Giám sát Mặt bằng Kiosk**: Danh bạ 124 quầy, cảnh báo chưa chốt số T11.<br>• **Chốt điện nước OCR**: Nhập chỉ số, chụp ảnh công tơ, kiểm soát sai số.<br>• **Điều khiển Barie Khẩn cấp**: Mở/Đóng cưỡng bức cổng Vào/Ra.<br>• **Lập biên bản vi phạm**: Đính kèm ảnh hiện trường, chọn mức phạt. |
-| **Đại diện Nhà xe**<br>*(Fleet Management)* | `futa@local.com` | `password123` | • **Ví VETC 3D**: Xem số dư khả dụng, hạn mức công nợ B2B trả sau.<br>• **Nạp tiền VietQR động**: Tự động sinh mã VietQR theo cú pháp VETC.<br>• **Quản lý Đội xe**: Danh sách phương tiện đăng ký, trạng thái thẻ RFID UHF.<br>• **Lịch sử xe Vào/Ra**: Giờ vào, giờ ra, phí lưu bến, hình ảnh đối chiếu AI. |
+| **Đại diện Nhà xe**<br>*(Fleet Management)* | `futa@local.com` | `password123` | • **Ví VETC 3D**: Xem số dư khả dụng, hạn mức công nợ B2B trả sau.<br>• **Nạp tiền VietQR động**: Tạo đơn nạp riêng cho từng QR, theo dõi trạng thái đơn do server quyết định.<br>• **Quản lý Đội xe**: Danh sách phương tiện đăng ký, trạng thái thẻ RFID UHF.<br>• **Lịch sử xe Vào/Ra**: Giờ vào, giờ ra, phí lưu bến, hình ảnh đối chiếu AI. |
 | **Tiểu thương Kiosk**<br>*(Merchant Hub)* | `merchant01@local.com`<br>*(hoặc merchant@huebus.com)* | `password123`<br>*(hoặc password)* | • **Trang chủ Tiểu thương**: Tóm tắt công nợ mặt bằng, thông báo nhắc hạn.<br>• **Hợp đồng Thuê**: Chi tiết mặt bằng, diện tích, giá thuê, thời hạn hợp đồng.<br>• **Hóa đơn & Tiền điện nước**: Tra cứu chỉ số tiêu thụ, hình ảnh công tơ.<br>• **Thanh toán VietQR**: Quét mã thanh toán tiền thuê và điện nước 1 chạm. |
-| **Tài xế / Khách vãng lai**<br>*(Public Mode)* | *Không cần đăng nhập* | *Không cần* | • **Tra cứu nhanh Biển số**: Nhập biển số bất kỳ trong 340 xe thực tế của bến xe để xem trạng thái thẻ VETC, phí gửi xe và nạp tiền nhanh. |
+| **Tra cứu VETC (đã đăng nhập)** | `admin` / `staff` / `fleet` | Theo tài khoản | • Nhóm `/public/vetc/*` chỉ còn là tên legacy: **bắt buộc Sanctum**.<br>• `fleet` chỉ thấy ví của mình; `staff`/`admin` tra cứu chỉ đọc, **không** được tạo QR nạp thay nhà xe. Không còn chế độ tra cứu VETC công khai khi chưa đăng nhập. |
 
 ---
 
@@ -98,16 +96,18 @@ adb shell monkey -p vn.benxehue.benxehue_mobile -c android.intent.category.LAUNC
   ──> Bấm [LƯU VÀ PHÁT HÀNH HÓA ĐƠN] ──> Tự động bắn Push Notification tới Tiểu thương
 ```
 
-### ② Quy trình Tra cứu & Nạp tiền Thẻ VETC Xe khách (Nhà xe / Tài xế)
+### ② Quy trình Tra cứu & Nạp tiền Thẻ VETC Xe khách (tài khoản Nhà xe đã đăng nhập)
 ```
-[Màn hình Tra cứu] ──> Nhập biển số (VD: 75B-018.52 của HTX Ô tô Huế)
+[Trang chủ sau đăng nhập] ──> Nhập biển số (VD: 75B-018.52 của HTX Ô tô Huế)
   ──> Hệ thống mở Thẻ VETC 3D (Mã ví: VETC_OTOHUE7N_21)
   ──> Hiển thị Số dư: 2.500.000 VNĐ | Hạn mức công nợ: 20.000.000 VNĐ
   ──> Xem tab [Đội xe (20)]: Danh sách 20 xe thực tế kèm mã thẻ RFID Active
   ──> Bấm [Nạp VietQR] ──> Chọn số tiền (100k, 200k, 500k, 1Tr...)
-  ──> Xuất hiện mã VietQR chuẩn Napas 247 kèm cú pháp "NAP 75B01852"
+  ──> Server tạo top-up order riêng; QR chuẩn Napas 247 có cú pháp "NAP TOPUP_<ULID>"
   ──> Tài xế mở app Ngân hàng quét mã chuyển khoản
-  ──> Vòng lặp Webhook nhận tiền thành công ──> Rung Haptic & Auto-close sheet sau 1.8s
+  ──> Webhook ghi IPN vào inbox, khóa đơn và cộng ví đúng một lần
+  ──> Mobile poll trạng thái đơn ──> Chỉ khi đơn "paid" mới báo thành công
+  ──> "expired" ẩn QR cũ; "review" hiện yêu cầu liên hệ trực ban, không báo thành công giả
 ```
 
 ### ③ Quy trình Can thiệp Cổng Barie Khẩn cấp (Cán bộ Trực cổng)

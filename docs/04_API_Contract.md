@@ -68,7 +68,22 @@
 
 ### 4.7 Users and Audit
 - CRUD user chỉ cho admin.
+- `POST /api/users` (và form `POST /admin/users`) sinh mật khẩu tạm, trả `data.temp_password`; user có `must_change_password=true` và bắt buộc đổi mật khẩu trước khi dùng nghiệp vụ. Client không tự đặt mật khẩu khi tạo.
+- `users.email` và `users.phone` là duy nhất; mobile đăng nhập được bằng email hoặc số điện thoại.
+- `DELETE /api/users/{id}` chỉ khóa mềm tài khoản (`status=0`), không xóa cứng; áp dụng bảo vệ tự khóa/admin cuối như `/admin/users`.
 - GET /api/audit-logs lọc theo user, action, target_type, date range.
+
+### 4.8 VETC top-up orders & IPN (18/12)
+
+Tất cả endpoint dưới đây yêu cầu `auth:sanctum` + `check.status` + `check.password` (nhóm URL `/public/vetc/*` chỉ giữ tên legacy, không phải truy cập ẩn danh).
+
+- `GET /api/v1/public/vetc/lookup?keyword=...` — chỉ đọc, **không trả QR** (`data.topup_qr = null`). Fleet chỉ thấy ví của mình; admin/staff tra cứu theo quyền hiện có.
+- `POST /api/v1/fleet/wallets/{id}/topup-qr` — body `{ "amount": 100000..100000000 }`. Chỉ fleet sở hữu ví được gọi. Tạo một `wallet_topup_orders` trạng thái `pending`, trả `data` gồm `topup_code`, `status`, `expires_at`, `expires_in_seconds`, `transfer_syntax = "NAP TOPUP_<ULID>"`, `emvco_payload`, `wallet_code`, `operator_name`. Không nhận `plate_number`.
+- `POST /api/v1/public/vetc/topup-qr` — body `{ "wallet_code" | "keyword", "amount" }`; chỉ khớp **chính xác** mã ví hoặc biển số đã chuẩn hóa; không nhận `plate_number`; cùng điều kiện chủ ví như trên.
+- `GET /api/v1/fleet/topup-orders/{topupCode}` — chủ ví hoặc admin được xem; fleet khác/staff trả 403. `data.order.status` ∈ `pending|paid|expired|review|cancelled`; `data.order` có `topup_code`, `amount`, `expires_at`, `paid_at`, `wallet_code`; `data.wallet` là tóm tắt ví hiện tại. Server tự chuyển `pending → expired` khi quá `expires_at`.
+- `POST /api/v1/payment/webhook` / `POST /api/v1/webhook/banking-ipn` — không đổi auth fail-closed. Nhánh nạp ví ghi `bank_ipn_events` trước; `external_transaction_id` là unique toàn cục. Cùng mã + cùng nội dung/số tiền trả lại response cũ (thành công → `action=idempotent_duplicate`, không cộng lại). Cùng mã + khác nội dung/số tiền → `409 action=idempotency_conflict`.
+- Nhánh nạp ví thành công (`order` đúng tiền, còn hạn, ví active) trả `200 action=wallet_topup` kèm `data.topup_code`. Trường hợp không thể tự cộng tiền luôn được nối vào event `review`: `amount_mismatch` / `order_expired` / `wallet_inactive` trả 422; `order_already_paid` (phát sinh giao dịch mới cho đơn đã trả) trả 200 kèm `review_required=true`; mã không tồn tại trả 404 `wallet_not_found`. Các phản hồi đều có `review_required=true` khi cần đối soát.
+- Đường tương thích cũ vẫn nhận nội dung `NAP <wallet_code>` hoặc `NAP <biển số chuẩn hóa>` (ví dụ `NAP 75B-012.34`) nhưng phân giải **chính xác**, không dùng `operator_name LIKE`; webhook vẫn ghi inbox và cộng đúng một lần.
 
 ## 5. Mã lỗi
 - 401 Unauthorized: thiếu hoặc sai token.
