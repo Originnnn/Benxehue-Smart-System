@@ -27,7 +27,7 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
-> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1** — xem [báo cáo delivery Phase 0](../reports/2026-12-22-phase0-delivery.md) và [báo cáo delivery Phase 1](../reports/2026-12-22-phase1-delivery.md). Phase 2–7 chưa thực hiện.
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md). Phase 3–7 chưa thực hiện.
 
 ---
 
@@ -111,17 +111,17 @@
 
 **Mục tiêu:** barie không kẹt/mở nhầm; event không mất; AI không chốt biển bằng 2 phiếu yếu/frame trùng; HMAC thực sự chống replay.
 
-- [ ] **P2-0.1 (C-05) — Relay ON phải có OFF bảo đảm:** `try/finally` gửi OFF + retry/timeout; cờ "energized"; gửi OFF khi service start/stop; test fake serial raise ở write ON/OFF.
-- [ ] **P2-0.2 (C-06) — Offline sync trung thực:** chỉ mark `synced=1` cho `event_uuid` trong `data.synced ∪ data.skipped`; row lỗi giữ nguyên + backoff; controller trả 207/500 khi còn error; test batch partial.
-- [ ] **P2-0.3 (C-07) — Offline one-shot + RSSI:** mỗi EPC/phiên chỉ mở 1 lần, min interval, truyền RSSI + ngưỡng, chỉ nhận EPC khớp; test bấm lặp 2 lần → chỉ 1 lệnh mở.
-- [ ] **P2-0.4 (C-08) — Preflight trung thực:** `--gate` nạp đúng profile in/out; kiểm hardware allowed types + `/health`; fail khi thiếu tags/readers; kiểm tra URL/Nginx listen; test mock `--gate out` không kiểm reader in.
-- [ ] **P2-0.5 (C-09) — Consensus có sàn tin cậy + chống frame trùng:** `avg_conf`/`weighted_score` floor; hash/timestamp frame; `high_conf_fast_trigger` dùng hoặc xoá; test 2 phiếu 0.41/0.42 cùng frame → không emit.
-- [ ] **P2-0.6 (C-10) — Frame freshness & camera health:** `/snapshot` trả timestamp/ETag; pipeline bỏ frame trùng/già; khi camera offline trả 503, không đẩy ảnh trạng thái thành "làn trống"; test frame lặp không tăng vote.
-- [ ] **P2-0.7 (C-11) — Event cũ không được auto-open:** TTL điều khiển barie rất ngắn hoặc backend từ chối event stale; test event 120s không gọi `triggerAutoOpen`; tách accounting sync.
-- [ ] **P2-0.8 (C-12) — HMAC chống replay thật:** client HMAC không gửi static API key; tắt fallback static cho production; nonce + `Cache::add` + tolerance ≤30s; per-device key (`GATE_DEVICE_KEYS_JSON`) cả 3 phía; test replay bị từ chối.
-- [ ] **P2-0.9 (C-13/C-14) — Chống bám đuôi & đi lùi:** bỏ tiêu chí "cùng class 8s" thay bằng overlap/quỹ đạo track; `is_retreating` so `max_anchor_y`/cửa sổ trượt; test tailgater cùng class và xe tiến–rồi–lùi.
-- [ ] **P2-0.10 — Sửa các lỗi an toàn mở rộng:** Gate Monitor `open_auto` phải dựa ack thật; `cache` driver không ack=true cho typo; ROI thiếu config → fail-fast; ALPR 4xx direct → dead-letter + event_id; ràng buộc camera↔gate_type.
-- [ ] **P2-0.11 — Bổ sung test hồi quy AI/Edge** cho tất cả mục trên, gồm replay HMAC, partial sync, offline one-shot, preflight, tailgater.
+- [x] **P2-0.1 (C-05) — Relay ON phải có OFF bảo đảm:** `try/finally` gửi OFF + retry/timeout; cờ "energized"; gửi OFF khi service start/stop; test fake serial raise ở write ON/OFF.
+- [x] **P2-0.2 (C-06) — Offline sync trung thực:** chỉ mark `synced=1` cho `event_uuid` trong `data.synced ∪ data.skipped`; row lỗi giữ nguyên + backoff; controller trả 207/500 khi còn error; test batch partial.
+- [x] **P2-0.3 (C-07) — Offline one-shot + RSSI:** mỗi EPC/phiên chỉ mở 1 lần, min interval, truyền RSSI + ngưỡng, chỉ nhận EPC khớp; test bấm lặp 2 lần → chỉ 1 lệnh mở.
+- [x] **P2-0.4 (C-08) — Preflight trung thực:** `--gate` nạp đúng profile in/out; kiểm hardware allowed types + `/health`; fail khi thiếu tags/readers; kiểm tra URL/Nginx listen; test mock `--gate out` không kiểm reader in.
+- [x] **P2-0.5 (C-09) — Consensus có sàn tin cậy + chống frame trùng:** `avg_conf`/`weighted_score` floor; hash/timestamp frame; `high_conf_fast_trigger` dùng hoặc xoá; test 2 phiếu 0.41/0.42 cùng frame → không emit.
+- [x] **P2-0.6 (C-10) — Frame freshness & camera health:** `/snapshot` trả timestamp/ETag; pipeline bỏ frame trùng/già; khi camera offline trả 503, không đẩy ảnh trạng thái thành "làn trống"; test frame lặp không tăng vote.
+- [x] **P2-0.7 (C-11) — Event cũ không được auto-open:** TTL điều khiển barie rất ngắn hoặc backend từ chối event stale; test event 120s không gọi `triggerAutoOpen`; tách accounting sync.
+- [x] **P2-0.8 (C-12) — HMAC chống replay thật:** client HMAC không gửi static API key; tắt fallback static cho production; nonce + `Cache::add` + tolerance ≤30s; per-device key (`GATE_DEVICE_KEYS_JSON`) cả 3 phía; test replay bị từ chối.
+- [x] **P2-0.9 (C-13/C-14) — Chống bám đuôi & đi lùi:** bỏ tiêu chí "cùng class 8s" thay bằng overlap/quỹ đạo track; `is_retreating` so `max_anchor_y`/cửa sổ trượt; test tailgater cùng class và xe tiến–rồi–lùi.
+- [x] **P2-0.10 — Sửa các lỗi an toàn mở rộng:** Gate Monitor `open_auto` phải dựa ack thật; `cache` driver không ack=true cho typo; ROI thiếu config → fail-fast; ALPR 4xx direct → dead-letter + event_id; ràng buộc camera↔gate_type.
+- [x] **P2-0.11 — Bổ sung test hồi quy AI/Edge** cho tất cả mục trên, gồm replay HMAC, partial sync, offline one-shot, preflight, tailgater.
 
 **Gate G2 — nghiệm thu:**
 
@@ -133,6 +133,20 @@
 | Offline sync không mất event | Test partial response giữ row; `SUM(synced)` đúng; test replay HMAC trả 401; log |
 | Không còn cửa mở nguy hiểm | `grep` client không gửi `X-Gate-Api-Key` khi HMAC; ROI thiếu → raise; default auto-close off |
 | Chưa bật lại cờ nguy hiểm | `.env` snapshot: auto-close/autodetect off; nguồn chưa đạt G2 thì không bật |
+
+### Kết quả G2 — 2026-12-22: **ĐẠT**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| AI + Edge test xanh | PASS | AI **178 tests OK** (`ai_safety_green.log`/`ai_vision_green.log`); Edge **6 suite 148 tests OK** (`edge_six_suites_final.log`) |
+| Harness toàn hệ thống | PASS | `harness_check.ps1 -Service All` exit 0, **5/5 PASS** (Edge 6 suite), `harness_all_final.log` |
+| Relay an toàn | PASS | `RelayOffGuaranteeTest` 12 + `DirectRelayPulseFallbackTest` 5; `relay_red.log` → `relay_green.log`; `RELAY_DRY_RUN=1` |
+| Offline sync không mất event | PASS | partial 207/500; GateOfflineSyncContractTest 7; one-shot/RSSI; replay HMAC 401; `offline_*`, `offline_php_*` |
+| Không còn cửa mở nguy hiểm | PASS | client HMAC không gửi X-Gate-Api-Key; ROI thiếu → ValueError; `high_conf_fast_trigger` đã xoá; auto-close off |
+| Chưa bật lại cờ nguy hiểm | PASS | `safety_flags_p2.txt` OVERALL PASS (9/9 cờ) |
+| Không phá Phase 1 | PASS | backend **801 passed / 6968 assertions** (764→801), pint 14/14 PASS, không skip mới |
+
+**Residual/ghi chú:** `RfidEventProcessor` chưa có stale-TTL guard (ngoài scope, FR-07.3 ghi residual); preflight `--gate in` FAIL allowed-types theo thiết kế (RELAY/hardware=out); live preflight `--gate out` đạt 14/14 khi `--skip-reader` (không có hardware thật). Chi tiết [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md).
 
 ---
 
@@ -238,6 +252,16 @@
 | 2026-12-22 | P1-0.7 | `8cb07c1` (dirty) | offline_red → offline_green | 0 | Offline STATUS_EXEMPT → exempted; contract_covered đủ exit fields; storeUtilityBill dùng service | `logs/checkpoint/p1/offline_*.log` |
 | 2026-12-22 | P1-0.8 | `8cb07c1` (dirty) | rbac_red → rbac_green; RbacCapabilitySiteTest 10 | 0 | Capability khớp middleware; admin no-profile 404; policy update+create admin-only; single-site guard | `logs/checkpoint/p1/rbac_*.log` |
 | 2026-12-22 | P1-0.9 + review | `8cb07c1` (dirty) | full_backend_final.log 764 passed/6795 assertions; pint 52/52 | 0 | Ma trận quyền; review M1/M2/M3 + m1/m2 fixed; G1 ĐẠT | `logs/checkpoint/p1/gate1_summary.md` |
+| 2026-12-22 | P2-0.1 (C-05) | `ba19535` (dirty) | relay_red → relay_green (30 tests) | 0 | Relay OFF bảo đảm try/finally+retry+energized+shutdown; test_relay; dry-run | `logs/checkpoint/p2/relay_*.log` |
+| 2026-12-22 | P2-0.2 (C-06) | `ba19535` (dirty) | offline_red → offline_green; GateOfflineSyncContract 7 | 0 | truthful sync synced∪skipped; retry_count/backoff; 207/500; readers snapshot | `logs/checkpoint/p2/offline_*.log` |
+| 2026-12-22 | P2-0.3 (C-07) | `ba19535` (dirty) | offline one-shot/RSSI tests | 0 | one-shot EPC 30s; RSSI ≥ -80; EPC exact; bridge relay OFF | `logs/checkpoint/p2/offline_green.log` |
+| 2026-12-22 | P2-0.4 (C-08) | `ba19535` (dirty) | preflight_red → preflight_green (38 tests) | 0 | profile in/out; allowed types + /health; fail tags/readers; URL listen; live out 14/14 skip-reader | `logs/checkpoint/p2/preflight_*.log` |
+| 2026-12-22 | P2-0.5 (C-09) | `ba19535` (dirty) | ai_vision_red → ai_vision_green (178 OK) | 0 | consensus floor 0.78 + weighted; frame_key dedup; xoá high_conf_fast_trigger | `logs/checkpoint/p2/ai_vision_*.log` |
+| 2026-12-22 | P2-0.6 (C-10) | `ba19535` (dirty) | ai_safety_red → ai_safety_green (178 OK) | 0 | /snapshot ETag+ts, 503 offline; pipeline bỏ frame trùng/già; không clear làn khi offline | `logs/checkpoint/p2/ai_safety_*.log` |
+| 2026-12-22 | P2-0.7 (C-11) | `ba19535` (dirty) | GateSafetyPhase2Test 16 / full backend 801 | 0 | stale >30s → 409 rejected_stale, không triggerAutoOpen; offline accounting vẫn ghi | `logs/checkpoint/p2/backend_gate_*.log` |
+| 2026-12-22 | P2-0.8 (C-12) | `ba19535` (dirty) | GateHmacReplayTest 14; HMAC client tests | 0 | HMAC ts.nonce.raw_body; nonce replay 401; tolerance≤30s; per-device key; static off production; no X-Gate-Api-Key | `logs/checkpoint/p2/backend_gate_green.log` |
+| 2026-12-22 | P2-0.9 (C-13/C-14) | `ba19535` (dirty) | TestPhase2RetreatAndRemnant 4 | 0 | is_retreating dùng max_anchor_y; remnant overlap/trace, bỏ class+8s | `logs/checkpoint/p2/ai_vision_green.log` |
+| 2026-12-22 | P2-0.10 + 0.11 | `ba19535` (dirty) | full_backend_p2_final 801/6968; edge 148; harness All PASS | 0 | Monitor ack thật; driver typo fail; ROI fail-fast; 4xx DLQ+event_id; camera↔gate binding; tests | `logs/checkpoint/p2/gate2_summary.md` |
 
 ## Quyết định dừng/rẽ nhánh
 

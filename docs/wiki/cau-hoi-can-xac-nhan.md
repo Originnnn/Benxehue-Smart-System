@@ -186,7 +186,7 @@
 | # | Câu hỏi | Gợi ý từ code | Trang |
 | :--- | :--- | :--- | :--- |
 | C6.1 | Polygon 7 đỉnh trong `roi_config.json` có đúng góc đặt camera thực tế? | `roi_config.json:4-21` | [06](alpr/06-roi-two-zone.md) |
-| C6.2 | `high_conf_fast_trigger = 0.90` được dùng ở đâu? | Grep 2026-12-11: chỉ có ở `roi_zone.py:25,145`, `roi_config.json:24,52`, `test_alpr.py:954` — **không** nơi tiêu thụ trong pipeline | [06](alpr/06-roi-two-zone.md) |
+| C6.2 | `high_conf_fast_trigger = 0.90` được dùng ở đâu? | Grep 2026-12-11: chỉ có ở `roi_zone.py:25,145`, `roi_config.json:24,52`, `test_alpr.py:954` — **không** nơi tiêu thụ trong pipeline — **đã xoá 2026-12-22 (Phase 2)**: consensus cần ≥2 phiếu khác frame + sàn avg_conf 0.78 | [06](alpr/06-roi-two-zone.md) |
 | C6.3 | `require_forward_motion = true` có chặn nhầm xe buýt dừng lâu? | `roi_config.json:27,55` | [06](alpr/06-roi-two-zone.md) |
 | C6.4 | Vì sao `CAM_IN_01` dùng `0.034` còn `CAM_OUT_01` dùng `0.028`? | `roi_config.json:22,50` | [06](alpr/06-roi-two-zone.md) |
 | C6.5 | `roi_config.json` được vẽ trên độ phân giải nào? | Chưa ghi trong file | [06](alpr/06-roi-two-zone.md) |

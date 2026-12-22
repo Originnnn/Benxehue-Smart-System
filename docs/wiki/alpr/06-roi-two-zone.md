@@ -30,7 +30,6 @@ Thiếu nó: barie mở khi xe còn cách 20 m (nguy hiểm) hoặc chỉ đọc
 | `trigger_zone` | — | Polygon kích hoạt | `:22` |
 | `min_plate_width_ratio` | `0.028` | Tỷ lệ rộng biển tối thiểu | `:23` |
 | `min_plate_height_ratio` | `0.025` | Tỷ lệ cao biển tối thiểu | `:24` |
-| `high_conf_fast_trigger` | `0.90` | Ngưỡng conf để bỏ qua chờ | `:25` |
 | `reject_retreating` | `True` | Từ chối xe đang lùi | `:26` |
 | `retreat_margin_ratio` | `0.06` | Ngưỡng phát hiện lùi | `:27` |
 | `require_forward_motion` | `False` | Yêu cầu xe tiến | `:28` |
@@ -76,7 +75,6 @@ Biển 1 dòng dẹt (`aspect >= 2.2`) được hạ ngưỡng cao xuống 70% �
 | `trigger_zone` | 7 đỉnh | 7 đỉnh | `:13-21` / `:41-49` |
 | `min_plate_width_ratio` | `0.034` | `0.028` | `:22` / `:50` |
 | `min_plate_height_ratio` | `0.024` | `0.022` | `:23` / `:51` |
-| `high_conf_fast_trigger` | `0.90` | `0.90` | `:24` / `:52` |
 | `reject_retreating` | `true` | `true` | `:25` / `:53` |
 | `retreat_margin_ratio` | `0.06` | `0.06` | `:26` / `:54` |
 | `require_forward_motion` | `true` | `true` | `:27` / `:55` |
@@ -119,7 +117,6 @@ Làn VÀO có ngưỡng rộng biển cao hơn (`0.034` vs `0.028`) — camera v
 | Toạ độ gắn cứng theo khung hình | `roi_config.json` viết cho một độ phân giải cụ thể; đổi camera/độ phân giải phải vẽ lại | `roi_config.json:4-21`; `[CẦN XÁC NHẬN]` |
 | `require_forward_motion = true` | Xe buýt dừng chờ lâu tại trigger zone sẽ bị `stationary` → **không mở barie** | `roi_config.json:27,55`; `alpr_pipeline.py:201-206` |
 | `reject_retreating = true` | Xe lùi nhẹ để lấy lái có thể bị từ chối | `roi_config.json:25,53` |
-| `high_conf_fast_trigger` chưa dùng | Tham số có trong config (`roi_config.json:24,52`) và được nạp vào `GateZoneConfig` (`roi_zone.py:25,145`) nhưng **grep toàn `ai_service/` chỉ thấy 3 nơi**: định nghĩa, nạp, và test — **không** có nơi tiêu thụ trong `alpr_pipeline.py` | `roi_zone.py:25,145`; `roi_config.json:24,52`; grep 2026-12-11 |
 | `min_plate_width_ratio` làn VÀO cao hơn | Nếu camera vào đặt gần, biển nhỏ vẫn đủ; nhưng nếu đặt xa, biển nhỏ bị loại oan | `roi_config.json:22` |
 
 ---
@@ -141,7 +138,7 @@ Làn VÀO có ngưỡng rộng biển cao hơn (`0.034` vs `0.028`) — camera v
 ## 6. Giới hạn
 
 1. **Chưa xác nhận** polygon hiện tại có đúng với góc đặt camera thực tế tại bến hay không — cần ảnh chụp thực địa để đối chiếu. `[CẦN XÁC NHẬN]`
-2. **Đã xác nhận** `high_conf_fast_trigger` **không** được tiêu thụ trong `alpr_pipeline.py` (grep 2026-12-11) — tham số chết. `[CẦN XÁC NHẬN]` có chủ ý giữ lại hay bỏ.
+2. **Đã xử lý (Phase 2, 2026-12-22):** `high_conf_fast_trigger` là config chết → **đã xoá** khỏi `roi_zone.py` và `roi_config*.json`; không dùng fast-trigger 1 phiếu. Xem `logs/checkpoint/p2/ai_vision_decision.md`.
 3. **Chưa kiểm chứng** `require_forward_motion = true` có chặn nhầm xe buýt dừng lâu. `[CẦN XÁC NHẬN]`
 4. **Chưa có test** cho `point_in_polygon` fallback thuần Python. `[CẦN XÁC NHẬN]`
 5. **Chưa xác nhận** độ phân giải khung hình mà `roi_config.json` được vẽ trên. `[CẦN XÁC NHẬN]`
