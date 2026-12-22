@@ -477,14 +477,15 @@ if ($RunTests) {
     if (-not $aiRan) { $testWarnings += 'AI Service (unittest): không đọc được dòng Ran ... tests' }
     if ($aiCode -ne 0) { $testWarnings += "AI Service (unittest): FAIL (exit $aiCode)" }
 
-    # Edge đủ 6 module hiện hành (gồm test_edge_preflight_check — audit 12-22 phát hiện lệnh cũ thiếu module này).
+    # Edge đủ 7 module hiện hành (gồm test_edge_preflight_check — audit 12-22; test_ops_runtime — Phase 6 ops).
     $edgeModules = @(
         'scripts.test_rfid_driver_transport',
         'scripts.test_rfid_bridge_characterization',
         'scripts.test_rfid_acceptance',
         'scripts.test_http_relay_server',
         'scripts.test_review_alpr_dead_letters',
-        'scripts.test_edge_preflight_check'
+        'scripts.test_edge_preflight_check',
+        'scripts.test_ops_runtime'
     )
     $edgeOut = (& python -m unittest @edgeModules 2>&1 | Out-String)
     $edgeCode = $LASTEXITCODE
@@ -497,7 +498,7 @@ if ($RunTests) {
     $edgeState = if ($edgeCode -eq 0) { 'PASS' } else { 'FAIL' }
     $edgeCmd = 'python -m unittest ' + ($edgeModules -join ' ')
     $edgeSkipNote = if ($edgeSkipped -gt 0) { " ⚠️ **$edgeSkipped skipped**" } else { '' }
-    W "| Edge IoT (unittest, 6 module) | ``$edgeCmd`` | **$edgeState** — $edgeSummary (6 module)$edgeSkipNote |"
+    W "| Edge IoT (unittest, 7 module) | ``$edgeCmd`` | **$edgeState** — $edgeSummary (7 module)$edgeSkipNote |"
     if ($edgeSkipped -gt 0) { $skipWarnings += "Edge IoT (unittest): $edgeSkipped test bị skipped" }
     if (-not $edgeRan) { $testWarnings += 'Edge IoT (unittest): không đọc được dòng Ran ... tests' }
     if ($edgeCode -ne 0) { $testWarnings += "Edge IoT (unittest): FAIL (exit $edgeCode)" }

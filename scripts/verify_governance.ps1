@@ -113,7 +113,8 @@ $reportScript = [System.IO.File]::ReadAllText((Resolve-Path 'scripts/generate_re
 Check ($reportScript -match 'Working tree') 'generate_report: ghi trạng thái Working tree'
 Check ($reportScript -match "Filter 'bxh-\*'") 'generate_report: quét động chuyên gia bxh-*'
 Check ($reportScript -match 'git -C kiosk_rental status --porcelain') 'generate_report: đếm dirty cả submodule (root + kiosk_rental)'
-Check ($reportScript -match 'test_edge_preflight_check') 'generate_report: Edge đủ 6 module (gồm test_edge_preflight_check)'
+Check ($reportScript -match 'test_edge_preflight_check') 'generate_report: Edge đủ module edge_preflight_check'
+Check ($reportScript -match 'test_ops_runtime') 'generate_report: Edge đủ 7 module (gồm test_edge_preflight_check, test_ops_runtime)'
 Check ($reportScript -match 'skipped') 'generate_report: đọc + cảnh báo test bị skipped'
 Check ($reportScript -match 'holdout') 'generate_report: kiểm kê holdout 47 ảnh/17 xe từ manifest'
 Check ($reportScript -match 'Controller\.php') 'generate_report: loại base Controller khỏi đếm Controllers'
@@ -162,8 +163,8 @@ if ($staleHits.Count -gt 0) { foreach ($s in $staleHits) { Write-Host "    [STAL
 # 3b. Số liệu baseline CŨ không được quay lại trong tài liệu HIỆN HÀNH.
 #     (audit checkpoint / delivery lịch sử / archive / scratch KHÔNG bị check —
 #      giữ nguyên bằng chứng lịch sử.)
-#     LƯU Ý: Edge = 148 tests là số HỢP LỆ hiện hành → KHÔNG cấm bare '\b148\b';
-#     chỉ bắt cặp 'Mobile ... 148' / '148 ... Mobile'.
+#     LƯU Ý: Edge = 165 tests (7 module, Phase 6) là số HỢP LỆ hiện hành → KHÔNG cấm bare
+#     '\b165\b' / '\b148\b' (148 là baseline lịch sử); chỉ bắt cặp 'Mobile ... 148' / '148 ... Mobile'.
 # ---------------------------------------------------------------------------
 Write-Host ""
 Write-Host "[3b] Số liệu cũ (609 / 119.692 / 668 / 5.239 / 1.035) trong tài liệu hiện hành..." -ForegroundColor Yellow
@@ -209,7 +210,7 @@ foreach ($doc in $currentDocs) {
         }
     }
 }
-Check ($currentStaleHits.Count -eq 0) 'không còn số liệu cũ (609/119.692/668/5.239/1.035) trong tài liệu hiện hành (không cấm bare 148 — Edge=148 hợp lệ)'
+Check ($currentStaleHits.Count -eq 0) 'không còn số liệu cũ (609/119.692/668/5.239/1.035) trong tài liệu hiện hành (không cấm bare 148/165 — Edge hiện hành 165; 148 là baseline lịch sử)'
 if ($currentStaleHits.Count -gt 0) { foreach ($s in $currentStaleHits) { Write-Host "    [STALE] $s" -ForegroundColor Red } }
 
 # ---------------------------------------------------------------------------

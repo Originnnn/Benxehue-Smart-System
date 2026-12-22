@@ -5782,6 +5782,89 @@ class TestLanePresenceStateMachine(unittest.TestCase):
         self.assertFalse(cfg.is_vehicle_in_clearance_zone([0, 0, 20, 20], 1000, 1000))
 
 
+class TestPhase3HoldoutAccuracyRegression(unittest.TestCase):
+    """FR-P6-02.4 — khóa số holdout Phase 3: raw JSON + ngưỡng + SHA weights.
+
+    Chỉ đọc bằng chứng đã công bố (không chạy model, không cần thiết bị).
+    Nếu ai hạ metric/đổi protocol/đổi weights mà không cập nhật bằng chứng,
+    test này đỏ ngay.
+    """
+
+    ROOT = os.path.dirname(current_dir)
+    RAW_JSON = os.path.join(ROOT, "scripts", "ai_experiments", "results", "phase3", "holdout_best_hue_gate_onnx.json")
+    EVIDENCE_JSON = os.path.join(ROOT, "scripts", "ai_experiments", "results", "phase3", "evidence_summary.json")
+    ONNX_PATH = os.path.join(current_dir, "weights", "best_hue_gate.onnx")
+
+    MIN_MAP50 = 0.93
+    MIN_RECALL = 0.93
+    EXPECTED_ONNX_SHA = "9a0b63dbb1978b52c6b7dbeebd46e2f53e985099c7b1306efb25ba6a4ae598f5"
+
+    @classmethod
+    def setUpClass(cls):
+        if not os.path.isfile(cls.RAW_JSON):
+            raise AssertionError(
+                "Thiếu raw JSON holdout phase 3: %s — bằng chứng accuracy phải được commit trong repo." % cls.RAW_JSON
+            )
+
+    def _raw(self):
+        import json as _json
+        with open(self.RAW_JSON, encoding="utf-8") as fh:
+            return _json.load(fh)
+
+    def test_holdout_metrics_meet_published_floor(self):
+        metrics = self._raw()["metrics"]
+        self.assertGreaterEqual(
+            metrics["map50"], self.MIN_MAP50,
+            msg="mAP@0.5 holdout tụt dưới ngưỡng công bố 0.93: %r" % metrics["map50"],
+        )
+        self.assertGreaterEqual(
+            metrics["recall"], self.MIN_RECALL,
+            msg="Recall holdout tụt dưới ngưỡng công bố 0.93: %r" % metrics["recall"],
+        )
+        # precision/mAP50-95 cũng phải là số thật dương, không placeholder.
+        self.assertGreater(metrics["precision"], 0.0)
+        self.assertGreater(metrics["map50_95"], 0.0)
+        for name in ("precision", "recall", "map50", "map50_95"):
+            self.assertIsInstance(metrics[name], (int, float))
+
+    def test_weights_sha_matches_raw_json_and_disk(self):
+        import hashlib
+        raw = self._raw()
+        self.assertTrue(
+            os.path.isfile(self.ONNX_PATH),
+            "Thiếu weights %s — chạy `git lfs pull` (CI đã bật lfs:true)." % self.ONNX_PATH,
+        )
+        with open(self.ONNX_PATH, "rb") as fh:
+            disk_sha = hashlib.sha256(fh.read()).hexdigest()
+        self.assertEqual(raw["weights_sha256"], self.EXPECTED_ONNX_SHA)
+        self.assertEqual(disk_sha, raw["weights_sha256"], "SHA weights trên đĩa lệch raw JSON holdout")
+        self.assertEqual(disk_sha, self.EXPECTED_ONNX_SHA)
+        self.assertTrue(str(raw["weights"]).replace("\\", "/").endswith("ai_service/weights/best_hue_gate.onnx"))
+
+    def test_holdout_protocol_is_locked_to_eval_only_night_holdout(self):
+        raw = self._raw()
+        self.assertEqual(raw["split"], "val")
+        self.assertEqual(raw["conf"], 0.45)
+        self.assertEqual(raw["iou"], 0.5)
+        self.assertEqual(raw["classes"], {"0": "license_plate"})
+        self.assertEqual(raw["samples"]["images"], 47)
+        self.assertEqual(raw["samples"]["labels"], 47)
+        self.assertTrue(str(raw["dataset"]).replace("\\", "/").endswith("yolo_plate_crop_night_holdout/data.yaml"))
+        self.assertIn("timestamp", raw)
+
+    def test_evidence_summary_consistent_with_raw_holdout(self):
+        import json as _json
+        raw = self._raw()
+        with open(self.EVIDENCE_JSON, encoding="utf-8") as fh:
+            summary = _json.load(fh)
+        onnx = summary["holdout"]["onnx"]
+        self.assertTrue(summary["ok"])
+        self.assertEqual(onnx["weights_sha256"], raw["weights_sha256"])
+        self.assertEqual(onnx["metrics"]["map50"], raw["metrics"]["map50"])
+        self.assertEqual(onnx["metrics"]["recall"], raw["metrics"]["recall"])
+        self.assertEqual(onnx["samples"], raw["samples"]["images"])
+        self.assertTrue(onnx["match_expected"])
+
 
 if __name__ == "__main__":
     unittest.main()

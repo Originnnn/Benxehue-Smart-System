@@ -22,7 +22,7 @@ jobs:
 
   harness:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,10 +41,6 @@ jobs:
         working-directory: kiosk_rental
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      - name: Backend tests (harness)
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Backend
-
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -55,14 +51,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-train.txt
-
-      - name: AI tests (harness)
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service AI
-
-      - name: Edge tests (harness)
-        shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Edge
 
       - name: Setup Flutter 3.44.0
         uses: subosito/flutter-action@v2
@@ -75,6 +63,69 @@ jobs:
         working-directory: mobile_app
         run: flutter pub get
 
-      - name: Mobile tests (harness)
+      - name: Harness evidence regression tests (gate/parser/Archify verifier)
         shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Mobile
+        run: python -m unittest scripts.test_harness_evidence
+
+      - name: Archify evidence (repo fallback verifier; global CLI optional)
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service Archify -LogPath logs/harness/archify
+
+      - name: Harness All (Backend + Mobile + AI + Edge + Archify) with counts and logs
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/harness_check.ps1 -Service All -LogPath logs/harness/all
+
+      - name: Upload harness evidence (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: harness-evidence
+          path: logs/harness/
+          retention-days: 14
+          if-no-files-found: warn
+
+  coverage:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+
+      - name: 'Setup PHP 8.5 (coverage: pcov)'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: bcmath, ctype, curl, dom, fileinfo, gd, mbstring, openssl, pdo_sqlite, sqlite3, tokenizer, xml, zip, zlib
+          coverage: pcov
+          tools: composer:v2
+
+      - name: Install backend dependencies
+        working-directory: kiosk_rental
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Setup Python 3.12 (coverage threshold script)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run PHPUnit with PCOV coverage (clover)
+        working-directory: kiosk_rental
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path ..\logs\coverage | Out-Null
+          php -d memory_limit=1G -d pcov.enabled=1 vendor/bin/phpunit --coverage-clover=..\logs\coverage\coverage-clover.xml
+
+      - name: Enforce coverage floor (no regression vs baseline)
+        shell: powershell
+        run: python scripts/check_coverage_threshold.py --clover logs/coverage/coverage-clover.xml
+
+      - name: Upload coverage clover (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-clover
+          path: logs/coverage/coverage-clover.xml
+          retention-days: 14
+          if-no-files-found: warn
