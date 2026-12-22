@@ -27,7 +27,7 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
-> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md). Phase 3–7 chưa thực hiện.
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2**; Phase 3 **ĐẠT G3** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md), [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md). Phase 4–7 chưa thực hiện.
 
 ---
 
@@ -152,12 +152,12 @@
 
 ## Phase 3 — Dữ liệu, số liệu, tài liệu (P1)
 
-- [ ] **P3-0.1 — Sửa dataset leak:** rebuild split theo plate/source-vehicle group; loại ảnh trùng SHA/dHash; xử lý 3 ảnh `pos_` label rỗng; loại weather chưa label khỏi `data.yaml`; ghi `dataset_manifest` (day/night val hiện frame-level).
-- [ ] **P3-0.2 — Chạy lại đánh giá thật:** holdout + multiseed; lưu raw JSON + SHA weights; xác minh `training_metrics.json` provenance (model yolov8n.pt); một nguồn sự thật `AI_SERVICE_EVAL.md`.
-- [ ] **P3-0.3 — Dọn claim cũ:** rà toàn bộ docs còn ≥98–99.4%, "P98.6"…; viết lại theo holdout 93.50% mAP/recall 93.62% (47 ảnh/17 xe), 3-seed 87.80%±6.65; disclaimer cho docs tuần/plan.
-- [ ] **P3-0.4 — Đồng bộ số liệu báo cáo:** `PROJECT_STATUS`, luận văn/Chương 3, kịch bản, README dùng facts 12-22 (675/5.930/151/150/69); sửa `docs/04_API_Contract` thiếu API mới; `docs/02` Laravel 13; archive docs 01–03; thống nhất relay CH1/CH2; fix Archify 2 sơ đồ thiếu trace.
-- [ ] **P3-0.5 — Sửa `generate_report.ps1`:** đếm dirty cả submodule, LOC tách test/bench, bỏ base Controller, cột lệnh Edge đúng 5 module, timestamp end, skip warnings, đưa holdout 47 ảnh vào kiểm kê; regenerate facts.
-- [ ] **P3-0.6 — Cập nhật skill/quy định:** QA map bỏ "night 0 ảnh" lỗi thời; `mobile_app/AGENTS.md` rule 4 poll topup-orders (không wallet-status) + rule 6; `bxh-mobile-flutter` references 21 file/151 test; rules dùng link facts thay số.
+- [x] **P3-0.1 — Sửa dataset leak:** rebuild split theo plate/source-vehicle group; loại ảnh trùng SHA/dHash; xử lý 3 ảnh `pos_` label rỗng; loại weather chưa label khỏi `data.yaml`; ghi `dataset_manifest` (day/night val hiện frame-level).
+- [x] **P3-0.2 — Chạy lại đánh giá thật:** holdout + multiseed; lưu raw JSON + SHA weights; xác minh `training_metrics.json` provenance (model yolov8n.pt); một nguồn sự thật `AI_SERVICE_EVAL.md`.
+- [x] **P3-0.3 — Dọn claim cũ:** rà toàn bộ docs còn ≥98–99.4%, "P98.6"…; viết lại theo holdout 93.50% mAP/recall 93.62% (47 ảnh/17 xe), 3-seed 87.80%±6.65; disclaimer cho docs tuần/plan.
+- [x] **P3-0.4 — Đồng bộ số liệu báo cáo:** `PROJECT_STATUS`, luận văn/Chương 3, kịch bản, README dùng facts 12-22 (675/5.930/151/150/69); sửa `docs/04_API_Contract` thiếu API mới; `docs/02` Laravel 13; archive docs 01–03; thống nhất relay CH1/CH2; fix Archify 2 sơ đồ thiếu trace.
+- [x] **P3-0.5 — Sửa `generate_report.ps1`:** đếm dirty cả submodule, LOC tách test/bench, bỏ base Controller, cột lệnh Edge đúng 5 module, timestamp end, skip warnings, đưa holdout 47 ảnh vào kiểm kê; regenerate facts.
+- [x] **P3-0.6 — Cập nhật skill/quy định:** QA map bỏ "night 0 ảnh" lỗi thời; `mobile_app/AGENTS.md` rule 4 poll topup-orders (không wallet-status) + rule 6; `bxh-mobile-flutter` references 21 file/151 test; rules dùng link facts thay số.
 
 **Gate G3 — nghiệm thu:**
 
@@ -167,6 +167,17 @@
 | Số liệu trung thực | Log `evaluate.py` + SHA weights; bảng holdout/multiseed khớp raw JSON; grep claim cũ = 0 |
 | Tài liệu đồng bộ | `grep` không còn 609 / 119.692 / 668 / 5.239 / 148 trong docs hiện hành; `verify_governance.ps1` PASS (cập nhật check mới) |
 | Facts tái lập | `generate_report.ps1 -RunTests` exit 0; không còn "hue_gate_night_eval 0" gây hiểu nhầm; holdout được kiểm kê |
+
+### Kết quả G3 — 2026-12-22: **ĐẠT**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| Dataset không rò rỉ | PASS | legacy FAIL (sha 1 / dHash 1.732 / group 7.838) → canonical **0/0/0**, holdout cross 0; `data_leakage_after.log`, `data_leakage_audit_after.json` |
+| Số liệu trung thực | PASS | holdout ONNX 93.50% mAP / 93.62% recall / 100% P (47 ảnh/17 xe) khớp raw JSON + SHA; 3-seed 87.80%±6.65; claim cũ 0 |
+| Tài liệu đồng bộ | PASS | `verify_governance.ps1` PASS (block [3b] + 13 check mới); 12 file học thuật old numbers 55→0; Archify 15/15 trace |
+| Facts tái lập | PASS | `generate_report.ps1 -RunTests` exit 0 (188s) → facts 17:37:01: 801/6980, Mobile 151, AI 178, Edge 148, holdout 47/47/17 xe, skip 0 |
+
+**Residual:** val cũ day 91.11/night 96.39 không còn reportable (leaky); grouped val nhỏ (15/6) — chỉ holdout 47 ảnh độc lập; chưa audit lại dataset grouped ngoài repo; chưa regenerate DOCX/PDF; assertion dao động 6968↔6980. Chi tiết [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md).
 
 ---
 
@@ -262,6 +273,13 @@
 | 2026-12-22 | P2-0.8 (C-12) | `ba19535` (dirty) | GateHmacReplayTest 14; HMAC client tests | 0 | HMAC ts.nonce.raw_body; nonce replay 401; tolerance≤30s; per-device key; static off production; no X-Gate-Api-Key | `logs/checkpoint/p2/backend_gate_green.log` |
 | 2026-12-22 | P2-0.9 (C-13/C-14) | `ba19535` (dirty) | TestPhase2RetreatAndRemnant 4 | 0 | is_retreating dùng max_anchor_y; remnant overlap/trace, bỏ class+8s | `logs/checkpoint/p2/ai_vision_green.log` |
 | 2026-12-22 | P2-0.10 + 0.11 | `ba19535` (dirty) | full_backend_p2_final 801/6968; edge 148; harness All PASS | 0 | Monitor ack thật; driver typo fail; ROI fail-fast; 4xx DLQ+event_id; camera↔gate binding; tests | `logs/checkpoint/p2/gate2_summary.md` |
+| 2026-12-22 | P3-0.1 — dataset leak | `5b5f104` (dirty) | legacy FAIL → canonical 0/0/0; holdout cross 0 | 0 | audit/rebuild/grouped + manifest v2; 3 pos blank removed; weather 201 loại; holdout 47/17 | `logs/checkpoint/p3/data_leakage_*` |
+| 2026-12-22 | P3-0.2 — eval holdout/multiseed | `5b5f104` (dirty) | ONNX 93.50/93.62/100; 3-seed 87.80±6.65 | 0 | raw JSON + SHA weights; verify_ai_evidence_phase3 PASS; provenance yolov8n.pt = base | `scripts/ai_experiments/results/phase3/` |
+| 2026-12-22 | P3-0.3 — dọn claim cũ | `5b5f104` (dirty) | claim 55→0 (12 file) | 0 | holdout + 3-seed + disclaimer; audit/archive giữ lịch sử | `logs/checkpoint/p3/thesis_claim_scan_*` |
+| 2026-12-22 | P3-0.4 — đồng bộ docs | `5b5f104` (dirty) | 1278 test; 140.417 LOC; 236 route; Archify 15/15 | 0 | PROJECT_STATUS/README/ARCHITECTURE/API/Laravel13/archive/CH1–CH2 | `logs/checkpoint/p3/p3-ops_*` |
+| 2026-12-22 | P3-0.5 — report + facts | `5b5f104` (dirty) | -RunTests exit 0 (188s); facts 17:37:01 | 0 | dirty submodule, LOC tách, Controllers 46, Edge 6, end timestamp, skip, holdout | `logs/checkpoint/p3/report_*` |
+| 2026-12-22 | P3-0.6 — skill/quy định | `5b5f104` (dirty) | 25/25 assert PASS; 62/62 links | 0 | QA map holdout 47/17; mobile 24/151; topup-orders; TLS pin mọi host; facts links | `logs/checkpoint/p3/p3-skills_*` |
+| 2026-12-22 | G3 verify cuối | `5b5f104` (dirty) | governance PASS; harness All 5/5 PASS; diff-check 0 | 0 | 5 teammate + lead verification | `logs/checkpoint/p3/final_governance.log`, `p3-ops_harness_all_final.log` |
 
 ## Quyết định dừng/rẽ nhánh
 
