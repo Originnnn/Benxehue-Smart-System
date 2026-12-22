@@ -38,8 +38,23 @@ EXPECTED_GATES = ("validate", "deliver", "check", "browser-check")
 DEFAULT_MIN_DIAGRAMS = 15
 
 
+def _canonical_bytes(data: bytes) -> bytes:
+    """Chuẩn hoá CRLF → LF cho hash receipt.
+
+    Receipt Archify được tạo trên cây làm việc LF. Runner Windows mặc định
+    ``core.autocrlf=true`` có thể checkout JSON/HTML thành CRLF → hash thay đổi
+    dù nội dung không đổi. Hash chuẩn hoá theo LF để tái lập trên mọi checkout;
+    đây chỉ là khác biệt EOL, không nới lỏng nội dung.
+    """
+    return data.replace(b"\r\n", b"\n")
+
+
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(_canonical_bytes(path.read_bytes())).hexdigest()
+
+
+def canonical_size(path: Path) -> int:
+    return len(_canonical_bytes(path.read_bytes()))
 
 
 def _parent_dir_name(win_or_posix_path: str) -> str:
@@ -126,7 +141,7 @@ def verify_diagram(arch_dir: Path, root: Path, html: Path):
         actual_spec = sha256_file(candidate)
         if actual_spec != spec_sha:
             errors.append("candidate sha256 != finalize.specification.sha256")
-        if spec.get("bytes") is not None and spec.get("bytes") != candidate.stat().st_size:
+        if spec.get("bytes") is not None and spec.get("bytes") != canonical_size(candidate):
             errors.append("candidate bytes != finalize.specification.bytes")
         if (summary.get("specification") or {}).get("sha256") != spec_sha:
             errors.append("finalize-summary.specification.sha256 != finalize")
@@ -135,7 +150,7 @@ def verify_diagram(arch_dir: Path, root: Path, html: Path):
 
     # --- artifact hash chain: html == all four receipts --------------------
     actual_html = sha256_file(html)
-    html_bytes = html.stat().st_size
+    html_bytes = canonical_size(html)
     info["html_sha"] = actual_html
     for label, doc in (("finalize", finalize), ("finalize-summary", summary), ("delivery", delivery), ("browser-check", browser)):
         art = doc.get("artifact") or {}
