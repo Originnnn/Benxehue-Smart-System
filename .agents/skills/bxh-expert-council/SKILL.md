@@ -12,8 +12,8 @@ description: Use when the user asks to convene project experts, run a multi-doma
   - `bxh-edge-iot`: USB Relay CH340, `http_relay_server.py`, RFID bridge, SQLite offline resolver, NSSM & Docker (`scripts/`, `simulators/`, `deploy/`).
   - `bxh-mobile-flutter`: Flutter 3.44/Riverpod 3, điều hướng động theo RBAC, Sanctum token, VietQR/VETC trên mobile, nháp offline & auto-sync của nhân viên, FCM/deep link, QR scanner (`mobile_app/`).
   - `bxh-architect-domain`: Topology 4 service, ma trận auth liên service, ERD, ADR và trực quan hóa Archify (`.archify/`, `docs/architecture/`, `ARCHITECTURE.md`).
-  - `bxh-qa-auditor`: Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (382 PHP + 57 Flutter), CodeGraph index, load test & benchmark (`scripts/`).
-  - `bxh-ui-ux`: Token `app.css` (Emerald `#006C53`), `design-system/`, 64 view Blade + 4 component dùng chung, parity với `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y (`kiosk_rental/resources`, `mobile_app/lib/core/theme`).
+- `bxh-qa-auditor`: Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (số liệu: `docs/reports/PROJECT_FACTS.md`), CodeGraph index, load test & benchmark (`scripts/`).
+- `bxh-ui-ux`: Token `app.css` (Emerald `#006C53`), `design-system/`, toàn bộ view Blade + 4 component dùng chung, parity với `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y (`kiosk_rental/resources`, `mobile_app/lib/core/theme`).
 - **Kế hoạch mở rộng**: đã hoàn tất — không còn chuyên gia nào trong danh sách chờ. Chuyên gia mới (nếu cần) phải theo cùng khuôn 3 tệp: `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md`.
 
 ## 3 Chế độ Vận hành
@@ -24,14 +24,14 @@ description: Use when the user asks to convene project experts, run a multi-doma
 
 ### 2. Họp Hội đồng Song song (Audit / Phản biện / Đề xuất nâng cấp)
 Áp dụng khi người dùng yêu cầu rà soát toàn diện, góp ý kiến trúc hoặc đánh giá tính năng liên phân hệ (ví dụ: Camera ALPR → Laravel Webhook/Gate → Relay COM13):
-1. Gọi song song các subagent độc lập bằng `invoke_subagent` (`TypeName: "research"` cho audit chỉ đọc, mỗi subagent mang 1 `Role` chuyên gia cụ thể).
+1. Gọi song song các subagent độc lập bằng công cụ subagent của nền tảng đang chạy (DSH: `subagent`; IDE khác dùng tên tương đương, ví dụ `invoke_subagent`), mỗi subagent mang 1 vai trò chuyên gia cụ thể (audit chỉ đọc).
 2. Prompt bắt buộc mỗi subagent đọc `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md` của mình, sau đó đối chiếu trực tiếp mã nguồn thật trong phân hệ được giao.
 3. Điều phối viên tổng hợp thành 1 báo cáo duy nhất theo thứ tự:
    - **Critical** (rủi ro tiền, bảo mật, kẹt barie, sai biển số)
    - **Important** (lệch API contract, hiệu năng, thiếu test)
    - **Đề xuất cải tiến** (nâng độ tin cậy production)
    - **Xung đột liên phân hệ** (lệch port, auth header, CLI flags, schema giữa các service)
-4. **Dừng xác nhận trước khi sửa code**: Áp dụng mục ⑤ của `AGENTS.md` gốc (bật pop-up `ask_question` kèm gợi ý Model/Thinking Effort) để người dùng chọn hạng mục cần sửa.
+4. **Dừng xác nhận trước khi sửa code**: Áp dụng mục ⑤ của `AGENTS.md` gốc — trình bày phạm vi + rủi ro và hỏi bằng công cụ hỏi của nền tảng (DSH: `ask_user_question`) để người dùng chọn hạng mục cần sửa. Không có công cụ hỏi/headless: làm theo nhánh fallback của ⑤.
 
 ### 3. Nạp Lỗi Thực địa & Cập nhật Bản đồ
 - **Khi người dùng kể lỗi thực địa mới**: Định tuyến ghi vào mục `## Nhật ký Lỗi Thực địa (Đã ghi nhận)` trong `references/known-pitfalls.md` của đúng chuyên gia (dùng chuẩn 6 dòng `PITFALL-*-XX`, không bịa thêm chi tiết người dùng chưa nói).

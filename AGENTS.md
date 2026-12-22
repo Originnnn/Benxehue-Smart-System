@@ -3,6 +3,8 @@
 > **DÀNH CHO TẤT CẢ AI AGENTS (Antigravity, Claude Code, Cursor, Copilot...)**:  
 > Thư mục này là hệ sinh thái **Bến xe Thông minh & Quản trị Kiosk Thương mại** (`Kiosk_Rental_System`). Toàn bộ Agent khi làm việc trong dự án này **BẮT BUỘC ĐỌC VÀ TUÂN THỦ 100%** các quy chuẩn dưới đây trước khi thực hiện bất kỳ thay đổi nào.
 
+> **Thứ tự ưu tiên khi có xung đột:** chỉ đạo system/developer → yêu cầu trực tiếp của người dùng → `AGENTS.md` (gốc) → `AGENTS.md` cục bộ → skill → tài liệu tham khảo. Nếu hai nguồn ngang cấp mâu thuẫn: **dừng, nêu rõ xung đột + giả định**, không tự chọn ngầm.
+
 ---
 
 ## 0. TÔN CHỈ DỰ ÁN: MỤC TIÊU ỨNG DỤNG DOANH NGHIỆP THỰC TẾ (Enterprise-Grade Mission)
@@ -22,7 +24,7 @@
 
 Dự án là hệ thống kết nối đa nền tảng phục vụ quản lý bến xe hiện đại:
 1. **Backend & Web Portal (`kiosk_rental/`)**:
-   - Framework: **Laravel 11/13**, PHP 8.3+.
+   - Framework: **Laravel 13.x** (`laravel/framework` trong `composer.json`: `^13.8`), PHP 8.3+.
    - Frontend: Tailwind CSS 4, Alpine.js, Panzoom.js, Blade Templates.
    - Core Features: Quản lý mặt bằng Kiosk, Hợp đồng điện tử, Tính cước/Công nợ tự động, Cổng thanh toán VietQR & VETC, RESTful API Sanctum.
 2. **Mobile Application (`mobile_app/`)**:
@@ -46,6 +48,8 @@ So với quy trình website cũ (`benxehue.vn`), dự án này **LOẠI BỎ HO�
 ---
 
 ## 3. NGUYÊN TẮC CỐT LÕI BẮT BUỘC CHO AGENT
+
+> **Chuyên gia theo miền (bắt buộc kích hoạt):** `kiosk_rental/` → `bxh-backend-fintech`; `ai_service/` → `bxh-alpr-vision`; `scripts/`, `simulators/`, `deploy/` → `bxh-edge-iot`; `mobile_app/` → `bxh-mobile-flutter`; UI/design token → `bxh-ui-ux`; kiến trúc/ERD/Archify → `bxh-architect-domain`; harness/số liệu/QA → `bxh-qa-auditor`; điều phối hội đồng → `bxh-expert-council`. Danh mục: `.agents/README.md`.
 
 ### ① Nguyên tắc "Sửa tận gốc - Chấm dứt sửa lỗi lắt nhắt" (Root-Cause First & Zero Band-Aid)
 Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng phải tuân thủ:
@@ -101,9 +105,11 @@ Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng p
     node C:\Users\vohun\.gemini\config\skills\archify\bin\archify.mjs finalize <type> <candidate.json> <output.html> --quality showcase
     ```
 
-### ⑤ Nguyên tắc "Pop-up Xác nhận & Gợi ý Model / Thinking Effort Trước Khi Thực Thi" (Pre-Execution Model & Effort Advisory)
-* **Giới hạn kỹ thuật & Vai trò của Pop-up**: Agent **không thể tự đổi** Model hay Thinking Effort trên giao diện IDE của người dùng. Do đó, trước khi thực hiện bất kỳ yêu cầu thay đổi mã nguồn, chỉnh sửa cấu hình/CSDL hoặc can thiệp hệ thống nào, Agent **BẮT BUỘC** phải dừng lại ở bước chuẩn bị và bật pop-up xác nhận (sử dụng công cụ `ask_question` hoặc bước hỏi làm rõ tương tác nếu môi trường không có `ask_question`).
-* **Nội dung bắt buộc trong Pop-up / Gợi ý đi kèm**:
+### ⑤ Nguyên tắc "Xác nhận phạm vi & Gợi ý Model / Thinking Effort Trước Khi Thực Thi" (Pre-Execution Scope Confirmation & Effort Advisory)
+* **Xác nhận trước khi thay đổi**: Trước khi thay đổi mã nguồn/cấu hình/CSDL hoặc can thiệp hệ thống, Agent nêu phạm vi + bước chính + rủi ro và xin xác nhận bằng công cụ hỏi làm rõ của nền tảng đang chạy (DSH: `ask_user_question`). Chỉ được bỏ qua khi yêu cầu trực tiếp của người dùng đã nêu rõ hành động và phạm vi cho đúng gói việc này, hoặc khi chỉ đọc/giải thích.
+* **Phiên không có công cụ hỏi (headless/CI)**: không tự coi là đã được xác nhận. Nếu yêu cầu đã đủ rõ: nêu giả định trong câu trả lời rồi tiếp tục bằng phương án an toàn, đảo ngược được. Nếu chưa rõ: dừng lại, báo cáo điều cần xác nhận.
+* **Model / Thinking Effort**: Agent không thể tự đổi Model hay Thinking Effort trên giao diện IDE của người dùng; chỉ đề xuất khi nền tảng có selector. Không có selector thì bỏ qua, không chặn công việc.
+* **Nội dung gợi ý**:
   1. **Tóm tắt phạm vi thực thi**: Dự kiến tác động vào tầng/service nào (`kiosk_rental/`, `mobile_app/`, `ai_service/`, hay `docs/`) và các bước chính.
   2. **Đề xuất Model tier & Thinking Effort hợp lý** dựa trên bảng chuẩn sau để người dùng chủ động chỉnh lại thanh chọn (selector) trên UI trước khi bấm xác nhận:
 
@@ -113,9 +119,7 @@ Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng p
   | **Trung bình / Đa tệp** | **Standard / Pro** | `Medium` – `High` | Xây dựng CRUD Blade/API mới, nối API cho màn hình Flutter, viết Feature/Widget test, sửa bug 1-2 tầng. |
   | **Nặng / Chuyên sâu** | **Pro / Flagship** | `High` – `XHigh` | Bảo mật & Auth/RBAC, hạch toán VietQR/VETC & concurrency/locking, kiến trúc đa luồng AI Edge RTSP, audit toàn hệ thống. |
 
-* **Ngoại lệ (Không cần bật Pop-up)**:
-  - Các câu hỏi thuần túy chỉ đọc/giải thích (không sửa file, không can thiệp hệ thống).
-  - Người dùng đã trả lời xác nhận rõ ràng ở pop-up ngay trước đó cho cùng một gói công việc.
+* **Ngoại lệ (không cần hỏi lại)**: (a) câu hỏi thuần túy chỉ đọc/giải thích; (b) yêu cầu trực tiếp đã nêu rõ hành động + phạm vi cho đúng gói việc này; (c) phiên không có công cụ hỏi đã nêu ở trên.
 
 ### ⑥ Nguyên tắc "CodeGraph First" (Ưu tiên Đồ thị Tri thức trước khi Đọc/Grep)
 * **Bắt buộc**: Trước khi `Read`/`Grep` để tìm hiểu code, Agent **PHẢI** gọi `codegraph_explore` (MCP) hoặc `codegraph explore` (CLI) **một lần** với câu hỏi tự nhiên hoặc tên symbol/file cần tìm. Một call trả về source kèm số dòng + call path + blast radius, thay cho hàng chục lượt đọc file.
@@ -128,9 +132,17 @@ Mọi can thiệp mã nguồn khi sửa lỗi hoặc phát triển tính năng p
 
 ### ⑦ Nguyên tắc "Số liệu Báo cáo phải Đo được" (Measured-Facts-Only)
 * **Cấm viết tay số liệu** vào báo cáo/luận văn: số LOC, số test, số bảng CSDL, metrics mô hình, số ảnh dataset, phiên bản toolchain — tất cả phải lấy từ `docs/reports/PROJECT_FACTS.md` do `scripts/generate_report.ps1` sinh ra.
-* **Quy trình**: chạy `powershell ./scripts/generate_report.ps1 -RunTests` → trích số từ tệp sinh ra → ghi kèm mốc thời gian và commit HEAD.
+* **Quy trình**: chạy `powershell ./scripts/generate_report.ps1 -RunTests` → trích số từ tệp sinh ra → ghi kèm mốc thời gian, `HEAD lúc đo` và `Working tree` (số thay đổi). Nếu working tree dirty, số liệu chỉ đại diện trạng thái đó — **không được ghi “khớp commit HEAD”**; sau khi commit hoặc sửa tiếp phải sinh lại.
 * **Không sửa tay** tệp trong `docs/reports/` — mọi chỉnh sửa sẽ bị ghi đè ở lần sinh kế tiếp. Nếu cần thêm chỉ số, sửa script.
 * **Phân biệt rõ hai loại tài liệu**: `docs/reports/` là **số đo máy sinh** (tự cập nhật); `PROJECT_STATUS.md` / `ARCHITECTURE.md` là **phân tích do người/agent viết** (có chủ kiến, cần cập nhật thủ công). Không trộn lẫn.
+
+### ⑧ Nguyên tắc "Karpathy: Nghĩ trước – Tối giản – Phẫu thuật – Kiểm chứng" (Karpathy Coding Discipline)
+* **Vai trò**: bốn thói quen giảm lỗi LLM, **bổ trợ** cho ①–⑦ (không thay thế). Khi xung đột, quy chuẩn dự án (bảo mật, bằng chứng ③, số liệu đo được ⑦, kiến trúc ④) được ưu tiên. Nguồn cảm hứng: [`multica-ai/andrej-karpathy-skills`](https://github.com/multica-ai/andrej-karpathy-skills) (commit `2c60614`), biên soạn lại cho dự án này.
+* **1. Nghĩ trước khi code (Think Before Coding)**: Nêu giả định, phạm vi, tiêu chí hoàn thành và cách kiểm chứng trước khi sửa. Nếu có ≥ 2 cách hiểu làm đổi hành vi/API/schema, hỏi người dùng bằng công cụ hỏi làm rõ (nếu có). Phiên không hỏi được (headless/CI): ghi rõ giả định, chọn phương án an toàn và đảo ngược được. Thấy cách đơn giản hơn thì nói rõ đánh đổi.
+* **2. Tối giản trước (Simplicity First)**: Không thêm tính năng, abstraction, config hay wrapper cho nhu cầu chưa có; thử thách bằng câu "senior engineer có thấy phức tạp không?". Không tối giản tới mức bỏ validate ở biên tin cậy hoặc bỏ xử lý lỗi mà ①/② yêu cầu.
+* **3. Sửa phẫu thuật (Surgical Changes)**: Không refactor, đổi format/comment/style ở file lân cận; bám convention hiện hữu. Chỉ xóa import/biến/hàm do chính thay đổi của mình làm mồ côi; dead code lạ thì ghi nhận, không tự xóa. Ngoại lệ bắt buộc: test, bằng chứng và sơ đồ theo quy chuẩn dự án.
+* **4. Mục tiêu kiểm chứng (Goal-Driven Execution)**: Biến yêu cầu thành tiêu chí verify được ("viết test đỏ tái hiện lỗi → sửa → test xanh → chạy hồi quy"); task nhiều bước thì nêu plan `1. [bước] → verify: [check]`. Test xanh chưa đủ — vẫn phải test-drive theo ② và dẫn bằng chứng theo ③.
+* **Tự kiểm trước khi bàn giao**: (a) mỗi thay đổi có truy vết về yêu cầu? (b) có thể làm đơn giản hơn không? (c) đã có bằng chứng kiểm chứng chưa?
 
 ---
 
@@ -140,8 +152,8 @@ Mỗi khi nhận một yêu cầu kỹ thuật từ người dùng, Agent phải
 
 ```
 ┌─────────────────────────────────┐
-│ Bước 1: Làm rõ, Gợi ý Model &   │  -> Xác định phạm vi, Data Flow, Edge cases;
-│          Pop-up Xác nhận        │     gợi ý Model/Thinking Effort & đợi xác nhận.
+│ Bước 1: Làm rõ phạm vi & xác   │  -> Xác định phạm vi, Data Flow, Edge cases;
+│          nhận (nếu cần)        │     gợi ý Model/Thinking Effort (nếu UI có).
 └────────────────┬────────────────┘
                  │
                  ▼
@@ -173,16 +185,37 @@ Mỗi khi nhận một yêu cầu kỹ thuật từ người dùng, Agent phải
 | **Kiểm tra riêng Backend (Laravel)** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Backend` |
 | **Kiểm tra riêng Mobile (Flutter)** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Mobile` |
 | **Kiểm tra riêng AI Vision Service** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service AI` |
+| **Kiểm tra riêng Edge IoT (RFID/Relay/ALPR dead-letter)** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Edge` |
 | **Kiểm tra tính sẵn sàng Archify** | `.` (Gốc) | `powershell ./scripts/harness_check.ps1 -Service Archify` |
+| **Kiểm tra quy trình/quy định (governance gate)** | `.` (Gốc) | `powershell ./scripts/verify_governance.ps1` |
 | **Tra cứu code bằng CodeGraph (ưu tiên trước Read/Grep)** | `.` (Gốc) | `codegraph explore "<query>" --path "C:\Users\vohun\OneDrive\Máy tính\BenxeHue\Kiosk_Rental_System"` |
 | **Xem trạng thái index CodeGraph** | `.` (Gốc) | `codegraph status` |
 | **Sinh báo cáo số liệu đo được (cho luận văn/báo cáo)** | `.` (Gốc) | `powershell ./scripts/generate_report.ps1` |
 | **Sinh báo cáo kèm chạy test thật (~3 phút)** | `.` (Gốc) | `powershell ./scripts/generate_report.ps1 -RunTests` |
 | **Chạy toàn bộ test Backend** | `kiosk_rental/` | `php artisan test` |
-| **Chạy test 1 file cụ thể** | `kiosk_rental/` | `php artisan test tests/Feature/ContractTest.php` |
+| **Chạy test 1 file cụ thể** | `kiosk_rental/` | `php artisan test tests/Feature/MobileP1ContractTest.php` |
 | **Kiểm tra cú pháp code PHP** | `kiosk_rental/` | `./vendor/bin/pint --test` |
 | **Kiểm tra trạng thái CSDL** | `kiosk_rental/` | `php artisan migrate:status` |
 | **Kiểm tra tĩnh Mobile App** | `mobile_app/` | `flutter analyze` |
 | **Chạy unit/widget test Mobile**| `mobile_app/` | `flutter test` |
 | **Chạy test AI Service**| `ai_service/` | `python -m unittest test_alpr.py` |
-| **Build thử bản Mobile Release**| `mobile_app/` | `flutter build apk --debug` (hoặc `--release`) |
+| **Build thử bản Mobile (debug)**| `mobile_app/` | `flutter build apk --debug` (release: `flutter build apk --release`) |
+
+---
+
+## 6. KỶ LUẬT GIT, BẢO MẬT & BẰNG CHỨNG (bổ sung sau audit 2026-12-22)
+
+### 6.1. Git & phạm vi
+* Trước khi sửa: chạy `git status --short`, không ghi đè thay đổi lạ; chỉ chạm file thuộc phạm vi đã nêu. `kiosk_rental/` là submodule — kiểm tra cả `git -C kiosk_rental status --short`.
+* Không `git commit`, `git push`, `git reset --hard`, `git checkout --`, `git clean` nếu người dùng chưa yêu cầu rõ. Không stage/commit file ngoài phạm vi. Kết thúc phải chạy `git diff --check`; không để file tạm/rác trong repo.
+### 6.2. Secrets & dữ liệu cá nhân
+* Không in/ghi log/chat/commit `.env`, API key, HMAC secret, token; không đưa dữ liệu biển số/SĐT/CCCD chưa che vào bằng chứng. Nếu lỡ lộ: dừng, báo người dùng và thu hồi theo quy trình.
+### 6.3. Đa agent
+* Ghi rõ file/skill đang sửa. Thấy thay đổi bất thường ngoài phạm vi do người/agent khác: giữ nguyên, báo cáo — không tự revert.
+### 6.4. Bằng chứng
+* Báo cáo hoàn tất phải ghi: lệnh đã chạy, exit code, kết quả tóm tắt, thời điểm, `HEAD` + `Working tree` (dirty/clean), file đã đổi. Phải chạy lại kiểm chứng sau lần sửa cuối; bằng chứng cũ không tính. Log trong `/logs/` (gitignored) — trích kết quả kèm lệnh để tái lập.
+### 6.5. Quy mô thay đổi (tránh quy trình hình thức)
+* Docs/typo thuần: `git diff --check` + rà link/số liệu; không bắt buộc harness. Code/config/schema/CSDL: bắt buộc test liên quan + harness. Schema/API/auth/payment: thêm test hồi quy + Archify theo ④.
+* Khi đổi API/schema/port/CLI/env: cập nhật `AGENTS.md` cục bộ/skill và sơ đồ liên quan; sinh lại `PROJECT_FACTS.md` nếu số liệu thay đổi.
+### 6.6. Quản trị chính tài liệu quy định
+* `AGENTS.md` là nguồn quy định gốc. **Không chép số liệu đo vào văn bản quy định** — dẫn chiếu `docs/reports/PROJECT_FACTS.md`. Khi sửa quy định: chạy `powershell ./scripts/verify_governance.ps1` và báo kết quả.

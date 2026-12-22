@@ -1,5 +1,7 @@
 # UI Design Guidelines
 
+> ⚠️ Bản cũ (2026-07-17). Nguồn hiện hành cho UI/design tokens: skill `.agents/skills/bxh-ui-ux/SKILL.md` và `references/codebase-map.md`; màu primary hiện tại là Emerald `#006C53`.
+
 ## 1. Mục tiêu giao diện
 Giao diện cần rõ ràng, chuyên nghiệp, thiên về vận hành nghiệp vụ, ưu tiên đọc nhanh dữ liệu, thao tác ít bước và phù hợp với lãnh đạo, nhân viên vận hành lẫn khách hàng public.
 

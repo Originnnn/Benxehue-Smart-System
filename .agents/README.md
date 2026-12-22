@@ -17,8 +17,8 @@ Bộ chuyên gia nắm bản đồ codebase thật, quy tắc bất biến và s
 * **`bxh-edge-iot`** ([SKILL.md](./skills/bxh-edge-iot/SKILL.md) | [codebase-map](./skills/bxh-edge-iot/references/codebase-map.md) | [known-pitfalls](./skills/bxh-edge-iot/references/known-pitfalls.md)): USB Relay CH340, `http_relay_server.py`, UHF RFID bridge, `edge_offline_resolver.py`, NSSM & Docker.
 * **`bxh-mobile-flutter`** ([SKILL.md](./skills/bxh-mobile-flutter/SKILL.md) | [codebase-map](./skills/bxh-mobile-flutter/references/codebase-map.md) | [known-pitfalls](./skills/bxh-mobile-flutter/references/known-pitfalls.md)): Flutter 3.44/Riverpod 3, điều hướng động theo RBAC, Sanctum token, VietQR/VETC trên mobile, nháp offline & auto-sync, FCM/deep link, QR scanner.
 * **`bxh-architect-domain`** ([SKILL.md](./skills/bxh-architect-domain/SKILL.md) | [codebase-map](./skills/bxh-architect-domain/references/codebase-map.md) | [known-pitfalls](./skills/bxh-architect-domain/references/known-pitfalls.md)): Topology 4 service, ma trận auth liên service, ERD, ADR và trực quan hóa Archify (`.archify/`, `docs/architecture/`).
-* **`bxh-qa-auditor`** ([SKILL.md](./skills/bxh-qa-auditor/SKILL.md) | [codebase-map](./skills/bxh-qa-auditor/references/codebase-map.md) | [known-pitfalls](./skills/bxh-qa-auditor/references/known-pitfalls.md)): Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (382 PHP + 57 Flutter), CodeGraph index, load test & benchmark.
-* **`bxh-ui-ux`** ([SKILL.md](./skills/bxh-ui-ux/SKILL.md) | [codebase-map](./skills/bxh-ui-ux/references/codebase-map.md) | [known-pitfalls](./skills/bxh-ui-ux/references/known-pitfalls.md)): Token `app.css` (Emerald `#006C53`), `design-system/`, 64 view Blade + 4 component dùng chung, parity `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y.
+* **`bxh-qa-auditor`** ([SKILL.md](./skills/bxh-qa-auditor/SKILL.md) | [codebase-map](./skills/bxh-qa-auditor/references/codebase-map.md) | [known-pitfalls](./skills/bxh-qa-auditor/references/known-pitfalls.md)): Unified harness, `PROJECT_FACTS.md`, kiểm kê & sức khỏe test suites (số liệu: `docs/reports/PROJECT_FACTS.md`), CodeGraph index, load test & benchmark.
+* **`bxh-ui-ux`** ([SKILL.md](./skills/bxh-ui-ux/SKILL.md) | [codebase-map](./skills/bxh-ui-ux/references/codebase-map.md) | [known-pitfalls](./skills/bxh-ui-ux/references/known-pitfalls.md)): Token `app.css` (Emerald `#006C53`), `design-system/`, toàn bộ view Blade + 4 component dùng chung, parity `app_theme.dart`, tiếng Việt/touch target/kiosk/a11y.
 
 ### Quy chuẩn Cục bộ Tự động Kích hoạt (`AGENTS.md`)
 * [kiosk_rental/AGENTS.md](../kiosk_rental/AGENTS.md) · [ai_service/AGENTS.md](../ai_service/AGENTS.md) · [scripts/AGENTS.md](../scripts/AGENTS.md)
@@ -38,7 +38,7 @@ Index đã dựng sẵn tại `.codegraph/` (không commit — mỗi máy tự b
 * *"Nạp lỗi thực địa mới cho chuyên gia `bxh-edge-iot`: khi mất mạng thì barie xử lý như sau..."*
 
 ### Lộ trình Mở rộng
-* Đã hoàn tất Giai đoạn 1 & 2: đủ **6 chuyên gia**. Chuyên gia mới (nếu cần) phải theo cùng khuôn 3 tệp: `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md`, kèm một dòng trong `bxh-expert-council`.
+* Đã hoàn tất Giai đoạn 1 & 2: đủ **7 chuyên gia**. Chuyên gia mới (nếu cần) phải theo cùng khuôn 3 tệp: `SKILL.md` + `references/codebase-map.md` + `references/known-pitfalls.md`, kèm một dòng trong `bxh-expert-council` và bảng theo dõi trong `scripts/generate_report.ps1`.
 
 ---
 
@@ -64,7 +64,7 @@ Index đã dựng sẵn tại `.codegraph/` (không commit — mỗi máy tự b
 
 ### 🧪 Kỹ thuật & Kiểm thử (Testing & Debugging)
 * **`test-driven-development` (TDD)**: Cưỡng chế quy trình Red-Green-Refactor. Trong dự án này, áp dụng trực tiếp với **PHPUnit** trong `kiosk_rental` (`php artisan test`).
-* **`systematic-debugging` & `root-cause-tracing`**: Tìm nguyên nhân gốc rễ 4 bước cho các lỗi thanh toán (VietQR), webhook và camera event. Không sửa chắp vá bề mặt.
+* **`systematic-debugging`** (kèm quy trình root-cause 4 tầng ở mục ① `AGENTS.md`): Tìm nguyên nhân gốc rễ các lỗi thanh toán (VietQR), webhook và camera event. Không sửa chắp vá bề mặt.
 
 ### 🔍 Đánh giá & Bàn giao (Review & Verification)
 * **`requesting-code-review` & `receiving-code-review`**: Tách biệt vai trò Author và Reviewer (Critical, Important, Minor).

@@ -27,7 +27,7 @@ Phụ trách toàn bộ pipeline nhận diện phương tiện và biển số x
 - **Chuẩn Thông tư 24/2023/TT-BCA**: `PlateParser` cấm chữ cái `I, O, Q, J, W`, kiểm tra `VALID_PROVINCE_CODES`, loại dấu chấm lửng/logo xe (`THACO`, `mobihome`), bảo toàn phân biệt chữ↔chữ ở khâu dedup (`75C` ≠ `75D`).
 - **Two-Zone & Anti-Tailgating**: Không phá vỡ phân biệt `detection_roi` vs `trigger_zone`, `reject_retreating`, `require_forward_motion`, và theo dõi xe không thấy biển (`all_vehicles`) để bắt bám đuôi.
 - **Best-Frame & OCR Đa lượt**: Chọn frame nét chuẩn hóa `160x64` Laplacian; giữ chiến lược clean-first + `reduce_headlight_glare()` + thử `padded_crop` 6%; bỏ qua crop mờ/quá nhỏ đúng ngưỡng.
-- **Độ bền Edge**: `device_utils.py` tự fallback CPU nếu DirectML/CUDA lỗi; giữ hàng đợi SQLite `edge_offline_alpr.db` (flush 15s) và chữ ký HMAC `X-Gate-Signature`.
+- **Độ bền Edge**: `device_utils.py` tự fallback CPU nếu DirectML/CUDA lỗi; giữ hàng đợi SQLite `ai_service/data/offline_queue/edge_offline_alpr_<camera_code>.db` (mặc định, `ALPR_OFFLINE_DB_DIR` ghi đè) và chữ ký HMAC `X-Gate-Signature`.
 
 ## Lệnh kiểm chứng nhanh
 - Harness AI: `powershell ./scripts/harness_check.ps1 -Service AI`

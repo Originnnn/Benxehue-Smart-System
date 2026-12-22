@@ -1,0 +1,14 @@
+name: Governance Gate
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  governance:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify governance files and invariants
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/verify_governance.ps1

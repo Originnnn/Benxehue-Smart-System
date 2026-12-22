@@ -1,0 +1,205 @@
+# Kế hoạch khắc phục toàn diện Kiosk_Rental_System — từ audit 2026-12-22
+
+> **Nguồn phát hiện:** [2026-12-22-full-project-audit-checkpoint.md](../reports/2026-12-22-full-project-audit-checkpoint.md)
+> **Baseline:** root `5d5fda9`; submodule `kiosk_rental@90fc02e` (gitlink đang lệch `55adf59`); root dirty 259 mục + submodule 150 mục.
+> **Số đo 12-22 12:04:58:** Backend 675 passed / 5.930 assertions · Mobile 151 · AI 150 · Edge 69.
+> **Mục tiêu:** đưa dự án từ trạng thái audit "GO-LIVE ĐỎ / BÁO CÁO VÀNG" sang phạm vi có thể bảo vệ + (nếu đủ thời gian) go-live có bằng chứng.
+
+## Quy tắc sử dụng checklist
+
+- Mỗi ô `- [ ]` chỉ được đổi thành `- [x]` khi hội đủ **3 điều**: (1) code/config đã sửa; (2) có **test hồi quy đỏ→xanh** (hoặc test vận hành tái hiện được nếu là phần cứng); (3) có **bằng chứng lưu lại** (lệnh, exit code, tóm tắt, thời điểm, HEAD, `git status`, đường dẫn log).
+- Không tick khi "chạy tay thấy được" mà không có test; không tick "một nửa"; không xoá mục khỏi kế hoạch — nếu bỏ phạm vi thì ghi `~~...~~ — DEFERRED (lý do, ngày, người chốt)`.
+- Không chuyển phase khi gate của phase trước chưa đạt. Nếu trượt gate: ghi blocker ngay bên dưới gate đó và dừng việc phát sinh code mới.
+- Mỗi bằng chứng nên nằm ở `logs/checkpoint/<phase>/<item>.log` (gitignored) và được trích 1 dòng vào mục "Nhật ký tiến độ" cuối tài liệu này.
+
+## Bảng tiến độ tổng
+
+| Phase | Nội dung | Ưu tiên | Ước lượng | Gate |
+|---|---|---|---:|---|
+| 0 | Khoá an toàn & tái lập baseline | P0 | 0.5–1 ngày | G0 |
+| 1 | Phân quyền & đường tiền | P0 | 1.5–2.5 ngày | G1 |
+| 2 | An toàn cổng, offline & AI | P0 | 2–3 ngày | G2 |
+| 3 | Dữ liệu, số liệu, tài liệu | P1 | 1–2 ngày | G3 |
+| 4 | Mobile | P1 | 1–2 ngày | G4 |
+| 5 | UI/UX & accessibility | P1 | 1–2 ngày | G5 |
+| 6 | QA, CI, triển khai | P1 | 1–2 ngày | G6 |
+| 7 | Nghiệm thu thực địa & chốt báo cáo | P0 (ngoài code) | chờ thực địa | G7 |
+
+**Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
+
+---
+
+## Phase 0 — Khoá an toàn & tái lập baseline (P0)
+
+**Mục tiêu:** không còn secret đã lộ; clean clone tái lập được số test; chốt trạng thái an toàn mặc định để không kích hoạt nguy hiểm khi sửa.
+
+- [ ] **P0-0.1 — Rotate 2 khoá đã lộ trong tool output phiên audit:** `GATE_DEVICE_API_KEY`, `GATE_BARRIER_RELAY_TOKEN`. Cập nhật Laravel + edge/NSSM khớp nhau, `php artisan config:clear`, xác nhận khoá cũ bị từ chối. Ghi lại biên bản rotate (không ghi giá trị khoá).
+- [ ] **P0-0.2 — Chốt baseline Git:** commit theo nhóm nhỏ, không gom 259 mục: (a) 36 file staged governance+audit; (b) submodule `kiosk_rental` hiện tại + bump gitlink root khớp HEAD submodule; (c) các thay đổi nghiệp vụ đang dirty phải được rà/soát từng nhóm trước khi commit. Không commit `.env`, log, DB, weights binary thô.
+- [ ] **P0-0.3 — Làm clean clone thật sự tái lập:** bổ sung tài nguyên AI (weights/datasets) qua Git LFS/release nội bộ kèm SHA-256, hoặc test skip có marker + ghi hạn chế. Sửa `.github/workflows/governance.yml` thêm `submodules: recursive`; thêm job chạy harness (tối thiểu Backend+Mobile+AI+Edge nếu runner đủ điều kiện).
+- [ ] **P0-0.4 — Xác nhận cờ an toàn đang đúng mặc định:** `GATE_AUTO_CLOSE_ENABLED=false`, `RELAY_ALLOW_AUTODETECT=0`, `RELAY_ALLOW_UNAUTHENTICATED=0`, `RELAY_ALLOWED_GATE_TYPES` = hiện trạng out-only, `ALPR_ALLOW_MOCK=0`. Chụp lại `.env.example` khớp (không có secret).
+- [ ] **P0-0.5 — Tạo evidence log & nhật ký tiến độ** `logs/checkpoint/` + điền mục "Nhật ký tiến độ" cuối file này.
+
+**Gate G0 — nghiệm thu:**
+
+| Tiêu chí | Bằng chứng bắt buộc |
+|---|---|
+| Không còn secret đã lộ | Biên bản rotate; `git grep -n "GATE_DEVICE_API_KEY="` không có giá trị; test/key cũ trả 401; timestamp |
+| Clean clone chạy lại được | Log `powershell ./scripts/harness_check.ps1 -Service All` → **exit 0, 5/5 PASS** (Backend, Mobile, AI, Edge, Archify); số case khớp facts; HEAD clean |
+| Gitlink đúng | `git ls-tree HEAD kiosk_rental` == `git -C kiosk_rental rev-parse HEAD`; `git status --porcelain` sạch (sau merge) |
+| CI thực sự chạy | GitHub Actions run `success` trên commit baseline; tải log về `logs/checkpoint/p0/` |
+| Cờ an toàn | output kiểm `.env`/config (không lộ secret) đúng mặc định; `php artisan about`/config check |
+
+---
+
+## Phase 1 — Phân quyền & đường tiền (P0)
+
+**Mục tiêu:** không còn đường nào để staff/customer tự quyết số tiền, gạch nợ, tạo hóa đơn sai; tiền nạp lạc được xử lý có sổ; audit không đè giao dịch.
+
+- [ ] **P1-0.1 (C-01) — Chặn staff mobile meter reset + tiêm max_index:** đưa logic hóa đơn điện nước về một `UtilityBillingService` dùng chung web/mobile; reset/override chỉ admin; validate `max_index > old`, `≤ 999.999`, contract phải `active`, bắt buộc lý do + audit `utility_meter_reset`.
+- [ ] **P1-0.2 (C-02) — Chặn staff collectFine & sửa `fine_amount`:** Policy/Gate admin-only cho `collectFine`; staff mobile luôn dùng `catalog.base_fine`; chặn cả web `PaymentController` và API payment nếu schedule là kỳ phạt; audit mọi override. Sửa test `PackageAPaymentCoreTest.php:684-716` đang khoá hành vi sai thành test 403.
+- [ ] **P1-0.3 (C-03) — Workflow xử lý topup `review`:** màn/lệnh admin liệt kê order/bank_ipn ở trạng thái review (expired, amount mismatch, IPN lần 2), hành động "ghi có bù"/"từ chối & hoàn" có audit + idempotent; grace window IPN muộn.
+- [ ] **P1-0.4 (C-04) — `kiosk:daily-audit` race:** update có điều kiện trạng thái + transaction/lock từng dòng; không đè `paid`/`cancelled`; dùng `KioskStatusService`.
+- [ ] **P1-0.5 — Ownership Customer thống nhất:** `customers.user_id` unique + backfill/link khi admin tạo user; bỏ fallback email/phone trong `resolveCustomer`/`CheckAccountStatus`/feedback; test trùng email/phone + user admin-tạo gửi feedback.
+- [ ] **P1-0.6 — IPN & sổ phụ:** lưu mọi IPN đã xác thực vào inbox trước khi phân nhánh (unmatched/underpaid/mismatch/duplicate); sửa parse `UB-/HD-/BB-...`; IPN thứ 2 cho violation đã paid tạo PaymentTransaction/GatePaymentException + audit; báo cáo doanh thu không đếm phạt hai kỳ (`resolved_at`/`updated_at`), tách overpayment.
+- [ ] **P1-0.7 — Offline exempt + storeUtilityBill race:** bổ sung nhánh `STATUS_EXEMPT` đóng phiên `exempted`; `storeUtilityBill` dùng transaction/lock/contract active, sinh `UB-...` an toàn, validate `billing_month` required.
+- [ ] **P1-0.8 — RBAC thống nhất capability & site:** `can_access_merchant` khớp middleware; bỏ fallback admin lấy customer đầu tiên; thêm policy cho site/kiosk (tối thiểu ghi rõ không hỗ trợ đa bến + test cross-site 403); rà quyền staff sửa giá/điều khoản/terminate.
+- [ ] **P1-0.9 — Bộ test ma trận quyền × endpoint:** staff 403 với collectFine/meter reset/override; admin được phép; customer/merchant ownership; ghi test names + evidence.
+
+**Gate G1 — nghiệm thu:**
+
+| Tiêu chí | Bằng chứng bắt buộc |
+|---|---|
+| Không còn bypass đường tiền | Output các test hồi quy mới (đỏ trước, xanh sau) cho từng C-01→C-04; ví dụ tên test + `PASS` |
+| Full backend xanh | `cd kiosk_rental && php artisan test` → 100% PASS, không skip mới; lưu log + số assertions |
+| Không phá web | `php artisan test --filter=UtilityBillTest` + `PackageAPaymentCoreTest` PASS; `./vendor/bin/pint --test <file đã sửa>` PASS |
+| Không còn fallback ownership | grep không còn `where('email')->first()` / `where('phone')->first()` trong ownership; test trùng dữ liệu |
+| Sổ tiền khớp | test topup review ghi có đúng 1 lần; test audit race; test doanh thu không đếm trùng |
+
+---
+
+## Phase 2 — An toàn cổng, offline & AI (P0)
+
+**Mục tiêu:** barie không kẹt/mở nhầm; event không mất; AI không chốt biển bằng 2 phiếu yếu/frame trùng; HMAC thực sự chống replay.
+
+- [ ] **P2-0.1 (C-05) — Relay ON phải có OFF bảo đảm:** `try/finally` gửi OFF + retry/timeout; cờ "energized"; gửi OFF khi service start/stop; test fake serial raise ở write ON/OFF.
+- [ ] **P2-0.2 (C-06) — Offline sync trung thực:** chỉ mark `synced=1` cho `event_uuid` trong `data.synced ∪ data.skipped`; row lỗi giữ nguyên + backoff; controller trả 207/500 khi còn error; test batch partial.
+- [ ] **P2-0.3 (C-07) — Offline one-shot + RSSI:** mỗi EPC/phiên chỉ mở 1 lần, min interval, truyền RSSI + ngưỡng, chỉ nhận EPC khớp; test bấm lặp 2 lần → chỉ 1 lệnh mở.
+- [ ] **P2-0.4 (C-08) — Preflight trung thực:** `--gate` nạp đúng profile in/out; kiểm hardware allowed types + `/health`; fail khi thiếu tags/readers; kiểm tra URL/Nginx listen; test mock `--gate out` không kiểm reader in.
+- [ ] **P2-0.5 (C-09) — Consensus có sàn tin cậy + chống frame trùng:** `avg_conf`/`weighted_score` floor; hash/timestamp frame; `high_conf_fast_trigger` dùng hoặc xoá; test 2 phiếu 0.41/0.42 cùng frame → không emit.
+- [ ] **P2-0.6 (C-10) — Frame freshness & camera health:** `/snapshot` trả timestamp/ETag; pipeline bỏ frame trùng/già; khi camera offline trả 503, không đẩy ảnh trạng thái thành "làn trống"; test frame lặp không tăng vote.
+- [ ] **P2-0.7 (C-11) — Event cũ không được auto-open:** TTL điều khiển barie rất ngắn hoặc backend từ chối event stale; test event 120s không gọi `triggerAutoOpen`; tách accounting sync.
+- [ ] **P2-0.8 (C-12) — HMAC chống replay thật:** client HMAC không gửi static API key; tắt fallback static cho production; nonce + `Cache::add` + tolerance ≤30s; per-device key (`GATE_DEVICE_KEYS_JSON`) cả 3 phía; test replay bị từ chối.
+- [ ] **P2-0.9 (C-13/C-14) — Chống bám đuôi & đi lùi:** bỏ tiêu chí "cùng class 8s" thay bằng overlap/quỹ đạo track; `is_retreating` so `max_anchor_y`/cửa sổ trượt; test tailgater cùng class và xe tiến–rồi–lùi.
+- [ ] **P2-0.10 — Sửa các lỗi an toàn mở rộng:** Gate Monitor `open_auto` phải dựa ack thật; `cache` driver không ack=true cho typo; ROI thiếu config → fail-fast; ALPR 4xx direct → dead-letter + event_id; ràng buộc camera↔gate_type.
+- [ ] **P2-0.11 — Bổ sung test hồi quy AI/Edge** cho tất cả mục trên, gồm replay HMAC, partial sync, offline one-shot, preflight, tailgater.
+
+**Gate G2 — nghiệm thu:**
+
+| Tiêu chí | Bằng chứng bắt buộc |
+|---|---|
+| AI + Edge test xanh | `python -m unittest test_alpr.py` PASS; 5 suite edge PASS; log + exit code |
+| Harness toàn hệ thống | `harness_check.ps1 -Service All` exit 0, 5/5 PASS; `Edge` gồm 5 suite; Archify PASS |
+| Relay an toàn | Test fake serial: OFF được gửi sau lỗi; behavioral test; `RELAY_DRY_RUN=1`; log |
+| Offline sync không mất event | Test partial response giữ row; `SUM(synced)` đúng; test replay HMAC trả 401; log |
+| Không còn cửa mở nguy hiểm | `grep` client không gửi `X-Gate-Api-Key` khi HMAC; ROI thiếu → raise; default auto-close off |
+| Chưa bật lại cờ nguy hiểm | `.env` snapshot: auto-close/autodetect off; nguồn chưa đạt G2 thì không bật |
+
+---
+
+## Phase 3 — Dữ liệu, số liệu, tài liệu (P1)
+
+- [ ] **P3-0.1 — Sửa dataset leak:** rebuild split theo plate/source-vehicle group; loại ảnh trùng SHA/dHash; xử lý 3 ảnh `pos_` label rỗng; loại weather chưa label khỏi `data.yaml`; ghi `dataset_manifest` (day/night val hiện frame-level).
+- [ ] **P3-0.2 — Chạy lại đánh giá thật:** holdout + multiseed; lưu raw JSON + SHA weights; xác minh `training_metrics.json` provenance (model yolov8n.pt); một nguồn sự thật `AI_SERVICE_EVAL.md`.
+- [ ] **P3-0.3 — Dọn claim cũ:** rà toàn bộ docs còn ≥98–99.4%, "P98.6"…; viết lại theo holdout 93.50% mAP/recall 93.62% (47 ảnh/17 xe), 3-seed 87.80%±6.65; disclaimer cho docs tuần/plan.
+- [ ] **P3-0.4 — Đồng bộ số liệu báo cáo:** `PROJECT_STATUS`, luận văn/Chương 3, kịch bản, README dùng facts 12-22 (675/5.930/151/150/69); sửa `docs/04_API_Contract` thiếu API mới; `docs/02` Laravel 13; archive docs 01–03; thống nhất relay CH1/CH2; fix Archify 2 sơ đồ thiếu trace.
+- [ ] **P3-0.5 — Sửa `generate_report.ps1`:** đếm dirty cả submodule, LOC tách test/bench, bỏ base Controller, cột lệnh Edge đúng 5 module, timestamp end, skip warnings, đưa holdout 47 ảnh vào kiểm kê; regenerate facts.
+- [ ] **P3-0.6 — Cập nhật skill/quy định:** QA map bỏ "night 0 ảnh" lỗi thời; `mobile_app/AGENTS.md` rule 4 poll topup-orders (không wallet-status) + rule 6; `bxh-mobile-flutter` references 21 file/151 test; rules dùng link facts thay số.
+
+**Gate G3 — nghiệm thu:**
+
+| Tiêu chí | Bằng chứng bắt buộc |
+|---|---|
+| Dataset không rò rỉ | Script kiểm SHA + dHash + group-id → **0 cặp trùng giữa split**; log |
+| Số liệu trung thực | Log `evaluate.py` + SHA weights; bảng holdout/multiseed khớp raw JSON; grep claim cũ = 0 |
+| Tài liệu đồng bộ | `grep` không còn 609 / 119.692 / 668 / 5.239 / 148 trong docs hiện hành; `verify_governance.ps1` PASS (cập nhật check mới) |
+| Facts tái lập | `generate_report.ps1 -RunTests` exit 0; không còn "hue_gate_night_eval 0" gây hiểu nhầm; holdout được kiểm kê |
+
+---
+
+## Phase 4 — Mobile (P1)
+
+- [ ] **P4-0.1 (C-18) — FCM token detach chắc chắn:** hàng đợi detach bền vững (token, base_url cũ); retry; gọi detach khi restore 401/session null/đổi server; server expire token.
+- [ ] **P4-0.2 (C-19) — Không xoá hàng đợi offline khi decrypt lỗi:** phân biệt rỗng vs lỗi; không ghi đè blob hỏng; fail-closed nếu thiếu khoá; test keystore lỗi.
+- [ ] **P4-0.3 — Notification Center phải qua `isPayloadAllowed`;** push VETC thêm `session_id` thật; test fixture dùng payload copy từ backend.
+- [ ] **P4-0.4 — ParkingSessionDetail state thật:** loading/error riêng, không hiện "đang đỗ/0đ" khi 403; timer theo `_isActive` mỗi refresh.
+- [ ] **P4-0.5 — Offline violation giữ `fine_amount` nullable:** không gửi 0.0 khi trống; sync dùng catalog; test offline-online cho ra cùng số tiền.
+- [ ] **P4-0.6 — Auto-sync/queue:** retry backoff cho lỗi retryable; không retry 4xx vô hạn; trigger khi lưu draft + periodic; UI xem/xoá/sửa draft vi phạm; 401 race token theo session generation.
+- [ ] **P4-0.7 — Logout/restore tức thì:** xoá token + state local ngay; detach/logout chạy nền; `sessionUnverified` + nút thử lại; clear token cũ khi login mới.
+- [ ] **P4-0.8 — InvoiceVatDetail empty state; polling có lifecycle/in-flight; topup lỗi hiện error (không shimmer); capability `can_access_merchant` khớp middleware.**
+- [ ] **P4-0.9 — Tests:** bổ sung unit/widget test cho các mục trên; `dart analyze` 0 issue; `flutter test` full PASS; ghi log.
+
+**Gate G4 — nghiệm thu:** `dart analyze` “No issues found!” (exit 0); `flutter test` 100% PASS; test mới cho từng C-18/C-19; kịch bản tay: logout offline → không còn push; lỗi decrypt → queue còn; deep link không quyền → chặn.
+
+---
+
+## Phase 5 — UI/UX & accessibility (P1)
+
+- [ ] **P5-0.1 (C-20) — Sửa 2 trang verify không cuộn được trên mobile** (bọc `overflow-y-auto` / bỏ `overflow-hidden`).
+- [ ] **P5-0.2 (C-21) — Modal focus trap:** `role=dialog`, `aria-modal`, `aria-labelledby`, focus first, trap + restore, Esc, khoá scroll.
+- [ ] **P5-0.3 (C-22) — Touch target ≥44×44px** cho zoom, đóng sheet, chip lọc, nút copy.
+- [ ] **P5-0.4 (C-23) — Tương phản AA:** thay `text-slate-400/300`, badge gate monitor; tính lại contrast ≥4.5:1.
+- [ ] **P5-0.5 — Dọn "blue hoá" brand:** chuyển CTA hard-code `#0070BA` sang token `--color-primary`; thêm token semantic nếu cần.
+- [ ] **P5-0.6 — Form & bàn phím:** `for` cho 238 label thiếu; div/span click → button; sitemap SVG tabindex/role/aria-label + Enter/Space; dùng x-input/x-badge/x-table.
+- [ ] **P5-0.7 — UX còn lại:** tabular-nums cho số tiền; Gate Monitor stale-state + aria-live; chữ ≥12px; giảm uppercase; ảnh fallback nội bộ; loading/disabled cho form gửi mail/thanh toán; self-host CDN chính.
+- [ ] **P5-0.8 — Đo bằng công cụ:** thêm script axe/Playwright cho 6 luồng chính ở 375/768/1024; ghi ảnh + kết quả (0 critical/serious axe).
+
+**Gate G5 — nghiệm thu:**
+
+| Tiêu chí | Bằng chứng bắt buộc |
+|---|---|
+| Mobile scroll/zoom | Screenshot 375×667 của 2 trang verify có thể cuộn tới cuối; `scrollHeight`/`clientHeight` log |
+| Accessibility | axe report: 0 critical, 0 serious trên 6 luồng; keyboard-only path PASS; focus trap test |
+| Tương phản | Script contrast báo ≥4.5:1 cho text thường; 0 `text-slate-400` ở nền sáng |
+| Không vỡ UI | ảnh before/after + assertion Playwright; `git diff --check` |
+
+---
+
+## Phase 6 — QA, CI, triển khai (P1)
+
+- [ ] **P6-0.1 — CI sau commit:** `actions/checkout` + `submodules: recursive`; workflow governance chạy trên commit; thêm job harness All (Backend, Mobile, AI, Edge, Archify) với log artifact.
+- [ ] **P6-0.2 — Strict test:** bật `failOnWarning/failOnDeprecation/failOnRisky`; đo coverage baseline + ngưỡng không giảm; xoá `ExampleTest` assertTrue(true); thêm contract test mobile↔route ↔ payload Laravel; thêm test accuracy regression.
+- [ ] **P6-0.3 — Harness evidence:** in số case/exit code/tóm tắt cả PASS; gate `SKIPPED` vẫn fail; log artifact; kiểm `verify_governance.ps1` PASS.
+- [ ] **P6-0.4 — Deploy:** sửa `docker-compose` (DB env, `.dockerignore`, secret không vào image, mount public, relay `host.docker.internal`, cổng 80 vs 8000 thống nhất) **hoặc** đánh dấu compose dev-only; thêm service web vào NSSM hoặc tài liệu phụ thuộc rõ; preflight kiểm URL listen.
+- [ ] **P6-0.5 — Docs vận hành:** archive tài liệu relay cũ, cập nhật một bảng đấu dây duy nhất; fix `PROJECT_STATUS`/`ARCHITECTURE`/wiki/API contract; `docs/AI_SERVICE_EVAL` là nguồn số duy nhất.
+- [ ] **P6-0.6 — Vận hành 24/7:** log rotation + snapshot cleanup đúng thư mục; dọn `gate_offline_cache.db` cũ (738 whitelist, latest 12-18) trước go-live; health check dead-letter/queue; test restart sau mất điện.
+
+**Gate G6 — nghiệm thu:** CI xanh từ clean clone (không dirty secret/tài nguyên); harness All exit 0 có artifact; coverage baseline + strict flags pass; Docker smoke (hoặc tuyên bố dev-only) PASS; `docker compose config` không lỗi; preflight `--gate out` đúng; không còn tài liệu CH1/CH2 mâu thuẫn; `PROJECT_STATUS` khớp facts.
+
+---
+
+## Phase 7 — Nghiệm thu thực địa & chốt báo cáo (P0, phụ thuộc phần cứng)
+
+- [ ] **P7-0.1 — Đấu relay/RFID thật đúng bảng CH1/CH2 làn RA** (và làn VÀO nếu triển khai); test dry-run trước; ghi log hex.
+- [ ] **P7-0.2 — Chạy `rfid_acceptance_check.py` + `edge_preflight_check.py --gate out/in`:** output `KẾT LUẬN: ĐẠT`, exit 0; lưu JSON + biên bản vào `docs/nghiem_thu_rfid/`.
+- [ ] **P7-0.3 — Đo thực địa 200 lượt:** ghi nhận đúng/sai, phân loại lỗi, ca đêm/mưa; chỉ công bố ≥98% nếu số đo thật đạt; nếu không đạt, ghi trung thực + phân tích.
+- [ ] **P7-0.4 — Soak/khôi phục:** chạy 24h (hoặc tối thiểu ca dài) + test mất mạng/restart PC/restart service; log `is_alive`, reconnect, số event.
+- [ ] **P7-0.5 — Chốt báo cáo:** cập nhật luận văn/slide/README/kịch bản bảo vệ bằng số facts cuối; disclaimer giới hạn; nộp/duyệt; chốt go-no-go.
+- [ ] **P7-0.6 — Việc chủ dự án còn mở (chuyển từ `2026-12-19-report-hardening.md`):** in ấn/ẩn file, xuất PDF từ PPTX, chạy demo trực tiếp; tài liệu tham khảo + kịch bản demo đã có.
+
+**Gate G7 — nghiệm thu:** JSON output + biên bản có chữ ký; log 200 lượt + 24h; `FIELD_ACCEPTANCE_PROTOCOL` PASS; không còn số giữ chỗ trong luận văn; biên bản go/no-go được ghi ở `docs/superpowers/reports/`.
+
+---
+
+## Nhật ký tiến độ (điền mỗi khi tick)
+
+| Ngày | Phase/ID | HEAD | Lệnh bằng chứng | Exit | Tóm tắt | Log path |
+|---|---|---|---|---:|---|---|
+| | | | | | | |
+
+## Quyết định dừng/rẽ nhánh
+
+- **Nếu đến 25–26/12 chưa đạt G0–G2:** dừng phát triển tính năng mới, chốt checkpoint audit để viết báo cáo; ghi rõ các lỗi Critical còn mở là rủi ro; không tuyên bố go-live.
+- **Nếu đạt G0–G2:** tiếp tục 3–6; chỉ go-live sau G7.
+- **Nguyên tắc vàng:** không tuyên bố "đã sửa" nếu thiếu test/evidence; không tick checkbox chỉ vì đã đọc code; không đưa số cũ vào báo cáo mới.
+
+*Lập ngày 2026-12-22 · Baseline audit 12-22 · Mọi mục đều truy vết về audit checkpoint cùng ngày.*

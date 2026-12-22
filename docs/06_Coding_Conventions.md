@@ -4,8 +4,8 @@
 Thống nhất cách đặt tên, tổ chức mã và cách xử lý nghiệp vụ để dự án Laravel dễ đọc, dễ mở rộng và dễ bàn giao.
 
 ## 2. Ngôn ngữ và framework
-- PHP 8.x.
-- Laravel 11.
+- PHP 8.3+ (ràng buộc `composer.json`; bản đo hiện tại ở `docs/reports/PROJECT_FACTS.md` mục 6).
+- Laravel 13.x (`laravel/framework` `^13.8`).
 - MySQL 8.
 - Blade, Alpine.js hoặc JavaScript thuần cho UI tương tác nhẹ.
 - Chart.js cho dashboard.

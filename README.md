@@ -218,7 +218,7 @@ Chi tiết đặc tả kỹ thuật và kiến trúc có thể tham khảo trự
 * [Quy chuẩn Thiết kế Giao diện (UI Guidelines)](docs/05_UI_Design_Guidelines.md)
 * [Hướng dẫn Sử dụng dành cho Admin & Staff (SOP Vận hành)](docs/08_Huong_Dan_Su_Dung_Admin_Staff.md)
 
-> ⚠️ Bốn tài liệu `docs/01`–`docs/04` đã **lỗi thời** (147 ngày, xem [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) mục 7). Chỗ lệch đã đối chiếu được liệt kê ở [phụ lục wiki](docs/wiki/README.md#phụ-lục-mâu-thuẫn-với-docs01docs04).
+> ⚠️ Các tài liệu nền `docs/01`–`docs/04` có thể đã **lỗi thời** — xem mục 8 của [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) để biết danh sách và tuổi từng tệp (số liệu máy sinh, không chép tay). Chỗ lệch đã đối chiếu được liệt kê ở [phụ lục wiki](docs/wiki/README.md#phụ-lục-mâu-thuẫn-với-docs01docs04).
 
 ### Xác thực API
 Tất cả các yêu cầu API bảo mật sử dụng `Bearer Token` được cấp phát qua **Laravel Sanctum**.
