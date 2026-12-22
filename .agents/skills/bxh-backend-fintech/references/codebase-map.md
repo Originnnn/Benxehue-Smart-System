@@ -12,7 +12,7 @@ Stack: **Laravel 13.8** (`^13.8`), **PHP ^8.3**, **Sanctum ^4.0**, **Reverb ^1.1
 - **Routes**:
   - `routes/web.php`: Public Portal (`/`, `/kiosks/{id}`, `/request`, `/tra-cuu-thanh-toan`, `/portal/my-violations`, `/verify-contract/{reference_code}`, `/verify-receipt/{sessionUuid}`, `POST /api/portal/chat`) + `/admin/*` (`auth`, `check.status`, `check.password`, `role:*`).
   - `routes/api.php`:
-    - Public: `/api/sitemap`, `/api/kiosks*`, `/api/requests*`, `/api/rental-requests*`, `/api/portal/chat`.
+    - Public: `/api/sitemap`, `/api/kiosks*`, `/api/requests*`, `/api/rental-requests*`, `/api/portal/chat`, `/api/parking-availability` (guest, throttle:60,1 — `PublicParkingAvailabilityController@index` → `ParkingSlotService::getPublicAvailability()`, chỉ aggregate theo khu, cache 60s, không PII).
     - Nội bộ (`auth:sanctum`): `role:admin,staff` (`/api/requests*`, `/api/contracts*`, `/api/payments*`); `role:admin` (`/api/reports/*`, `/api/users*`, `/api/audit-logs`).
     - `/api/v1/*`: Gate IoT (`gate.device`, `throttle:180,1`: `/rfid/event`, `/camera/event`, `/gate/offline-whitelist`, `/gate/sync-offline-events`); Payment IPN (`POST /payment/webhook`, `POST /webhook/banking-ipn`, `throttle:120,1`); Public VETC (`throttle:60,1`: `/public/vetc/{presets,lookup,topup-qr}`); Mobile (`auth:sanctum`: `/auth/*`, `/notifications/*`, `/devices/register-token`, `/fleet/*`, `/staff/*`, `/merchant/*`).
   - `routes/console.php`: `dwh:etl-sync` (00:00), `kiosk:backup-db --keep-days=14` (02:00), `kiosk:cleanup-snapshots --days=45` (03:00), `kiosk:daily-audit` (06:00).

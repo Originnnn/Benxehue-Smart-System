@@ -28,3 +28,4 @@ Mỗi mục ghi theo cấu trúc 7 dòng cố định:
 ## Nhật ký Lỗi Thực địa (Đã ghi nhận)
 
 - **Trạng thái thực địa (2026-12-08)**: Chưa test ngoài thực tế tại cổng bến; hiện mới kiểm thử bằng ảnh/video mẫu. Chuyên gia không được suy diễn tỷ lệ nhận diện ngoài trời thực tế từ kết quả mẫu.
+- **Cập nhật thực nghiệm thực địa từ chủ dự án (2026-12-14)**: Đã thực nghiệm **trời mưa → hoạt động ổn**; tuy nhiên **trời tối vẫn còn khó** (cần bổ sung đèn LED trắng chiếu xiên tắt IR và phân tích clip đêm thực tế để hiệu chỉnh detector/OCR).
