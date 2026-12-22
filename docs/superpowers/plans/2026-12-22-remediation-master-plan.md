@@ -27,7 +27,7 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
-> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2**; Phase 3 **ĐẠT G3** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md), [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md). Phase 4–7 chưa thực hiện.
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2**; Phase 3 **ĐẠT G3**; Phase 4 **ĐẠT G4** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md), [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md), [delivery Phase 4](../reports/2026-12-22-phase4-delivery.md). Phase 5–7 chưa thực hiện.
 
 ---
 
@@ -183,17 +183,30 @@
 
 ## Phase 4 — Mobile (P1)
 
-- [ ] **P4-0.1 (C-18) — FCM token detach chắc chắn:** hàng đợi detach bền vững (token, base_url cũ); retry; gọi detach khi restore 401/session null/đổi server; server expire token.
-- [ ] **P4-0.2 (C-19) — Không xoá hàng đợi offline khi decrypt lỗi:** phân biệt rỗng vs lỗi; không ghi đè blob hỏng; fail-closed nếu thiếu khoá; test keystore lỗi.
-- [ ] **P4-0.3 — Notification Center phải qua `isPayloadAllowed`;** push VETC thêm `session_id` thật; test fixture dùng payload copy từ backend.
-- [ ] **P4-0.4 — ParkingSessionDetail state thật:** loading/error riêng, không hiện "đang đỗ/0đ" khi 403; timer theo `_isActive` mỗi refresh.
-- [ ] **P4-0.5 — Offline violation giữ `fine_amount` nullable:** không gửi 0.0 khi trống; sync dùng catalog; test offline-online cho ra cùng số tiền.
-- [ ] **P4-0.6 — Auto-sync/queue:** retry backoff cho lỗi retryable; không retry 4xx vô hạn; trigger khi lưu draft + periodic; UI xem/xoá/sửa draft vi phạm; 401 race token theo session generation.
-- [ ] **P4-0.7 — Logout/restore tức thì:** xoá token + state local ngay; detach/logout chạy nền; `sessionUnverified` + nút thử lại; clear token cũ khi login mới.
-- [ ] **P4-0.8 — InvoiceVatDetail empty state; polling có lifecycle/in-flight; topup lỗi hiện error (không shimmer); capability `can_access_merchant` khớp middleware.**
-- [ ] **P4-0.9 — Tests:** bổ sung unit/widget test cho các mục trên; `dart analyze` 0 issue; `flutter test` full PASS; ghi log.
+- [x] **P4-0.1 (C-18) — FCM token detach chắc chắn:** hàng đợi detach bền vững (token, base_url cũ); retry; gọi detach khi restore 401/session null/đổi server; server expire token.
+- [x] **P4-0.2 (C-19) — Không xoá hàng đợi offline khi decrypt lỗi:** phân biệt rỗng vs lỗi; không ghi đè blob hỏng; fail-closed nếu thiếu khoá; test keystore lỗi.
+- [x] **P4-0.3 — Notification Center phải qua `isPayloadAllowed`;** push VETC thêm `session_id` thật; test fixture dùng payload copy từ backend.
+- [x] **P4-0.4 — ParkingSessionDetail state thật:** loading/error riêng, không hiện "đang đỗ/0đ" khi 403; timer theo `_isActive` mỗi refresh.
+- [x] **P4-0.5 — Offline violation giữ `fine_amount` nullable:** không gửi 0.0 khi trống; sync dùng catalog; test offline-online cho ra cùng số tiền.
+- [x] **P4-0.6 — Auto-sync/queue:** retry backoff cho lỗi retryable; không retry 4xx vô hạn; trigger khi lưu draft + periodic; UI xem/xoá/sửa draft vi phạm; 401 race token theo session generation.
+- [x] **P4-0.7 — Logout/restore tức thì:** xoá token + state local ngay; detach/logout chạy nền; `sessionUnverified` + nút thử lại; clear token cũ khi login mới.
+- [x] **P4-0.8 — InvoiceVatDetail empty state; polling có lifecycle/in-flight; topup lỗi hiện error (không shimmer); capability `can_access_merchant` khớp middleware.**
+- [x] **P4-0.9 — Tests:** bổ sung unit/widget test cho các mục trên; `dart analyze` 0 issue; `flutter test` full PASS; ghi log.
 
 **Gate G4 — nghiệm thu:** `dart analyze` “No issues found!” (exit 0); `flutter test` 100% PASS; test mới cho từng C-18/C-19; kịch bản tay: logout offline → không còn push; lỗi decrypt → queue còn; deep link không quyền → chặn.
+
+### Kết quả G4 — 2026-12-22: **ĐẠT**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| `dart analyze` | **No issues found!** exit 0 | `logs/checkpoint/p4/final_analyze.log` |
+| `flutter test` | **216 passed** (151 + 65 mới), exit 0 | `logs/checkpoint/p4/final_flutter_test.log` |
+| C-18 | PASS — detach queue bền vững, logout offline xoá state/token ngay, restore 401, đổi server URL cũ, server TTL | `phase4_auth_push_test.dart` 14; `DeviceTokenLifecyclePhase4Test` 6 |
+| C-19 | PASS — decrypt/keystore lỗi → queue còn, không ghi đè; cipher fail-closed; UI lỗi + retry | `phase4_offline_test.dart` 29 |
+| P4-0.3→0.8 | PASS — notification gate + VETC session_id; ParkingSessionDetail; fine_amount nullable; auto-sync backoff/UI; invoice/polling/topup/capability | 4 test file mới (65 test) + 12 backend test mới |
+| Kịch bản tay | PASS (widget test) — logout offline → queue detach + token xoá; decrypt lỗi → queue còn; deep link không quyền → chặn | test `phase4_*` |
+
+**Residual:** `main.dart` vẫn fail-fast nếu keystore hỏng (chưa có màn hình lỗi khởi động); device token TTL lazy prune (chưa scheduler); `DEVICE_TOKEN_TTL_DAYS` chưa vào `.env.example`; PROJECT_FACTS chưa regenerate (số 151/801 là snapshot P3 — Phase 6 sync). Chi tiết [delivery Phase 4](../reports/2026-12-22-phase4-delivery.md).
 
 ---
 
@@ -280,6 +293,11 @@
 | 2026-12-22 | P3-0.5 — report + facts | `5b5f104` (dirty) | -RunTests exit 0 (188s); facts 17:37:01 | 0 | dirty submodule, LOC tách, Controllers 46, Edge 6, end timestamp, skip, holdout | `logs/checkpoint/p3/report_*` |
 | 2026-12-22 | P3-0.6 — skill/quy định | `5b5f104` (dirty) | 25/25 assert PASS; 62/62 links | 0 | QA map holdout 47/17; mobile 24/151; topup-orders; TLS pin mọi host; facts links | `logs/checkpoint/p3/p3-skills_*` |
 | 2026-12-22 | G3 verify cuối | `5b5f104` (dirty) | governance PASS; harness All 5/5 PASS; diff-check 0 | 0 | 5 teammate + lead verification | `logs/checkpoint/p3/final_governance.log`, `p3-ops_harness_all_final.log` |
+| 2026-12-22 | P4-0.1/0.7 (C-18) | `578dce8` (dirty) | phase4_auth_push 14; backend 6; full 216 | 0 | detach queue bền vững + base_url cũ; logout/restore tức thì; sessionUnverified; 401 race; device TTL | `logs/checkpoint/p4/p4-auth_*` |
+| 2026-12-22 | P4-0.2/0.5/0.6 (C-19) | `578dce8` (dirty) | phase4_offline 29; full 216 | 0 | cipher fail-closed; không ghi đè blob hỏng; fine_amount nullable; backoff; UI draft vi phạm | `logs/checkpoint/p4/p4-offline_*` |
+| 2026-12-22 | P4-0.3/0.4 | `578dce8` (dirty) | notif/parking 9; backend 3 | 0 | isPayloadAllowed gate; VETC session_id thật; ParkingSessionDetail loading/403/timer | `logs/checkpoint/p4/p4-notif-parking_*` |
+| 2026-12-22 | P4-0.8 | `578dce8` (dirty) | vetc/invoice 13; backend 3 | 0 | invoice empty/deep-link thiếu id; polling lifecycle/in-flight; topup error; capability khớp middleware | `logs/checkpoint/p4/p4-vetc-invoice_*` |
+| 2026-12-22 | G4 verify cuối | `578dce8` (dirty) | analyze 0; flutter 216; backend 813/7047; harness All | 0 | lead run sau teammate | `logs/checkpoint/p4/final_*`, `harness_all_final.log` |
 
 ## Quyết định dừng/rẽ nhánh
 
