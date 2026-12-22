@@ -27,7 +27,7 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
-> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2**; Phase 3 **ĐẠT G3**; Phase 4 **ĐẠT G4** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md), [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md), [delivery Phase 4](../reports/2026-12-22-phase4-delivery.md). Phase 5–7 chưa thực hiện.
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)**; Phase 1 **ĐẠT G1**; Phase 2 **ĐẠT G2**; Phase 3 **ĐẠT G3**; Phase 4 **ĐẠT G4**; Phase 5 **ĐẠT G5** — xem [delivery Phase 0](../reports/2026-12-22-phase0-delivery.md), [delivery Phase 1](../reports/2026-12-22-phase1-delivery.md), [delivery Phase 2](../reports/2026-12-22-phase2-delivery.md), [delivery Phase 3](../reports/2026-12-22-phase3-delivery.md), [delivery Phase 4](../reports/2026-12-22-phase4-delivery.md), [delivery Phase 5](../reports/2026-12-22-phase5-delivery.md). Phase 6–7 chưa thực hiện.
 
 ---
 
@@ -212,14 +212,14 @@
 
 ## Phase 5 — UI/UX & accessibility (P1)
 
-- [ ] **P5-0.1 (C-20) — Sửa 2 trang verify không cuộn được trên mobile** (bọc `overflow-y-auto` / bỏ `overflow-hidden`).
-- [ ] **P5-0.2 (C-21) — Modal focus trap:** `role=dialog`, `aria-modal`, `aria-labelledby`, focus first, trap + restore, Esc, khoá scroll.
-- [ ] **P5-0.3 (C-22) — Touch target ≥44×44px** cho zoom, đóng sheet, chip lọc, nút copy.
-- [ ] **P5-0.4 (C-23) — Tương phản AA:** thay `text-slate-400/300`, badge gate monitor; tính lại contrast ≥4.5:1.
-- [ ] **P5-0.5 — Dọn "blue hoá" brand:** chuyển CTA hard-code `#0070BA` sang token `--color-primary`; thêm token semantic nếu cần.
-- [ ] **P5-0.6 — Form & bàn phím:** `for` cho 238 label thiếu; div/span click → button; sitemap SVG tabindex/role/aria-label + Enter/Space; dùng x-input/x-badge/x-table.
-- [ ] **P5-0.7 — UX còn lại:** tabular-nums cho số tiền; Gate Monitor stale-state + aria-live; chữ ≥12px; giảm uppercase; ảnh fallback nội bộ; loading/disabled cho form gửi mail/thanh toán; self-host CDN chính.
-- [ ] **P5-0.8 — Đo bằng công cụ:** thêm script axe/Playwright cho 6 luồng chính ở 375/768/1024; ghi ảnh + kết quả (0 critical/serious axe).
+- [x] **P5-0.1 (C-20) — Sửa 2 trang verify không cuộn được trên mobile** (bọc `overflow-y-auto` / bỏ `overflow-hidden`).
+- [x] **P5-0.2 (C-21) — Modal focus trap:** `role=dialog`, `aria-modal`, `aria-labelledby`, focus first, trap + restore, Esc, khoá scroll.
+- [x] **P5-0.3 (C-22) — Touch target ≥44×44px** cho zoom, đóng sheet, chip lọc, nút copy.
+- [x] **P5-0.4 (C-23) — Tương phản AA:** thay `text-slate-400/300`, badge gate monitor; tính lại contrast ≥4.5:1.
+- [x] **P5-0.5 — Dọn "blue hoá" brand:** chuyển CTA hard-code `#0070BA` sang token `--color-primary`; thêm token semantic nếu cần.
+- [x] **P5-0.6 — Form & bàn phím:** `for` cho 238 label thiếu; div/span click → button; sitemap SVG tabindex/role/aria-label + Enter/Space; dùng x-input/x-badge/x-table.
+- [x] **P5-0.7 — UX còn lại:** tabular-nums cho số tiền; Gate Monitor stale-state + aria-live; chữ ≥12px; giảm uppercase; ảnh fallback nội bộ; loading/disabled cho form gửi mail/thanh toán; self-host CDN chính.
+- [x] **P5-0.8 — Đo bằng công cụ:** thêm script axe/Playwright cho 6 luồng chính ở 375/768/1024; ghi ảnh + kết quả (0 critical/serious axe).
 
 **Gate G5 — nghiệm thu:**
 
@@ -229,6 +229,18 @@
 | Accessibility | axe report: 0 critical, 0 serious trên 6 luồng; keyboard-only path PASS; focus trap test |
 | Tương phản | Script contrast báo ≥4.5:1 cho text thường; 0 `text-slate-400` ở nền sáng |
 | Không vỡ UI | ảnh before/after + assertion Playwright; `git diff --check` |
+
+
+### Kết quả G5 — 2026-12-22: **ĐẠT**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| Mobile scroll/zoom | PASS | verify contract mainSH 1217/610, receipt 1326/610, `overflow-y-auto`, scroll tới cuối; ảnh 375 top/bottom (`logs/checkpoint/p5/screens/after_final/*_375_*`) |
+| Accessibility | PASS | axe 18/18 (6 luồng × 3 viewport) **0 critical/serious**; modal mở 6/6 0 critical/serious; keyboard/focus-trap 4/4 PASS |
+| Tương phản | PASS | `check_ui_contrast.py` 28/28 token pairs ≥4.5:1; `text-slate-400`=0, `text-gray-400`=0, `#0070BA`=0 |
+| Không vỡ UI | PASS | before/after screenshots 29; Playwright assertions; build + view cache + backend 813/7051 PASS; `git diff --check` 0 |
+
+**Residual:** 6 moderate heading-order còn lại; heuristic contrast 71 cảnh báo (không gate); tesseract.js vẫn CDN 2 trang kiosk; chưa migrate x-input/x-badge/x-table; PROJECT_FACTS chưa regenerate (Phase 6 sync). Chi tiết [delivery Phase 5](../reports/2026-12-22-phase5-delivery.md).
 
 ---
 
@@ -298,6 +310,11 @@
 | 2026-12-22 | P4-0.3/0.4 | `578dce8` (dirty) | notif/parking 9; backend 3 | 0 | isPayloadAllowed gate; VETC session_id thật; ParkingSessionDetail loading/403/timer | `logs/checkpoint/p4/p4-notif-parking_*` |
 | 2026-12-22 | P4-0.8 | `578dce8` (dirty) | vetc/invoice 13; backend 3 | 0 | invoice empty/deep-link thiếu id; polling lifecycle/in-flight; topup error; capability khớp middleware | `logs/checkpoint/p4/p4-vetc-invoice_*` |
 | 2026-12-22 | G4 verify cuối | `578dce8` (dirty) | analyze 0; flutter 216; backend 813/7047; harness All | 0 | lead run sau teammate | `logs/checkpoint/p4/final_*`, `harness_all_final.log` |
+| 2026-12-22 | P5-0.1/0.2/0.3 (C-20/21/22) | `39fb4bf` (dirty) | scroll 2/2; modal axe 6/6 0; keyboard 4/4 | 0 | main scroll; a11yDialog focus trap/Esc/scroll-lock; touch 44; booking/lightbox/5 admin modal | `logs/checkpoint/p5/p5a_*` |
+| 2026-12-22 | P5-0.6 forms/keyboard | `39fb4bf` (dirty) | 127 controls/20 file; 0 unassociated; sitemap 162+18 | 0 | label for/id; clickable→button; toggles; upload focus button | `logs/checkpoint/p5/p5-b_*` |
+| 2026-12-22 | P5-0.4/0.5 contrast/brand | `39fb4bf` (dirty) | #0070BA 594→0; text-slate-400 272→0; contrast 28/28 | 0 | token var(--color-primary); textLight #4B5563; badge 700/800 | `logs/checkpoint/p5/contrast_*` |
+| 2026-12-22 | P5-0.7 gate monitor/UX | `39fb4bf` (dirty) | gate state test PASS; admin axe 0; CDN self-host | 0 | streamState/stale+aria-live; tabular-nums; font 12; fallback local; loading/disabled | `logs/checkpoint/p5/p5-c_*` |
+| 2026-12-22 | P5-0.8 measurement | `39fb4bf` (dirty) | 18/18 axe 0 crit/ser; 6 modal 0; contrast 28/28 | 0 | a11y_playwright_scan.py; check_ui_contrast.py; before/after screens | `logs/checkpoint/p5/a11y_after_final.json` |
 
 ## Quyết định dừng/rẽ nhánh
 

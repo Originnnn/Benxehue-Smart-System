@@ -1,9 +1,9 @@
 # PROJECT STATUS — HIỆN TRẠNG THẬT DỰ ÁN `Kiosk_Rental_System`
 
-> **Cập nhật gần nhất: 2026-12-22 — sau Phase 0–3 remediation và sau Phase 4 (Mobile) — G4 ĐẠT.**
+> **Cập nhật gần nhất: 2026-12-22 — sau Phase 0–4 remediation và sau Phase 5 (UI/UX & accessibility) — G5 ĐẠT.**
 > **Baseline máy sinh:** [docs/reports/PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) lúc **2026-12-22 17:37:01**, repo gốc `main` @ `5b5f104`, submodule `kiosk_rental@8cafa22`, **working tree DIRTY** (60 mục — root 60: 50 tracked + 10 untracked; submodule 0 — còn thay đổi Phase 3 chưa commit). Số đo đại diện trạng thái working tree đó, **không** phải riêng commit HEAD.
 > **Số đo hiện hành (trích từ PROJECT_FACTS):** Backend **801 passed / 6980 assertions** · Mobile **151** · AI **178** · Edge **148** (6 suite) · `dart analyze` 0 issue · unified harness **5/5 PASS** · Archify **15/15** sơ đồ đủ trace.
-> **Gate:** G0 **ĐẠT** · G1 **ĐẠT** · G2 **ĐẠT** · G3 (Phase 3) **ĐẠT** · G4 (Phase 4 Mobile) **ĐẠT** — xem [master plan](docs/superpowers/plans/2026-12-22-remediation-master-plan.md), [yêu cầu Phase 3](docs/superpowers/specs/2026-12-22-phase3-data-claims-docs-requirements.md), [yêu cầu Phase 4](docs/superpowers/specs/2026-12-22-phase4-mobile-requirements.md). Phase 5–7 chưa thực hiện.
+> **Gate:** G0 **ĐẠT** · G1 **ĐẠT** · G2 **ĐẠT** · G3 (Phase 3) **ĐẠT** · G4 (Phase 4 Mobile) **ĐẠT** · G5 (Phase 5 UI/UX & a11y) **ĐẠT** — xem [master plan](docs/superpowers/plans/2026-12-22-remediation-master-plan.md), [yêu cầu Phase 3](docs/superpowers/specs/2026-12-22-phase3-data-claims-docs-requirements.md), [yêu cầu Phase 4](docs/superpowers/specs/2026-12-22-phase4-mobile-requirements.md), [yêu cầu Phase 5](docs/superpowers/specs/2026-12-22-phase5-ui-accessibility-requirements.md). Phase 6–7 chưa thực hiện.
 > **Nguồn số hiện hành DUY NHẤT:** [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) (máy sinh — không sửa tay). Tài liệu này chỉ phân tích, không thay thế facts.
 > **Địa điểm triển khai hiện tại:** **Bến xe phía Nam – Bến xe Huế** (Cổng chính số 01, 1 cặp làn vào/ra); chưa hỗ trợ đa bến — P3 (`sites`/`lanes`/`site_id`) chỉ là thiết kế tương lai, **TARGET ONLY – NOT IMPLEMENTED** (xem [ADR P3](docs/ADR/ADR-2026-12-19-multisite-safety.md)).
 
@@ -16,7 +16,8 @@
 | Phase 2 — An toàn cổng, offline & AI | G2 | **ĐẠT** — relay ON→OFF, offline sync trung thực, HMAC nonce replay, consensus floor, tailgater/retreating | [delivery Phase 2](docs/superpowers/reports/2026-12-22-phase2-delivery.md) |
 | Phase 3 — Dữ liệu, số liệu, tài liệu | G3 | **ĐẠT** — dataset leak audit/rebuild, đánh giá holdout/multiseed, dọn claim cũ, đồng bộ docs, facts, skill | [delivery Phase 3](docs/superpowers/reports/2026-12-22-phase3-delivery.md); `logs/checkpoint/p3/` |
 | Phase 4 — Mobile | G4 | **ĐẠT** — detach FCM bền vững, logout/restore tức thì, decrypt fail-closed, notification gate, ParkingSessionDetail, fine_amount nullable, auto-sync, invoice/polling | [delivery Phase 4](docs/superpowers/reports/2026-12-22-phase4-delivery.md); `logs/checkpoint/p4/` |
-| Phase 5–7 | G5–G7 | **Chưa thực hiện** (UI/UX, QA/CI, nghiệm thu thực địa) | master plan |
+| Phase 5 — UI/UX & accessibility | G5 | **ĐẠT** — scroll verify 375; axe 18/18 0 critical/serious; focus trap; contrast 28/28; brand token; forms/keyboard; gate monitor a11y; CDN self-host | [delivery Phase 5](docs/superpowers/reports/2026-12-22-phase5-delivery.md); `logs/checkpoint/p5/` |
+| Phase 6–7 | G6–G7 | **Chưa thực hiện** (QA/CI, nghiệm thu thực địa) | master plan |
 
 ## 2. Số liệu đo hiện hành
 
