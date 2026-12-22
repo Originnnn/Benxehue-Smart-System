@@ -155,11 +155,13 @@ Giá trị phải đo trên `kiosk_rental/.env` hiện hành và khớp `.env.ex
 
 ## 8. Checklist ký nghiệm thu
 
-- [ ] AC-01 Khoá đã rotate, khoá cũ 401, biên bản không lộ secret
-- [ ] AC-02 Baseline Git sạch, gitlink khớp, remote khớp
-- [ ] AC-03 Clean clone harness exit 0, 5/5 PASS (ghi rõ skip nếu có)
-- [ ] AC-04 GitHub Actions success trên commit baseline + log về máy
-- [ ] AC-05 Cờ an toàn đúng mặc định, `.env.example` parity
-- [ ] AC-06 Evidence + nhật ký + báo cáo G0
+> **Kết quả 2026-12-22: AC-01 → AC-06 ĐẠT (có hạn chế đã ghi rõ).** Xem [báo cáo delivery](../reports/2026-12-22-phase0-delivery.md).
+
+- [x] AC-01 Khoá đã rotate, khoá cũ 401, biên bản không lộ secret
+- [x] AC-02 Baseline Git sạch, gitlink khớp, remote khớp
+- [x] AC-03 Clean clone harness exit 0, 5/5 PASS (ghi rõ skip nếu có)
+- [x] AC-04 GitHub Actions success trên commit baseline + log về máy
+- [x] AC-05 Cờ an toàn đúng mặc định, `.env.example` parity
+- [x] AC-06 Evidence + nhật ký + báo cáo G0
 
 *Tài liệu này là yêu cầu thi hành Phase 0; kết quả thực tế được ghi trong báo cáo delivery cùng ngày.*

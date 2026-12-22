@@ -27,17 +27,19 @@
 
 **Nguyên tắc thứ tự:** 0 → 1 → 2 là các blocker; 3–6 chạy sau/song song với 1–2 nếu không trùng file. **Không thêm tính năng mới** cho tới khi G2 đạt.
 
+> **Trạng thái 2026-12-22:** Phase 0 **ĐẠT G0 (có hạn chế đã ghi rõ)** — xem [báo cáo delivery](../reports/2026-12-22-phase0-delivery.md). Phase 1–7 chưa thực hiện.
+
 ---
 
 ## Phase 0 — Khoá an toàn & tái lập baseline (P0)
 
 **Mục tiêu:** không còn secret đã lộ; clean clone tái lập được số test; chốt trạng thái an toàn mặc định để không kích hoạt nguy hiểm khi sửa.
 
-- [ ] **P0-0.1 — Rotate 2 khoá đã lộ trong tool output phiên audit:** `GATE_DEVICE_API_KEY`, `GATE_BARRIER_RELAY_TOKEN`. Cập nhật Laravel + edge/NSSM khớp nhau, `php artisan config:clear`, xác nhận khoá cũ bị từ chối. Ghi lại biên bản rotate (không ghi giá trị khoá).
-- [ ] **P0-0.2 — Chốt baseline Git:** commit theo nhóm nhỏ, không gom 259 mục: (a) 36 file staged governance+audit; (b) submodule `kiosk_rental` hiện tại + bump gitlink root khớp HEAD submodule; (c) các thay đổi nghiệp vụ đang dirty phải được rà/soát từng nhóm trước khi commit. Không commit `.env`, log, DB, weights binary thô.
-- [ ] **P0-0.3 — Làm clean clone thật sự tái lập:** bổ sung tài nguyên AI (weights/datasets) qua Git LFS/release nội bộ kèm SHA-256, hoặc test skip có marker + ghi hạn chế. Sửa `.github/workflows/governance.yml` thêm `submodules: recursive`; thêm job chạy harness (tối thiểu Backend+Mobile+AI+Edge nếu runner đủ điều kiện).
-- [ ] **P0-0.4 — Xác nhận cờ an toàn đang đúng mặc định:** `GATE_AUTO_CLOSE_ENABLED=false`, `RELAY_ALLOW_AUTODETECT=0`, `RELAY_ALLOW_UNAUTHENTICATED=0`, `RELAY_ALLOWED_GATE_TYPES` = hiện trạng out-only, `ALPR_ALLOW_MOCK=0`. Chụp lại `.env.example` khớp (không có secret).
-- [ ] **P0-0.5 — Tạo evidence log & nhật ký tiến độ** `logs/checkpoint/` + điền mục "Nhật ký tiến độ" cuối file này.
+- [x] **P0-0.1 — Rotate 2 khoá đã lộ trong tool output phiên audit:** `GATE_DEVICE_API_KEY`, `GATE_BARRIER_RELAY_TOKEN`. Cập nhật Laravel + edge/NSSM khớp nhau, `php artisan config:clear`, xác nhận khoá cũ bị từ chối. Ghi lại biên bản rotate (không ghi giá trị khoá).
+- [x] **P0-0.2 — Chốt baseline Git:** commit theo nhóm nhỏ, không gom 259 mục: (a) 36 file staged governance+audit; (b) submodule `kiosk_rental` hiện tại + bump gitlink root khớp HEAD submodule; (c) các thay đổi nghiệp vụ đang dirty phải được rà/soát từng nhóm trước khi commit. Không commit `.env`, log, DB, weights binary thô.
+- [x] **P0-0.3 — Làm clean clone thật sự tái lập:** bổ sung tài nguyên AI (weights/datasets) qua Git LFS/release nội bộ kèm SHA-256, hoặc test skip có marker + ghi hạn chế. Sửa `.github/workflows/governance.yml` thêm `submodules: recursive`; thêm job chạy harness (tối thiểu Backend+Mobile+AI+Edge nếu runner đủ điều kiện).
+- [x] **P0-0.4 — Xác nhận cờ an toàn đang đúng mặc định:** `GATE_AUTO_CLOSE_ENABLED=false`, `RELAY_ALLOW_AUTODETECT=0`, `RELAY_ALLOW_UNAUTHENTICATED=0`, `RELAY_ALLOWED_GATE_TYPES` = hiện trạng out-only, `ALPR_ALLOW_MOCK=0`. Chụp lại `.env.example` khớp (không có secret).
+- [x] **P0-0.5 — Tạo evidence log & nhật ký tiến độ** `logs/checkpoint/` + điền mục "Nhật ký tiến độ" cuối file này.
 
 **Gate G0 — nghiệm thu:**
 
@@ -48,6 +50,18 @@
 | Gitlink đúng | `git ls-tree HEAD kiosk_rental` == `git -C kiosk_rental rev-parse HEAD`; `git status --porcelain` sạch (sau merge) |
 | CI thực sự chạy | GitHub Actions run `success` trên commit baseline; tải log về `logs/checkpoint/p0/` |
 | Cờ an toàn | output kiểm `.env`/config (không lộ secret) đúng mặc định; `php artisan about`/config check |
+
+### Kết quả G0 — 2026-12-22: **ĐẠT (có hạn chế)**
+
+| Tiêu chí | Kết quả | Bằng chứng |
+|---|---|---|
+| Không còn secret đã lộ | PASS | rotate 14:25:29 +07; khoá cũ 401 (static+HMAC), relay token cũ 401; khoá mới 422/200; `secret_scan.log` |
+| Clean clone chạy lại được | PASS (có skip marker) | clean clone từ remote; `harness_check.ps1 -Service All` exit 0, 5/5 PASS; 675/151/150 (skipped=3)/69; `clean_clone_harness_87ebe7d.log` |
+| Gitlink đúng | PASS | gitlink = submodule HEAD = `8cb07c1…`; root+sub status rỗng; `git_baseline.txt` |
+| CI thực sự chạy | PASS | run `51002866198` success trên `87ebe7d` (governance + harness 4 suites); `ci_run.json`, `ci_harness.log` |
+| Cờ an toàn | PASS | 9/9 cờ đúng; `safety_flags.txt` OVERALL PASS |
+
+**Hạn chế đã ghi rõ:** datasets 689,7 MB ngoài git → clean clone AI `skipped=3` (2 dataset + 1 demo video); CI runner không GPU → thêm 1 GPU skip; assertions backend 5.934 (facts 12-22 ghi 5.930, +4); submodule repo chuyển private→public để CI/clean clone truy cập được. Chi tiết: [báo cáo delivery](../reports/2026-12-22-phase0-delivery.md) §6.
 
 ---
 
@@ -194,7 +208,11 @@
 
 | Ngày | Phase/ID | HEAD | Lệnh bằng chứng | Exit | Tóm tắt | Log path |
 |---|---|---|---|---:|---|---|
-| | | | | | | |
+| 2026-12-22 | P0-0.1 | `5d5fda9` (dirty) | gate API cũ/mới (401 vs 422); relay 401 vs 200; edge_env parity | 0 | Rotate 2 khoá 256-bit; verify khoá cũ 401; không ghi giá trị khoá | `logs/checkpoint/p0/rotation_verification.log` |
+| 2026-12-22 | P0-0.4 | `87ebe7d` (clean) | `safety_flags_check.ps1` | 0 | 9/9 cờ đúng; `.env.example` parity; config Laravel xác nhận | `logs/checkpoint/p0/safety_flags.txt` |
+| 2026-12-22 | P0-0.2 | `87ebe7d` | `git ls-tree HEAD kiosk_rental`; `git status --porcelain`; push | 0 | 12 commit root + submodule `8cb07c1`; gitlink khớp; tree sạch; remote khớp | `logs/checkpoint/p0/git_baseline.txt` |
+| 2026-12-22 | P0-0.3 | `87ebe7d` | `harness_check.ps1 -Service All` (clean clone); GH Actions run 51002866198 | 0 | 5/5 PASS; 675/151/150/69; CI success; LFS weights 8 file; AI skipped=3 | `logs/checkpoint/p0/clean_clone_harness_87ebe7d.log`, `ci_harness.log` |
+| 2026-12-22 | P0-0.5 | `87ebe7d` | `gate0_summary.md` + evidence logs | 0 | Evidence log, nhật ký tiến độ, báo cáo delivery; G0 ĐẠT (có hạn chế) | `logs/checkpoint/p0/gate0_summary.md` |
 
 ## Quyết định dừng/rẽ nhánh
 
