@@ -28,14 +28,9 @@
     "truncated": false
   },
   "evidence": {
-    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\parking-dispatch-realtime-20261220\\parking-dispatch-realtime-workflow.finalize.json",
-    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\parking-dispatch-realtime-20261220\\parking-dispatch-realtime-workflow.finalize-summary.json",
-    "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\parking-dispatch-realtime-20261220\\parking-dispatch-realtime-workflow.browser-check.json"
-  },
-  "repositoryReferences": {
-    "status": "not-declared",
-    "count": 0,
-    "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
+    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\parking-dispatch-realtime-workflow.finalize.json",
+    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\parking-dispatch-realtime-workflow.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\parking-dispatch-realtime-workflow.browser-check.json"
   },
   "update": {
     "status": "update_available",
@@ -44,14 +39,14 @@
     "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
     "severity": "normal",
     "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
-    "checkedAt": "2026-12-20T13:29:24.847Z",
-    "source": "network",
+    "checkedAt": "2026-12-22T03:07:07.235Z",
+    "source": "cache",
     "noticeRequired": true,
-    "noticeText": "Archify update: 3.3.5 → 3.4.0. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-22T03:07:07.235Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
     "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   },
   "visualReview": "not-requested",
-  "durationMs": 6463,
+  "durationMs": 6243,
   "browserCheck": {
     "requested": true,
     "ran": true

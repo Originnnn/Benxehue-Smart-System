@@ -3,11 +3,12 @@
 > 📌 **Tài liệu tổng quan toàn hệ sinh thái (Kiosk + Smart Gate ALPR/RFID + Mobile App), mục tiêu & tiêu chuẩn hoàn thành:** xem [PROJECT_CHARTER.md](./PROJECT_CHARTER.md).  
 > ⚙️ **Quy chuẩn làm việc cho AI Agent & kiểm thử:** xem [AGENTS.md](./AGENTS.md).  
 > 🔎 **Wiki tra hỏi theo từng thành phần (Backend · ALPR · Edge · luồng xuyên service):** xem [docs/wiki/README.md](./docs/wiki/README.md).
+> 📊 **Số đo hiện hành (máy sinh):** [docs/reports/PROJECT_FACTS.md](./docs/reports/PROJECT_FACTS.md) · **Trạng thái & gate:** [PROJECT_STATUS.md](./PROJECT_STATUS.md) · **Kiến trúc:** [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 [![Laravel](https://img.shields.io/badge/Laravel-13.8-FF2D20?style=flat-square&logo=laravel)](https://laravel.com)
 [![PHP](https://img.shields.io/badge/PHP-8.3+-777BB4?style=flat-square&logo=php)](https://www.php.net)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-4.0-38B2AC?style=flat-square&logo=tailwind-css)](https://tailwindcss.com)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](kiosk_rental/LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](https://github.com/Originnnn/Kiosk_Rental_System)
 
 ---
 
@@ -16,6 +17,8 @@
 **Kiosk Rental System** là giải pháp nền tảng web hiện đại và toàn diện phục vụ công tác số hóa, quản trị và cho thuê mặt bằng/kiosk thương mại tại các bến xe, trung tâm thương mại, khu dịch vụ công cộng và chợ đầu mối. Hệ thống kết nối liền mạch giữa khách thuê (Public Portal) và ban quản lý vận hành (Admin Dashboard).
 
 Hệ thống giải quyết triệt để các bài toán thực tế: trực quan hóa vị trí mặt bằng trên bản đồ tương tác, tự động hóa quy trình tiếp nhận yêu cầu thuê, ký hợp đồng điện tử, theo dõi lịch thanh toán - công nợ theo thời gian thực và quản lý xử lý vi phạm quy chế kinh doanh.
+
+Hệ sinh thái hiện tại gồm **4 phân hệ**: Backend & Web Portal (Laravel 13), **Smart Gate AI Vision** (ALPR YOLOv8n + FastPlateOCR), **Edge IoT** (RFID UHF S130L, relay LCUS-2, offline queue) và **Mobile App** (Flutter/Riverpod cho Admin · Staff · Fleet · Merchant).
 
 ### Use Cases
 * **Trung tâm thương mại & Bến xe:** Quản lý hàng trăm vị trí kiosk phân bổ theo Zone/Tầng, kiểm soát tỷ lệ lấp đầy (Occupancy Rate).
@@ -41,7 +44,18 @@ Hệ thống giải quyết triệt để các bài toán thực tế: trực qu
 * **Quản lý Tài chính & Công nợ:** Kiểm soát các kỳ thu phí, hóa đơn, lịch sử giao dịch và trạng thái quá hạn.
 * **Quản lý Vi phạm & Chế tài (Violations):** Lập biên bản vi phạm, tính mức phạt, tiếp nhận phản hồi từ khách thuê và xử lý escalation.
 * **Hệ thống Cảnh báo tự động (Automated Alerts & Cron):** Command chạy ngầm tự động quét và gửi thông báo khi có khoản thanh toán đến hạn / quá hạn, hỗ trợ click điều hướng trực tiếp vào hợp đồng.
-* **Phân quyền người dùng (RBAC):** Quản lý tài khoản với các vai trò độc lập: `Admin`, `Manager`, `Staff`, `Customer`.
+* **Phân quyền người dùng (RBAC):** Quản lý tài khoản với **4 vai trò** độc lập: `Admin`, `Staff`, `Customer` (tiểu thương kiosk), `Fleet` (nhà xe) — không còn `Manager`/`Lãnh đạo`.
+
+### 🚗 Smart Gate & AI Vision (Cổng thông minh)
+* **ALPR không dừng:** YOLOv8n ONNX + FastPlateOCR trên RTSP camera Imou 3K; ROI 2 vùng, tracker, bỏ phiếu đa khung hình, chống bám đuôi/đi lùi.
+* **Đối soát RFID–Camera ±5s:** fusion `verified` / `camera_only` / `mismatch`; `mismatch` → HOLD (không cấp lệnh mở), cảnh báo FCM.
+* **Barie an toàn:** Relay LCUS-2 CH1 = mở làn RA / CH2 = đóng làn RA (COM13); ON luôn có OFF bảo đảm; mặc định chặn `close`/`lock`; auto-close mặc định TẮT.
+* **Offline fail-safe:** hàng đợi SQLite (AI TTL 300s → dead-letter; RFID one-shot + RSSI), whitelist snapshot TTL 24h fail-closed; offline chỉ mở làn VÀO.
+* **Đánh giá trung thực:** holdout 47 ảnh/17 xe — mAP@0.5 **93.50%**, recall **93.62%**, precision 100%; 3-seed 87.80% ± 6.65 — xem [AI_SERVICE_EVAL.md](./docs/AI_SERVICE_EVAL.md).
+
+### 📱 Mobile App (Flutter)
+* **4 vai trò:** Admin, Staff (hiện trường), Fleet (nhà xe/VETC), Merchant (tiểu thương kiosk).
+* **Nghiệp vụ:** ví VETC + nạp QR theo đơn (`topup-orders`), điện nước, vi phạm, giám sát cổng/mở barie khẩn, hóa đơn, phản hồi vi phạm; offline draft mã hoá AES-GCM + tự đồng bộ.
 
 ---
 
@@ -55,6 +69,9 @@ Hệ thống giải quyết triệt để các bài toán thực tế: trực qu
 * **Document & PDF Export:** [Barryvdh Laravel-DomPDF](https://github.com/barryvdh/laravel-dompdf)
 * **CLI & Dev Tooling:** Laravel Pail, Laravel Pint, Concurrently
 * **Testing:** [PHPUnit 12.x](https://phpunit.de), [Mockery](https://github.com/mockery/mockery)
+* **AI Vision (`ai_service/`):** Python 3.14, OpenCV, ONNX Runtime (DirectML/CPU), YOLOv8n + FastPlateOCR, `stream_server` :8554
+* **Edge IoT (`scripts/`):** Python + pyserial + SQLite; RFID Hopeland S130L TCP/IP :9090; HTTP relay :8787; NSSM services
+* **Mobile (`mobile_app/`):** Flutter 3.44 / Dart 3.12, Riverpod, Dio, mobile_scanner, Firebase Messaging
 
 ---
 
@@ -158,6 +175,15 @@ php artisan test
 php artisan test tests/Feature/KioskTest.php
 ```
 
+**Unified harness (khuyến nghị — chạy đủ Backend, Mobile, AI, Edge, Archify):**
+```powershell
+powershell ./scripts/harness_check.ps1              # toàn bộ (5/5 PASS)
+powershell ./scripts/harness_check.ps1 -Service Backend
+powershell ./scripts/harness_check.ps1 -Service Archify
+powershell ./scripts/generate_report.ps1 -RunTests # sinh lại PROJECT_FACTS.md
+```
+Số test/LOC hiện hành: **luôn lấy từ [docs/reports/PROJECT_FACTS.md](./docs/reports/PROJECT_FACTS.md)** (máy sinh, có thời điểm + HEAD + working tree) — không chép số cứng vào tài liệu quy định. Tại lần đo 2026-12-22 sau Phase 2: Backend **801 passed / 6980 assertions**, Mobile **151**, AI **178**, Edge **148** (6 suite) — trích từ facts, xem [PROJECT_STATUS.md](./PROJECT_STATUS.md).
+
 ---
 
 ## 📁 9. Project Structure
@@ -196,12 +222,13 @@ Kiosk_Rental_System/
 │       ├── Unit/                     # Unit tests
 │       └── Manual/                   # Kịch bản kiểm thử thủ công
 ├── docs/                             # Tài liệu kỹ thuật chi tiết
-│   ├── 01_PRD_Kiosk_Rental_System.md # Yêu cầu nghiệp vụ (PRD)
-│   ├── 02_Architecture_and_Stack.md  # Kiến trúc hệ thống
-│   ├── 03_Database_Schema.md         # Thiết kế Cơ sở dữ liệu chi tiết
-│   ├── 04_API_Contract.md            # Đặc tả API Contracts
+│   ├── 01_PRD_Kiosk_Rental_System.md # (stub) → docs/archive/ — SUPERSEDED
+│   ├── 02_Architecture_and_Stack.md  # (stub) → docs/archive/ — SUPERSEDED
+│   ├── 03_Database_Schema.md         # (stub) → docs/archive/ — SUPERSEDED
+│   ├── 04_API_Contract.md            # Đặc tả API Contracts (cập nhật 2026-12-22)
 │   ├── 05_UI_Design_Guidelines.md    # Hướng dẫn thiết kế giao diện
-│   └── system-architecture.html      # Sơ đồ kiến trúc tương tác
+│   ├── archive/                      # Tài liệu lịch sử (01–03, PROJECT_STATUS 19/12)
+│   └── architecture/                 # Sơ đồ Archify HTML + receipt (15 sơ đồ)
 └── design-system/                    # Design System & Token UI/UX
 ```
 
@@ -211,14 +238,14 @@ Kiosk_Rental_System/
 
 Chi tiết đặc tả kỹ thuật và kiến trúc có thể tham khảo trực tiếp tại:
 * 🔎 **[Wiki tra hỏi theo thành phần](docs/wiki/README.md)** — nguồn **được ưu tiên** vì bám code hiện tại (`file:dòng`), có mục *Ràng buộc và bẫy* + danh sách [câu hỏi cần xác nhận](docs/wiki/cau-hoi-can-xac-nhan.md)
-* [Tài liệu Nghiệp vụ & Yêu cầu (PRD)](docs/01_PRD_Kiosk_Rental_System.md)
-* [Đặc tả Kiến trúc Hệ thống](docs/02_Architecture_and_Stack.md)
-* [Thiết kế Cơ sở dữ liệu (Database Schema)](docs/03_Database_Schema.md)
-* [Đặc tả API Endpoints & Contracts](docs/04_API_Contract.md)
+* [ARCHITECTURE.md](ARCHITECTURE.md) — kiến trúc hiện hành (nguồn chính)
+* [PROJECT_STATUS.md](PROJECT_STATUS.md) — trạng thái & số đo hiện hành
+* [Đặc tả API Endpoints & Contracts](docs/04_API_Contract.md) — cập nhật 2026-12-22 (Smart Gate, Mobile, service-fees, transport-contracts, payment-exceptions, parking-availability)
+* [Tài liệu lịch sử đã archive](docs/archive/README.md) — `01_PRD_*`, `02_Architecture_*`, `03_Database_*` (SUPERSEDED; stub tại đường dẫn cũ)
 * [Quy chuẩn Thiết kế Giao diện (UI Guidelines)](docs/05_UI_Design_Guidelines.md)
 * [Hướng dẫn Sử dụng dành cho Admin & Staff (SOP Vận hành)](docs/08_Huong_Dan_Su_Dung_Admin_Staff.md)
 
-> ⚠️ Các tài liệu nền `docs/01`–`docs/04` có thể đã **lỗi thời** — xem mục 8 của [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) để biết danh sách và tuổi từng tệp (số liệu máy sinh, không chép tay). Chỗ lệch đã đối chiếu được liệt kê ở [phụ lục wiki](docs/wiki/README.md#phụ-lục-mâu-thuẫn-với-docs01docs04).
+> ⚠️ `docs/01`–`docs/03` đã **archive** ngày 2026-12-22 (chỉ còn stub chuyển hướng) — xem [docs/archive/README.md](docs/archive/README.md). `docs/04_API_Contract.md` đã cập nhật theo routes thực tế. Số liệu & độ tươi tài liệu: mục 8 của [PROJECT_FACTS.md](docs/reports/PROJECT_FACTS.md) (máy sinh).
 
 ### Xác thực API
 Tất cả các yêu cầu API bảo mật sử dụng `Bearer Token` được cấp phát qua **Laravel Sanctum**.
@@ -325,4 +352,4 @@ Nếu gặp bất kỳ vấn đề nào trong quá trình cài đặt và trải
 
 ## 📄 16. License
 
-Dự án **Kiosk Rental System** được phát triển dưới dạng phần mềm mã nguồn mở theo giấy phép [MIT License](kiosk_rental/LICENSE).
+Dự án **Kiosk Rental System** được phát triển dưới dạng phần mềm mã nguồn mở theo giấy phép [MIT License](https://github.com/Originnnn/Kiosk_Rental_System).

@@ -10,6 +10,8 @@
 * **Tên đề tài**: **THIẾT KẾ VÀ XÂY DỰNG HỆ THỐNG BẾN XE THÔNG MINH KẾT HỢP RFID VÀ THỊ GIÁC MÁY TÍNH NHẬN DIỆN PHƯƠNG TIỆN KHÔNG DỪNG TẠI BẾN XE HUẾ**  
 * **Thời gian báo cáo**: Ngày 26 tháng 11 năm 2026  
 
+> **GHI CHÚ SỐ LIỆU (cập nhật 22/12/2026):** Báo cáo tuần 5–8 là tài liệu lịch sử (26/11/2026); số liệu dưới đây đã được cập nhật theo số chốt hiện hành từ `docs/reports/PROJECT_FACTS.md` (**Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 — 6 bộ**) và `docs/AI_SERVICE_EVAL.md` (**holdout đêm 47 ảnh/17 xe: mAP@0.5 93,50%, recall 93,62%, precision 100%; 3 seed 87,80% ± 6,65**). Chỉ số 99,4% (P 98,6%, R 99,7%) là **val trong train-run** của mô hình nền, không phải bằng chứng tổng quát hóa. **Chưa tuyên bố đạt ≥98% thực địa.**
+
 ---
 
 ## 📌 TỔNG HỢP TIẾN ĐỘ CÁC TUẦN GẦN NHẤT
@@ -20,7 +22,7 @@
   2. Xây dựng pipeline tiền xử lý cân bằng sáng thích nghi CLAHE và nhận dạng ký tự quang học OCR (PaddleOCR) kết hợp chuẩn hóa Regex theo Thông tư 24/2023/TT-BCA.
   3. Xây dựng ví điện tử đội xe (Fleet Wallet), cổng tra cứu thanh toán công khai (`/tra-cuu-thanh-toan`) và biên bản đối soát cước bến bãi (`/admin/fleet/reconciliation`).
 * **Kết quả đạt được**:
-  - Mô hình YOLOv8n huấn luyện offline qua 20 epochs đạt `Precision = 98.6%`, `Recall = 99.7%`, `mAP@0.5 = 99.4%` trên tập kiểm định (`results.csv`).
+  - Mô hình nền YOLOv8n huấn luyện offline qua 20 epochs đạt `Precision = 98,6%`, `Recall = 99,7%`, `mAP@0.5 = 99,4%` trên **tập validation trong train-run** (`ai_service/weights/training_metrics.json` — chỉ số val, không phải test độc lập, không dùng để kết luận tổng quát hóa). Số đo holdout độc lập hiện hành: **mAP@0.5 93,50% / recall 93,62% / precision 100,00%** trên 47 ảnh/17 xe; 3 seed **87,80% ± 6,65** (`docs/AI_SERVICE_EVAL.md`).
   - Tự động sinh mã VietQR Napas 247 động liên kết tài khoản Vietcombank của Bến xe Huế (`9911167799`).
 
 ---
@@ -59,9 +61,10 @@
 
 | Hạng mục kiểm thử | Công cụ / Môi trường | Số lượng ca test / Mẫu | Kết quả xác thực | Ghi chú |
 | :--- | :--- | :---: | :---: | :--- |
-| **Backend Feature Tests** | PHPUnit (`php artisan test --compact`) | 248 tests / 1.224 assertions | **100% Passed** | Kiểm thử phần mềm API, ví VETC, Kiosk và thanh toán VietQR |
-| **Mobile Widget & Unit Tests** | Flutter Test (`flutter test`) | 16 tests | **100% Passed** | Kiểm thử Riverpod, parse JSON và UI các màn hình chính |
-| **Huấn luyện YOLOv8n (Offline)** | Ultralytics YOLOv8n (20 epochs, 514 ảnh) | 77 ảnh val (`results.csv`) | **mAP@0.5: 99.4% (P: 98.6%, R: 99.7%)** | Đánh giá offline trên bộ ảnh tĩnh; chưa đo trên camera cổng |
+| **Backend Feature Tests** | PHPUnit (`php artisan test`) | 801 tests / 6.980 assertions (số chốt hiện hành) | **100% Passed** | Kiểm thử phần mềm API, ví VETC, Kiosk và thanh toán VietQR |
+| **Mobile Widget & Unit Tests** | Flutter Test (`flutter test`) | 151 tests (số chốt hiện hành) | **100% Passed** | Kiểm thử Riverpod, parse JSON và UI các màn hình chính |
+| **AI Service – Edge IoT tests** | `python -m unittest` | AI 178 · Edge 148 (6 bộ) | **PASS** | Số chốt hiện hành theo `docs/reports/PROJECT_FACTS.md` |
+| **Đánh giá mô hình AI (holdout độc lập)** | YOLOv8n production `best_hue_gate.onnx` (seed_42) | 47 ảnh / 17 xe | **mAP@0.5: 93,50% (P: 100%, R: 93,62%); 3-seed 87,80% ± 6,65** | Holdout đêm tách theo xe; val train-run (99,4%) chỉ tham khảo, không phải bằng chứng tổng quát hóa |
 | **Chạy thử Mobile App** | Xiaomi Redmi Note 12 (Android 14) | 4 luồng nghiệp vụ chính | **Chạy thử ổn định** | Bản Release APK `51.9 MB`, kết nối máy chủ `benxehue.cloud` / LAN |
 | **Thực nghiệm hiện trường tại cổng** | 02 Camera Imou (làn ra vào cổng chính) | Đang lắp đặt | **Chưa đo kiểm** | Sẽ bổ sung sau khi đấu nối RTSP và lắp đặt RFID/Relay |
 

@@ -6,7 +6,7 @@
   "status": "pass",
   "visualReview": "not-requested",
   "provenance": "current",
-  "deliveryReceiptId": "47608c0b-6460-42fc-b889-6f77c0cef226",
+  "deliveryReceiptId": "1e33dc60-4cf9-4a0a-817d-fec42c35b99a",
   "artifact": {
     "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\parking-dispatch-realtime-workflow.html",
     "sha256": "f811ca9b84abc57eea1142d96f6b8c38c581538a2b4f04115af7c41bbdbb2bc7",
@@ -1459,7 +1459,6 @@
     "contactSheet": null
   },
   "sidecars": {
-    "directory": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\parking-dispatch-realtime-20261220",
     "receipt": "parking-dispatch-realtime-workflow.browser-check.json",
     "files": []
   }

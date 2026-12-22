@@ -1,5 +1,7 @@
 # Backend 03 — Điều khiển Barie (Barrier Control)
 
+> ⚠️ **Cập nhật 19–22/12/2026:** relay hiện trạng = LCUS-2 **COM13**: CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA); auto-close mặc định TẮT. Nguồn hiện hành: [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6.
+
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phân hệ:** `bxh-backend-fintech` · **Nguồn:** code + `known-pitfalls.md` (edge)
 
@@ -7,7 +9,7 @@
 
 ## 1. Tác dụng
 
-Chuyển **quyết định nghiệp vụ** ("xe này được ra") thành **lệnh phần cứng** ("tiếp điểm COM14 đóng 0.5s"). Đồng thời giữ **trạng thái hiển thị** cho Gate Monitor biết barie đang mở do ai (auto hay trực ban).
+Chuyển **quyết định nghiệp vụ** ("xe này được ra") thành **lệnh phần cứng** ("tiếp điểm relay LCUS-2 COM13 — CH1 mở làn RA / CH2 đóng làn RA — đóng 0.5s"). Đồng thời giữ **trạng thái hiển thị** cho Gate Monitor biết barie đang mở do ai (auto hay trực ban).
 
 Thiếu nó: hệ thống tính đúng tiền nhưng barie không nhảy — đúng lỗi `PITFALL-EDGE-03` lỗi 3.
 
@@ -103,7 +105,7 @@ ACK lưu `Cache::put("barrier_ack:{gate}", $ack, 300)` ở **mọi nhánh** (`:1
 | `PITFALL-EDGE-03` lỗi 3 | `GATE_BARRIER_DRIVER=cache` → ACK giả, barie không bao giờ nhận lệnh. Đổi xong phải `php artisan config:clear` | `known-pitfalls.md` (edge) |
 | `PITFALL-EDGE-03` lỗi 4 | 13 call-site cũ chỉ truyền `'out'`; barie làn VÀO chưa bao giờ được kích thật | `known-pitfalls.md` (edge); `GateBarrierService.php:55-80` |
 | `PITFALL-EDGE-03` lỗi 5 | Gộp khoá cache auto/manual che `open_auto`/`alert_mismatch` | `known-pitfalls.md` (edge) |
-| Cấm nhảy cổng làn đối diện | `http_relay_server.py` mặc định `allow_autodetect=False`; `COM14` lỗi trả `503`, **không** fallback `COM13` | `known-pitfalls.md` (edge); `http_relay_server.py:44-57,150-160` |
+| Cấm nhảy cổng làn đối diện | `http_relay_server.py` mặc định `allow_autodetect=False`; cổng relay lỗi trả `503`, **không** fallback cổng khác (hiện chỉ 1 module LCUS-2 COM13: CH1 mở làn RA / CH2 đóng làn RA) | `known-pitfalls.md` (edge); `http_relay_server.py:44-57,150-160` |
 | ACK giả khi relay lỗi | Nếu ghi cache trước khi kiểm `ack`, dashboard hiện "đã mở" dù barie đóng — đã có test khoá | `GateExitP0bSafetyTest.php:281` |
 | Khoá không được giải phóng | Nếu `ack` rỗng mà không `Cache::forget` thì phiên đó vĩnh viễn không mở lại được | `GateBarrierService.php:76-78`; test `GateExitP0bSafetyTest.php:342` |
 

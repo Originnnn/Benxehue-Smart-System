@@ -1,7 +1,7 @@
 # CHƯƠNG 2: PHÂN TÍCH, THIẾT KẾ VÀ TRIỂN KHAI HỆ THỐNG
 ## (SYSTEM ANALYSIS, DESIGN AND IMPLEMENTATION)
 
-> **Ghi chú phạm vi bằng chứng (cập nhật 21/12/2026):** Chương này mô tả thiết kế và kiểm chứng phần mềm của **nguyên mẫu nghiên cứu**; chưa lắp đặt cố định 24/7 và chưa nghiệm thu vận hành thương mại. Các chỉ tiêu 99.9%/100%/≥98.5% là **mục tiêu thiết kế**, không phải kết quả đã đạt. Số liệu kiểm thử chốt baseline: **tổng 1.035/1.035 PASS — Backend 668/668 passed / 5.239 assertions (91 tệp); Mobile 148 tests passed (24 tệp); AI Service 150 tests OK; Edge IoT 69 tests OK (5 tệp)** — nguồn `docs/reports/PROJECT_FACTS.md`, đo lúc **2026-12-21 00:10:55**, HEAD `5d5fda9`, working tree chưa commit. Đối chiếu định hướng doanh nghiệp: mục 3.7.
+> **Ghi chú phạm vi bằng chứng (cập nhật 22/12/2026):** Chương này mô tả thiết kế và kiểm chứng phần mềm của **nguyên mẫu nghiên cứu**; chưa lắp đặt cố định 24/7 và chưa nghiệm thu vận hành thương mại. Các chỉ tiêu 99.9%/100%/≥98.5% là **mục tiêu thiết kế**, không phải kết quả đã đạt. Số liệu kiểm thử chốt baseline: **tổng 1.278/1.278 PASS — Backend 801/801 passed / 6.980 assertions (105 tệp); Mobile 151 tests passed (24 tệp); AI Service 178 tests OK; Edge IoT 148 tests OK (6 bộ)** — nguồn `docs/reports/PROJECT_FACTS.md`, đo lúc **2026-12-22 17:37:01**, HEAD `5b5f104`, working tree DIRTY 60 mục (root 60, submodule 0). Đối chiếu định hướng doanh nghiệp: mục 3.7.
 
 ---
 
@@ -12,7 +12,7 @@ Bến xe khách phía Nam TP. Huế (trực thuộc Công ty Cổ phần Bến x
 1. **Cổng số 1 (Cổng chính đối ngoại - Mặt tiền Đường An Dương Vương)**: Tiếp nhận toàn bộ lưu lượng phương tiện ra/vào bến. Cổng được phân làn vật lý thành 02 làn riêng biệt:
    * *Làn vào (In-Gate Lane)*: Chiều rộng 3.8 m, trang bị 01 camera IP **Imou 3K (`2880×1620`, 20 FPS, `192.168.1.12:554`)**, 01 đầu đọc RFID UHF **Hopeland S130L** (`192.168.1.116:9090`, ăng-ten phân cực tròn `9 dBi`) và cần barie hiện hữu.
    * *Làn ra (Out-Gate Lane)*: Chiều rộng 3.8 m, trang bị 01 camera IP **Imou 3K (`2880×1620`, 20 FPS, `192.168.1.13:554`)**, đầu đọc RFID làn ra dự kiến (`RFID_OUT_01`), cần barie đấu qua mạch **USB Relay CH340 LCUS-2 (`COM13`)** và màn hình trực ban hiển thị mã thanh toán VietQR động kèm thông tin phí dịch vụ xe ra vào bến (đã gồm VAT).
-2. **Khu vực sân chờ xuất bến và bãi đỗ lưu xe**: Bao gồm 99 vị trí điều độ (`P-01..P-99`, trong đó 52 ô đỗ xe `PARK-0001` hiển thị trên Sitemap Panzoom) phân chia cho xe khách giường nằm liên tỉnh (Phương Trang - FUTA Bus Lines, Camel Travel...), xe hợp đồng 16 - 29 chỗ, xe taxi và khu vực dịch vụ thương mại Kiosk.
+2. **Khu vực sân chờ xuất bến và bãi đỗ lưu xe**: Bao gồm **99 ô đỗ xe** hiển thị trên Sitemap Panzoom (`PARK-*` 01–52, `DRIVER-*` 53–69, `WAIT-*` 70–93, 94–99 bổ sung theo lịch Excel) phân chia cho xe khách giường nằm liên tỉnh (Phương Trang - FUTA Bus Lines, Camel Travel...), xe hợp đồng 16 - 29 chỗ, xe taxi và khu vực dịch vụ thương mại Kiosk.
 3. **Bốt trực Cổng số 1 (Trạm All-in-One — Phương án A)**: Đặt máy tính điều hành trung tâm (All-in-One PC chạy Nginx/PHP-FPM/MySQL 8.0 + dịch vụ AI ONNX + cầu nối RFID + HTTP Relay Server `:8787` quản lý qua **8 NSSM Windows Services**), kết nối mạng LAN nội bộ `192.168.1.x`.
 
 ![](docs/figures/fig_2_1_traffic_layout.png)
@@ -24,7 +24,7 @@ Bến xe khách phía Nam TP. Huế (trực thuộc Công ty Cổ phần Bến x
 | **Làn vào (In-Gate)** | Đường An Dương Vương → Vào bãi đỗ | 01 Camera **Imou 3K** (`.12:554`) + 01 Đầu đọc **Hopeland S130L** (`.116:9090`, ăng-ten `9 dBi`) + Barie hiện hữu | Quét biển số, đọc thẻ RFID EPC 96-bit + RSSI, so khớp dung hợp và tạo phiên ra vào tự động |
 | **Làn ra (Out-Gate)** | Bãi đỗ xe → Đường An Dương Vương | 01 Camera **Imou 3K** (`.13:554`) + Đầu đọc RFID làn ra (kế hoạch `.191`) + Barie đấu **LCUS-2 (`COM13`)** | Đối soát phiên vào, tính phí `ServiceFeeCalculator` / hợp đồng P2, trừ ví VETC hoặc sinh VietQR động |
 | **Trạm Bốt Cổng (Phương án A)** | Trung tâm giữa 2 làn | 01 PC All-in-One (Windows + 8 NSSM Services) + Mạch **USB Relay CH340 LCUS-2** (`COM13`, `CH1/CH2`) | Chạy đồng thời Laravel/MySQL, AI ONNX `:8554`, RFID Bridge, HTTP Relay `:8787` và màn hình `gate-monitor` |
-| **Khu vực Sân bãi & Kiosk** | Nội bộ bến xe | 99 vị trí điều độ (52 ô `PARK-0001` trên Sitemap) + Hệ thống Kiosk thương mại & Mobile App 4 vai trò | Điều phối bãi đỗ, ghi chỉ số điện nước (kèm offline AES-GCM), lập biên bản vi phạm và thu cước Kiosk |
+| **Khu vực Sân bãi & Kiosk** | Nội bộ bến xe | 99 ô đỗ xe trên Sitemap + Hệ thống Kiosk thương mại & Mobile App 4 vai trò | Điều phối bãi đỗ, ghi chỉ số điện nước (kèm offline AES-GCM), lập biên bản vi phạm và thu cước Kiosk |
 
 *Bảng 2.1: Quy hoạch phân luồng và bố trí thiết bị hiện trường tại Cổng số 1.*
 
@@ -154,8 +154,8 @@ Hệ thống được thiết kế theo mô hình kiến trúc phân tầng rờ
 
 | Phân tầng kiến trúc | Module phần mềm / Phần cứng | Nhiệm vụ chính và công nghệ áp dụng |
 | :--- | :--- | :--- |
-| **Tầng 4: Trình diễn & Người dùng cuối** | Web Portal (Blade + Tailwind CSS 4 + Alpine.js + Panzoom) & Mobile App **Flutter 3.44 / Dart 3.12 / Riverpod 3.5** [17] | Gate Monitor SSE + MJPEG `:8554`, Sitemap 99 vị trí/52 ô đỗ xe, Mobile 4 vai trò (Admin 5 tab, Staff, Fleet, Merchant), AES-GCM offline, FCM, QR Scanner |
-| **Tầng 3: Ứng dụng Backend & CSDL Trung tâm** | **Laravel 13.20 / PHP 8.5.8**, **MySQL 8.0.46** (43 bảng, 97 migrations), Redis 7 / Cache | Quản lý phiên ra vào, `ServiceFeeCalculator`, hợp đồng P2 (`TransportContractService`), ví VETC, `wallet_topup_orders`, `GatePaymentException`, 235 routes (Sanctum RBAC + HMAC-SHA256) |
+| **Tầng 4: Trình diễn & Người dùng cuối** | Web Portal (Blade + Tailwind CSS 4 + Alpine.js + Panzoom) & Mobile App **Flutter 3.44 / Dart 3.12 / Riverpod 3.5** [17] | Gate Monitor SSE + MJPEG `:8554`, Sitemap 99 ô đỗ xe, Mobile 4 vai trò (Admin 5 tab, Staff, Fleet, Merchant), AES-GCM offline, FCM, QR Scanner |
+| **Tầng 3: Ứng dụng Backend & CSDL Trung tâm** | **Laravel 13.20 / PHP 8.5.8**, **MySQL 8.0.46** (44 bảng, 99 migrations), Redis 7 / Cache | Quản lý phiên ra vào, `ServiceFeeCalculator`, hợp đồng P2 (`TransportContractService`), ví VETC, `wallet_topup_orders`, `GatePaymentException`, 236 routes (Sanctum RBAC + HMAC-SHA256) |
 | **Tầng 2: Xử lý Biên IoT & AI Thị giác** | Edge Engine Python (`ONNX Runtime DirectML/CPU`, `YOLOv8n ONNX`, `FastPlateOCR`, `LPRNet`), `stream_server.py` (`:8554`), `rfid_hardware_bridge.py`, `http_relay_server.py` (`:8787`), 8 NSSM Services | Nhận diện biển số 2 tầng + Two-Zone ROI + `VehicleTracker`, cầu nối Hopeland S130L TCP, đệm ngoại tuyến SQLite (TTL `300s`/`24h`), điều khiển relay LCUS-2 |
 | **Tầng 1: Thiết bị Ngoại vi Hiện trường** | **02 Camera Imou 3K (`2880×1620`, 20 FPS)**, **Đầu đọc Hopeland S130L** (1 ăng-ten `9 dBi`, TCP `:9090`, `920,75 MHz / 20 dBm`), **USB Relay CH340 LCUS-2 (`COM13`)** | Thu luồng RTSP 3K, quét thẻ EPC 96-bit + RSSI hợp quy VN, xuất xung 0,5s mở barie làn RA qua remote không dây |
 
@@ -182,11 +182,11 @@ Vị trí lắp đặt camera được tính toán tối ưu dựa trên định
 ### 2.4. THIẾT KẾ CƠ SỞ DỮ LIỆU QUAN HỆ (DATABASE DESIGN & ERD)
 
 #### 2.4.1. Sơ đồ thực thể liên kết (ERD hệ thống chuẩn hóa 3NF)
-Cơ sở dữ liệu hệ thống trong MySQL 8.0 (`kiosk_rental_system`) được xây dựng qua **97 tệp migration**, hình thành tổng cộng **43 bảng chuẩn hóa 3NF** (tương ứng **38 Eloquent Models** và **16 ràng buộc CHECK** gia cố toàn vẹn dữ liệu ngày `20/12/2026`). Kiến trúc CSDL phân tách thành 3 nhóm miền nghiệp vụ rõ ràng: (1) Kiểm soát cổng thông minh, AI/RFID & Điều phối bãi đỗ; (2) Tài chính VETC, Biểu giá dịch vụ, Ngoại lệ thanh toán (P1) & Hợp đồng vận tải định kỳ (P2); và (3) Quản trị mặt bằng Kiosk, Hợp đồng thương mại, Điện/Nước, Vi phạm & RBAC. Sơ đồ và Bảng 2.6 dưới đây tập trung vào các thực thể cốt lõi nhất:
+Cơ sở dữ liệu hệ thống trong MySQL 8.0 (`kiosk_rental_system`) được xây dựng qua **99 tệp migration**, hình thành tổng cộng **44 bảng chuẩn hóa 3NF** (tương ứng **39 Eloquent Models** và **16 CHECK nghiệp vụ được đặt tên** trong migration hardening ngày `20/12/2026`; số bảng đo trên schema SQLite sau khi chạy đủ 99 migration ngày 22/12/2026: **44 bảng** nghiệp vụ/hệ thống không kể bảng `migrations` (45 nếu kể cả `migrations`) — log `logs/checkpoint/p3/thesis_measured_extra.txt`). Kiến trúc CSDL phân tách thành 3 nhóm miền nghiệp vụ rõ ràng: (1) Kiểm soát cổng thông minh, AI/RFID & Điều phối bãi đỗ; (2) Tài chính VETC, Biểu giá dịch vụ, Ngoại lệ thanh toán (P1) & Hợp đồng vận tải định kỳ (P2); và (3) Quản trị mặt bằng Kiosk, Hợp đồng thương mại, Điện/Nước, Vi phạm & RBAC. Sơ đồ và Bảng 2.6 dưới đây tập trung vào các thực thể cốt lõi nhất:
 
 ![](docs/figures/fig_2_7_database_erd.png)
 
-*Hình 2.9: Sơ đồ thực thể liên kết (ERD) các bảng cốt lõi trong CSDL 43 bảng Hệ thống Bến xe Thông minh & Quản trị Kiosk.*
+*Hình 2.9: Sơ đồ thực thể liên kết (ERD) các bảng cốt lõi trong CSDL 44 bảng Hệ thống Bến xe Thông minh & Quản trị Kiosk.*
 
 | Bảng CSDL | Khóa chính (PK) | Khóa ngoại (FK) | Mục đích lưu trữ và ràng buộc quan hệ |
 | :--- | :--- | :--- | :--- |
@@ -198,11 +198,11 @@ Cơ sở dữ liệu hệ thống trong MySQL 8.0 (`kiosk_rental_system`) đư�
 | `vehicle_entries_exits` | `id` | `vehicle_id`, `entry/exit_event_id`, `parking_slot_id`, `service_fee_rate_id`, `transport_contract*_id` | Phiên ra vào: thời điểm vào/ra, `fusion_status`, `payment_status` (`pending|paid|exempted`), snapshot biểu giá `service_fee_*` và snapshot hợp đồng vận tải P2 |
 | `service_fee_rates`, `vehicle_monthly_passes`, `gate_payment_exceptions` | `id` | `vehicle_id`, `vehicle_entry_exit_id`, `resolved_by` | Biểu giá 15 nhóm có hiệu lực theo ngày (gồm VAT), vé tháng xe trung chuyển, và nhật ký ngoại lệ `overpayment`/`duplicate_payment` (P1) |
 | `transport_contracts`, `*_vehicles`, `*_periods`, `*_payments` | `id` | `contract_id`, `vehicle_id`, `period_id` | Miền nghiệp vụ **hợp đồng vận tải định kỳ (P2 — 4 bảng)** tách biệt khỏi hợp đồng thuê Kiosk, hỗ trợ đối soát kỳ `paid` fail-closed |
-| `parking_slots` & `parking_slot_schedules` | `id` | `current_session_id → vehicle_entries_exits` | Quản lý sơ đồ 99 vị trí điều độ (52 ô `PARK-0001` trên Sitemap) và lịch gán lốt xe |
+| `parking_slots` & `parking_slot_schedules` | `id` | `current_session_id → vehicle_entries_exits` | Quản lý sơ đồ 99 ô đỗ xe trên Sitemap và lịch gán lốt xe |
 | `kiosks`, `booking_requests`, `contracts`, `contract_payment_schedules` | `id` | `rental_type_id`, `kiosk_id`, `customer_id` | Quản lý mặt bằng Kiosk, nguồn màu loại hình (`rental_types.color`), yêu cầu đặt thuê, hợp đồng thương mại và lịch thu tiền |
 | `utility_bills`, `kiosk_violations`, `payment_transactions`, `audit_logs`, `user_device_tokens` | `id` | `contract_id`, `kiosk_id`, `customer_id`, `user_id` | Hóa đơn điện nước & biên bản vi phạm (có `idempotency_key` unique chống gửi trùng từ Mobile offline), biên lai thanh toán, nhật ký kiểm toán và token FCM |
 
-*Bảng 2.6: Cấu trúc các bảng cốt lõi trong tổng số 43 bảng CSDL của hệ thống.*
+*Bảng 2.6: Cấu trúc các bảng cốt lõi trong tổng số 44 bảng CSDL của hệ thống.*
 
 #### 2.4.2. Từ điển dữ liệu và Chiến lược thiết lập chỉ mục
 Để đảm bảo truy vấn nhanh cho các tác vụ đối soát xe qua cổng, sổ cái ví và báo cáo hiện trường, các chỉ mục thực tế được thiết lập trực tiếp trong các Laravel Migrations (`2026_10_28_*`, `2026_12_06_*`, `2026_12_15_*`, `2026_12_20_*`):
@@ -380,7 +380,7 @@ Giao diện điều hành trực tiếp (`resources/views/admin/gate/monitor.bla
 * **Đồng bộ thời gian thực qua SSE & Đồng hồ máy chủ**: Nhận cập nhật tức thời qua **Server-Sent Events (`EventSource` tới `/admin/gate-monitor/stream`)**, tự động chuyển sang JSON polling `/admin/gate-monitor/live-data` chu kỳ `1000 ms` (production) hoặc `1500 ms` (dev CLI) khi mất luồng SSE. Đồng hồ `tickClock()` bước nhảy 1 giây tự hiệu chỉnh theo `server_iso` mỗi khi độ lệch vượt `> 2000 ms`.
 * **Chế độ Live MJPEG `:8554` & Ảnh sự kiện kèm Ảnh cắt biển số**: Hỗ trợ chuyển linh hoạt giữa luồng live MJPEG (`stream_server.py:8554`, nơi OpenCV `draw_live_ai_overlay()` vẽ trực tiếp khung nhận diện, trạng thái tracking `locked/pre_read/retreating/voting` và 2 vùng đa giác ROI `detection_roi`/`trigger_zone`) với ảnh chụp sự kiện (`snapshot_path`) kèm **ảnh cắt biển số `plate_crop_path`** (có guard kiểm tra file tồn tại và fallback khi lỗi).
 * **Bảng giám sát song song 2 làn & Công cụ can thiệp trực ban**: Hiển thị song song Làn Vào và Làn Ra với viền màu/nhãn trạng thái (`emerald`/`blue`/`amber`/`red`), gợi ý `candidate_plate` cho ca `UNVERIFIED`, nút sửa biển nhanh (`correct-plate`), xác nhận thu tiền mặt/biên lai và điều khiển mở barie khẩn cấp có ghi `audit_logs`.
-* **Sơ đồ Bãi đỗ & Kiosk Panzoom (`/admin/parking-map` & `sitemap.blade.php`)**: Quản lý trực quan **99 vị trí điều độ (`P-01..P-99`)**, trong đó **52 ô đỗ xe `PARK-0001`** và hệ thống Kiosk thương mại sử dụng bảng màu chuẩn hóa từ CSDL (`rental_types.color`, đối chiếu bản đồ gốc `benxehue.vn/so-do-ben-xe`) kèm 4 nhóm chấm màu chờ/đứng tài.
+* **Sơ đồ Bãi đỗ & Kiosk Panzoom (`/admin/parking-map` & `sitemap.blade.php`)**: Quản lý trực quan **99 ô đỗ xe** (`PARK-*`/`DRIVER-*`/`WAIT-*`) và hệ thống Kiosk thương mại sử dụng bảng màu chuẩn hóa từ CSDL (`rental_types.color`, đối chiếu bản đồ gốc `benxehue.vn/so-do-ben-xe`) kèm 4 nhóm chấm màu chờ/đứng tài.
 
 ![](docs/figures/fig_2_11_gate_monitor_osd.png)
 
@@ -424,20 +424,20 @@ Webhook tiếp nhận biến động số dư (`POST /api/v1/payment/webhook` v�
 6. **Xe vãng lai ra bến VietQR (`guest_exit_vietqr`)**: Sinh mã VietQR động `BXH <BIEN_SO> S<SESSION_ID>` chờ IPN ngân hàng mở barie ra.
 
 #### 2.9.2. Kết quả Kiểm thử Tự động hóa (Automated Testing Battery)
-Hệ thống được kiểm soát chất lượng thông qua Unified Harness (`scripts/harness_check.ps1`) và bộ sinh báo cáo đo tự động (`scripts/generate_report.ps1 -RunTests`) trên đủ **4 phân hệ**. **Số liệu chốt baseline: tổng 1.035/1.035 test cases PASS — Backend 668/668 passed / 5.239 assertions (91 tệp, 91,3s); Mobile 148 tests passed (24 tệp, 00:34, `dart analyze` 0 lỗi); AI Service 150 tests OK (58,0s); Edge IoT 69 tests OK (5 tệp, 17,1s)** — đo lúc **2026-12-21 00:10:55**, HEAD `5d5fda9`, working tree chưa commit; nguồn máy sinh `docs/reports/PROJECT_FACTS.md`.
+Hệ thống được kiểm soát chất lượng thông qua Unified Harness (`scripts/harness_check.ps1`) và bộ sinh báo cáo đo tự động (`scripts/generate_report.ps1 -RunTests`) trên đủ **4 phân hệ**. **Số liệu chốt baseline: tổng 1.278/1.278 test cases PASS — Backend 801/801 passed / 6.980 assertions (105 tệp); Mobile 151 tests passed (24 tệp, `dart analyze` 0 lỗi); AI Service 178 tests OK; Edge IoT 148 tests OK (6 bộ)** — đo lúc **2026-12-22 17:37:01**, HEAD `5b5f104`, working tree DIRTY 60 mục (root 60, submodule 0); nguồn máy sinh `docs/reports/PROJECT_FACTS.md`.
 
 | Phân hệ Kiểm thử | File mã nguồn Test tiêu biểu | Phạm vi kiểm tra & Ràng buộc logic |
 | :--- | :--- | :--- |
 | **Sliding Window & RFID API** | `SlidingWindowDeduplicationTest.php` (5), `RfidEventApiTest.php` (15) | Khử trùng lặp nguyên tử `Cache::add`, cập nhật đỉnh RSSI, lọc `< -80 dBm`, cô lập 2 làn |
-| **Camera API & Gate Monitor** | `CameraEventApiTest.php` (21), `GateMonitorTest.php` (28) | Chuẩn hóa biển số, dung hợp 4 chế độ, SSE/live-data, sửa biển, mở barie khẩn & giả lập |
+| **Camera API & Gate Monitor** | `CameraEventApiTest.php` (22), `GateMonitorTest.php` (28) | Chuẩn hóa biển số, dung hợp 4 chế độ, SSE/live-data, sửa biển, mở barie khẩn & giả lập |
 | **VietQR, Top-up Order & Banking IPN** | `VietQrPaymentTest.php` (7), `VetcWalletTopupFlowTest.php`, `VetcWalletRaceTest.php`, `PaymentApiHardeningTest.php` | EMVCo CRC-16, `wallet_topup_orders` (`TOPUP_<ULID>`), `bank_ipn_events`, `Cache::lock` + `lockForUpdate` |
 | **Biểu giá dịch vụ & Nhất quán cổng (P0)** | `ServiceFeeCalculatorTest.php`, `ServiceFeeGateIntegrationTest.php`, `ServiceFeeStateConsistencyTest.php` | 15 nhóm giá gồm VAT, vé tháng, snapshot; chặn `contract_manual`/`error` tự mở; `mismatch` không sinh VietQR |
 | **Ngoại lệ thanh toán & Offline (P1)** | `GatePaymentExceptionTest.php`, `OfflineGateResilienceTest.php` | Trả thừa/thu trùng ghi `gate_payment_exceptions`, không tự hoàn; offline whitelist TTL `24h` fail-closed |
 | **Hợp đồng vận tải định kỳ (P2 — API-only)** | `tests/Feature/TransportContract/*Test.php` (4 tệp, **22 test / 335 assertions**) | 4 bảng miền hợp đồng vận tải + snapshot 2 cột; coverage fail-closed; 11 route `/api/v1/admin/transport-contracts`; chưa có UI Blade |
-| **Mobile Flutter (24 tệp)** | `flutter test` + `dart analyze` (`p0_*`, `p1_*`, `p2_*`, `vetc_topup_order_sheet_test`, `dynamic_navigation_rbac_test`...) | **148 tests passed** (`0` lỗi analyze): 4 vai trò RBAC, AES-256-GCM offline drafts, FCM deep link, QR Scanner, TLS pinning |
-| **AI Vision Service (24 lớp)** | `ai_service/test_alpr.py` | **150 tests OK**: `PlateParser`, khử lóa đèn pha, `VehicleTracker`, Two-Zone ROI, fail-fast OCR, SQLite WAL dead-letter, `MANIFEST.json` SHA-256 |
-| **Edge IoT Bridges (5 tệp)** | `scripts/test_rfid_*` (43), `test_http_relay_server.py` (13), `test_review_alpr_dead_letters.py` (13) | **69 tests OK**: khung `0xAA` Hopeland S130L, kiểm tra hợp quy `20 dBm`, LCUS-2 `COM13` chặn lệnh đóng, dead-letter CLI chỉ đọc |
-| **Toàn bộ Hệ thống (4 phân hệ)** | **`powershell ./scripts/harness_check.ps1`** | **1.035/1.035 test cases PASS (Backend 668/5.239 + Mobile 148 + AI 150 + Edge 69)** — nguồn `PROJECT_FACTS.md` (`2026-12-21 00:10:55`, HEAD `5d5fda9`) |
+| **Mobile Flutter (24 tệp)** | `flutter test` + `dart analyze` (`p0_*`, `p1_*`, `p2_*`, `vetc_topup_order_sheet_test`, `dynamic_navigation_rbac_test`...) | **151 tests passed** (`0` lỗi analyze): 4 vai trò RBAC, AES-256-GCM offline drafts, FCM deep link, QR Scanner, TLS pinning |
+| **AI Vision Service (27 lớp)** | `ai_service/test_alpr.py` | **178 tests OK**: `PlateParser`, khử lóa đèn pha, `VehicleTracker`, Two-Zone ROI, fail-fast OCR, SQLite WAL dead-letter, `MANIFEST.json` SHA-256 |
+| **Edge IoT Bridges (6 bộ)** | `test_rfid_driver_transport.py` (27), `test_rfid_bridge_characterization.py` (31), `test_rfid_acceptance.py` (9), `test_http_relay_server.py` (30), `test_review_alpr_dead_letters.py` (13), `test_edge_preflight_check.py` (38) | **148 tests OK**: khung `0xAA` Hopeland S130L, kiểm tra hợp quy `20 dBm`, LCUS-2 `COM13` chặn lệnh đóng, dead-letter CLI chỉ đọc |
+| **Toàn bộ Hệ thống (4 phân hệ)** | **`powershell ./scripts/harness_check.ps1`** | **1.278/1.278 test cases PASS (Backend 801/6.980 + Mobile 151 + AI 178 + Edge 148)** — nguồn `PROJECT_FACTS.md` (`2026-12-22 17:37:01`, HEAD `5b5f104`) |
 
 *Bảng 2.10: Các nhóm kiểm thử tự động hóa chính trên 4 phân hệ; số liệu chốt từ `docs/reports/PROJECT_FACTS.md`.*
 
@@ -451,11 +451,11 @@ Thay vì chia cắt nhiều máy chủ phân tán làm tăng điểm lỗi mạn
 Chương 2 đã hoàn thành công tác phân tích, thiết kế và triển khai kiến trúc kỹ thuật cho Hệ thống Bến xe Thông minh tại Bến xe Huế:
 1. **Phân tích hiện trạng và nghiệp vụ Cổng số 01**: Xây dựng sơ đồ mặt bằng, Use Case 4 vai trò (`admin`, `staff`, `fleet`, `customer`) và quy trình Check-in/Check-out, phản ánh trung thực cơ chế kiểm soát xe vãng lai (`GUEST_ENTRY_PENDING_APPROVAL`) và an toàn barie (`GATE_BARRIER_ALLOW_CLOSE_ACTIONS=false`).
 2. **Thiết kế hình học và phần cứng hợp quy**: Bố trí 02 camera Imou 3K (`2880×1620`), đầu đọc Hopeland S130L khóa kênh 36 (`920,75 MHz / 20 dBm` tuân thủ Thông tư `08/2021/TT-BTTTT`) và mạch USB Relay CH340 LCUS-2 (`COM13`).
-3. **Thiết kế CSDL 43 bảng chuẩn hóa 3NF (97 migrations, 38 Models)**: Đặc tả 11 nhóm thực thể cốt lõi kèm chiến lược chỉ mục B-Tree và ràng buộc toàn vẹn `UNIQUE`/`CHECK`.
+3. **Thiết kế CSDL 44 bảng chuẩn hóa 3NF (99 migrations, 39 Models)**: Đặc tả 11 nhóm thực thể cốt lõi kèm chiến lược chỉ mục B-Tree và ràng buộc toàn vẹn `UNIQUE`/`CHECK`.
 4. **Cài đặt 2 giải thuật cốt lõi & đệm ngoại tuyến fail-closed**: Sliding Window khử đọc trùng RFID $\mathcal{O}(1)$ (`RfidEventProcessor`), Dung hợp đa cảm biến ($\Delta t \le 5.0\text{ s}$) và hàng đợi SQLite biên (TTL `24h` cho whitelist RFID; TTL `300s` + dead-letter cho ALPR).
 5. **Hoàn thiện Pipeline ALPR 3 giai đoạn trên ONNX Runtime**: Kết hợp 2 tầng `YOLOv8n ONNX` (`best_hue_gate.onnx`), Two-Zone ROI, `reduce_headlight_glare` + `CLAHE(2.8)` + Sobel-X `32%–68%`, **`FastPlateOCR` (`CCT-S v2`)** + dự phòng **`LPRNet` ONNX**, `PlateParser` TT24 (65 mã tỉnh, 5 chữ cấm) và `VehicleTracker` bỏ phiếu 15 khung hình.
-6. **Tích hợp đầy đủ nghiệp vụ tài chính & Mobile hardening**: Giao diện `gate-monitor` SSE + MJPEG `:8554`, Sitemap 99 vị trí/52 ô `PARK-0001`, biểu giá `ServiceFeeCalculator` 15 nhóm + P2 `TransportContractService` (API-only), đơn nạp VietQR `wallet_topup_orders` (`TOPUP_<ULID>`) + P1 `GatePaymentException`, cùng Mobile Flutter 4 vai trò mã hóa AES-256-GCM offline và TLS Pinning.
-7. **Kiểm chứng tự động 4 phân hệ**: Tổng **1.035/1.035 ca kiểm thử PASS** (**Backend 668/668 / 5.239 assertions; Mobile 148; AI 150; Edge 69** — nguồn `PROJECT_FACTS.md`, `2026-12-21 00:10:55`, HEAD `5d5fda9`). Kết quả kiểm thử phần mềm không thay thế nghiệm thu thực địa.
+6. **Tích hợp đầy đủ nghiệp vụ tài chính & Mobile hardening**: Giao diện `gate-monitor` SSE + MJPEG `:8554`, Sitemap 99 ô đỗ xe, biểu giá `ServiceFeeCalculator` 15 nhóm + P2 `TransportContractService` (API-only), đơn nạp VietQR `wallet_topup_orders` (`TOPUP_<ULID>`) + P1 `GatePaymentException`, cùng Mobile Flutter 4 vai trò mã hóa AES-256-GCM offline và TLS Pinning.
+7. **Kiểm chứng tự động 4 phân hệ**: Tổng **1.278/1.278 ca kiểm thử PASS** (**Backend 801/801 / 6.980 assertions; Mobile 151; AI 178; Edge 148** — nguồn `PROJECT_FACTS.md`, `2026-12-22 17:37:01`, HEAD `5b5f104`). Kết quả kiểm thử phần mềm không thay thế nghiệm thu thực địa.
 
 ---
 

@@ -1,4 +1,4 @@
-# KỊCH BẢN DEMO BẢO VỆ ĐỒ ÁN TỐT NGHIỆP VKU (bản trung thực — cập nhật 19/12/2026)
+# KỊCH BẢN DEMO BẢO VỆ ĐỒ ÁN TỐT NGHIỆP VKU (bản trung thực — cập nhật 22/12/2026)
 ## THỜI LƯỢNG: 05–10 PHÚT — PHƯƠNG ÁN CHÍNH: DEMO MÔ PHỎNG TRÊN PHẦN MỀM
 
 * **Đề tài:** Hệ thống Bến xe Thông minh kết hợp RFID và Thị giác máy tính nhận diện phương tiện không dừng tại Bến xe Huế
@@ -7,7 +7,7 @@
 
 > **PHẠM VI & GIỚI HẠN — phải nói rõ khi demo:** Đây là **kịch bản demo mô phỏng** trên phần mềm với dữ liệu test/bộ giả lập; **không cần mạng Internet, không cần camera/đầu đọc/relay thật**. Đồ án là **nguyên mẫu nghiên cứu**: đã kiểm thử phần mềm và thực nghiệm phòng thí nghiệm; **chưa lắp đặt thực địa, chưa nghiệm thu vận hành tại bến xe**. Không tuyên bố đạt ≥98% đọc đúng, 1.000 lượt/bến, 99.9% sẵn sàng hay 100% chính xác; **chưa có cảm biến an toàn** (radar chống hạ cần, vòng từ, nút khẩn), chưa có 4 làn/2 bến, chưa tích hợp HikCentral; hợp đồng vận tải định kỳ (P2) **đã triển khai phần mềm API-only** (22 test) nhưng chưa có UI Blade, dữ liệu mẫu mô phỏng, chưa thực địa; P3 chỉ ở mức thiết kế.  
 > **Tài liệu đi kèm (đọc trước khi demo):** `docs/QA_HOI_DONG_VA_DEMO_2026-12-19.md` — Q&A hội đồng, kịch bản demo chi tiết, phương án dự phòng không mạng/không hardware.  
-> **Số liệu kiểm thử (mốc chốt baseline 2026-12-19 18:03:27, HEAD `5d5fda9`, working tree chưa commit; nguồn máy sinh `docs/reports/PROJECT_FACTS.md`):** **Backend 609 passed / 4.581 assertions (45,82 giây, log `logs/final/backend-after-review-fixes.log`); Mobile 148 tests passed (00:21); AI Ran 150 tests in 56.101s — OK**. Không dùng số test cũ trong bản thảo trước hay “100% Green/120Hz”.
+> **Số liệu kiểm thử (nguồn máy sinh `docs/reports/PROJECT_FACTS.md`, cập nhật 22/12/2026 — mốc đo và trạng thái working tree xem đầu facts):** **Backend 801 passed / 6.980 assertions; Mobile 151 tests passed; AI 178 tests OK; Edge 148 tests OK (6 bộ)** — tổng 1.278 ca. Không dùng số test cũ trong bản thảo trước hay “100% Green/120Hz”. Số liệu AI: holdout đêm 47 ảnh/17 xe đạt mAP@0.5 93,50% / recall 93,62% / precision 100%; 3 seed 87,80% ± 6,65 (`docs/AI_SERVICE_EVAL.md`); **chưa tuyên bố đạt ≥98% thực địa**.
 
 ---
 
@@ -106,7 +106,7 @@ journey
 ### PHÚT 05: TỔNG KẾT & LỘ TRÌNH TRIỂN KHAI THỰC TẾ VỚI DOANH NGHIỆP
 * **Thao tác:** Chiếu slide tóm tắt lộ trình 2 pha (và Bảng 3.13 đối chiếu định hướng doanh nghiệp).
 * **Lời thoại thuyết trình:**
-  > *"Kính thưa Quý Thầy Cô Hội đồng, hệ sinh thái phần mềm từ Web Admin, AI Service đến Mobile App đã được kiểm thử tự động; **kết quả chốt theo báo cáo `PROJECT_FACTS` (mốc 2026-12-19 18:03:27, HEAD `5d5fda9`, working tree chưa commit)**: **Backend 609 passed / 4.581 assertions; Mobile 148 tests passed; AI Ran 150 tests — OK**. Ứng dụng đã được đóng gói Release APK và chạy thử trên thiết bị Xiaomi Redmi Note 12 Pro 5G. **Đây là kiểm thử phần mềm và test-drive, chưa phải nghiệm thu thực địa; chưa có số đo FPS/tần số quét được lưu.***
+  > *"Kính thưa Quý Thầy Cô Hội đồng, hệ sinh thái phần mềm từ Web Admin, AI Service đến Mobile App đã được kiểm thử tự động; **kết quả chốt theo báo cáo `PROJECT_FACTS` (bản cập nhật 22/12/2026)**: **Backend 801 passed / 6.980 assertions; Mobile 151 tests passed; AI 178 tests OK; Edge 148 tests OK — tổng 1.278 ca kiểm thử tự động**. Ứng dụng đã được đóng gói Release APK và chạy thử trên thiết bị Xiaomi Redmi Note 12 Pro 5G. **Đây là kiểm thử phần mềm và test-drive, chưa phải nghiệm thu thực địa; chưa có số đo FPS/tần số quét được lưu.***
   > 
   > *Về triển khai thực tế, theo trao đổi với Ban Giám đốc Công ty Cổ phần Bến xe Huế, dự án áp dụng chiến lược **Triển khai thí điểm 2 phân kỳ**:*
   > - ***Phân kỳ 1:** Lắp đặt thí điểm Camera AI và RFID tại **Lối đi xe máy dành cho cán bộ công nhân viên bến xe** để kiểm soát an ninh, đánh giá độ bền ngoài trời xứ Huế và kiểm thử quy trình vận hành nội bộ.*

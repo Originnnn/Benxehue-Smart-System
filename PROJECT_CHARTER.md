@@ -1,7 +1,9 @@
 # PROJECT CHARTER — HỆ THỐNG BẾN XE THÔNG MINH & QUẢN TRỊ KIOSK THƯƠNG MẠI (BẾN XE HUẾ)
 
 > **Tài liệu nguồn chân lý duy nhất (Single Source of Truth)** tổng hợp tầm nhìn, mục tiêu, tiêu chuẩn hoàn thành (Definition of Done) và các hạng mục còn lại của toàn bộ hệ sinh thái `Kiosk_Rental_System`.  
-> **Cập nhật:** 2026-12-09 | **Đơn vị ứng dụng thực tế:** Công ty Cổ phần Bến xe Huế (Cổng số 1 – Đường An Dương Vương) & Đồ án Tốt nghiệp VKU.
+> **Cập nhật:** 2026-12-09 (đồng bộ số liệu 22/12/2026) | **Đơn vị ứng dụng thực tế:** Công ty Cổ phần Bến xe Huế (Cổng số 1 – Đường An Dương Vương) & Đồ án Tốt nghiệp VKU.
+>
+> **Ghi chú số liệu (22/12/2026):** Số test/LOC/trạng thái hiện hành lấy từ `docs/reports/PROJECT_FACTS.md` (máy sinh); số AI lấy từ `docs/AI_SERVICE_EVAL.md`. Số chốt hiện hành: **Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 (6 bộ)**. AI: holdout đêm 47 ảnh/17 xe — **mAP@0.5 93,50% / recall 93,62% / precision 100%**, 3 seed **87,80% ± 6,65**; val train-run 99,4% chỉ tham khảo. **Chưa tuyên bố đạt ≥98% thực địa.**
 
 ## 0. Hướng dẫn cho AI (đọc trước)
 - Trả lời tiếng Việt, ngắn, đi thẳng vào việc; không nhắc lại nội dung đã có trong file.
@@ -16,7 +18,7 @@
 - Xác thực API dùng Laravel Sanctum, không JWT.
 - OCR chính là FastPlateOCR, không PaddleOCR.
 - Hệ thống có 4 role: `admin`, `staff`, `customer`, `fleet`.
-- Số liệu luận văn hiện là số giữ chỗ (điền khi có số đo thật).
+- Số liệu luận văn lấy từ số đo thật (`docs/reports/PROJECT_FACTS.md`, `docs/AI_SERVICE_EVAL.md`), không dùng số giữ chỗ; các mục thực địa chưa đo được ghi rõ là chưa có.
 
 ## 2. Trọng tâm hiện tại (do chủ dự án viết)
 - **Mục tiêu tuần này (09/12–15/12):** (1) Vá 3 lỗi vận hành/tiền thu trước khi cắm cổng: đồng bộ công thức phí `OfflineGateSyncService` (`ISS-05`), sửa đường dẫn dọn snapshot + xoay log (`ISS-03`), hiển thị `plate_crop_path` lên UI Gate Monitor (`ISS-04`); (2) Lấy video ban đêm (18h–22h) & trời mưa từ 2 camera Imou đã có (`P0.1`/`ISS-08`), benchmark xuất log JSON gốc; (3) Chuẩn bị hạ tầng "cắm là chạy": dọn config `Reverb` thừa (`ISS-06`), chốt Nginx + PHP-FPM + HMAC (`P0.4`), kiểm thử sẵn `http_relay_server.py`, `rfid_hardware_bridge.py` (giả lập/offline) và `install_edge_services_nssm.ps1` (`P1.1`).
@@ -27,7 +29,7 @@
 * **Mục tiêu tối thượng (Enterprise-Grade Mission):** Đưa hệ thống vào **ứng dụng và vận hành thực tế 24/7 tại doanh nghiệp Bến xe Huế**, đồng thời hoàn thành xuất sắc Đồ án Tốt nghiệp VKU *(nguồn: `AGENTS.md:9-15`)*.
 * **Tóm tắt 8 quy tắc bắt buộc từ [AGENTS.md](./AGENTS.md):**
   1. **Production-Grade:** Cấm giải pháp chắp vá, mô hình toy (EasyOCR tiếng Anh tổng quát) hay mock fallback qua mặt test *(AGENTS.md:11)*.
-  2. **Chuẩn AI ALPR:** Hướng tới độ chính xác `≥ 98%–99.5%`, chọn frame nét nhất, Temporal Majority Voting và chống bám đuôi *(AGENTS.md:12)*.
+  2. **Chuẩn AI ALPR:** Hướng tới độ chính xác `≥ 98%–99.5%` (chỉ tiêu thiết kế; số đo hiện có: holdout đêm mAP@0.5 93,50% — chưa đạt), chọn frame nét nhất, Temporal Majority Voting và chống bám đuôi *(AGENTS.md:12)*.
   3. **Fail-Safe đa tầng:** Dự phòng ngoại tuyến + đối soát chéo RFID + giao diện trực ban can thiệp 1 chạm *(AGENTS.md:13)*.
   4. **Sửa tận gốc 4 tầng:** Truy vết `CSDL → Service → API → UI`, cấm vá ngọn hoặc nuốt exception *(AGENTS.md:45-51)*.
   5. **Loại bỏ quy trình cũ:** Không dùng WinSCP/cPanel/`deploy.php`/Laragon sync; dùng Laravel + Docker/Nginx/NSSM hiện đại *(AGENTS.md:34-39)*.
@@ -48,18 +50,18 @@
 ### 5.1. Phân hệ Web & Backend (`kiosk_rental/`)
 * **Nghiệp vụ Kiosk MVP** (theo [PRD_Kiosk_Rental_System.md](./docs/PRD_Kiosk_Rental_System.md)): Khách hàng xem sơ đồ tương tác, gửi yêu cầu thuê kèm upload + xác nhận; Nhân viên xử lý yêu cầu, tạo hợp đồng, lịch thanh toán, vi phạm; Admin quản lý user, RBAC 4 vai trò thực tế (`admin`, `staff`, `customer`, `fleet` — `2026_11_12_000001:16`), audit log, dashboard KPI & export CSV/PDF.
 * **Nghiệp vụ Smart Gate & Tài chính:** Trừ ví `FleetWallet` dùng `lockForUpdate()` + Atomic Lock + idempotency (`reference_code`); Webhook VietQR xác thực HMAC-SHA256; Gate Monitor (`/admin/gate-monitor`) cập nhật SSE `< 100ms` + fallback polling; đồng bộ offline events (`POST /api/v1/gate/sync-offline-events`).
-* **Kiểm thử:** `php artisan test` và `./vendor/bin/pint --test` đạt **100% PASS** (`pint --test` hiện FAIL 249 file — xem ISS-01 trong `PROJECT_STATUS.md`).
+* **Kiểm thử:** `php artisan test` **801 passed / 6.980 assertions** (PASS; facts 17:37:01). `./vendor/bin/pint --test` toàn repo vẫn còn nợ định dạng (chạy 22/12: exit 1) — không phải gate hiện tại; các file đã sửa ở Phase 1/2 đạt Pint 14/14.
 
 ### 5.2. Phân hệ Smart Gate AI & Edge (`ai_service/`, `scripts/`)
-* **Độ chính xác & Hiệu năng:** Nhận diện biển số đúng **≥ 98.0%** thực địa; thời gian từ nhận diện đến mở barie **< 1.5 giây**; phân biệt biển vàng/trắng chuẩn TT 24/2023/TT-BCA; chống lặp (Sliding Window), chống đi lùi (`is_retreating`), chống bám đuôi (`tailgating`).
-* **Độ bền 24/7 & Kiểm thử:** `stream_server.py` + `alpr_pipeline.py` chạy ổn định, auto-reconnect RTSP, hàng đợi SQLite ngoại tuyến; `python -m unittest test_alpr.py` đạt **100% PASS**.
+* **Độ chính xác & Hiệu năng (chỉ tiêu thiết kế/DoD — chưa nghiệm thu thực địa):** Nhận diện biển số đúng **≥ 98.0%** thực địa; thời gian từ nhận diện đến mở barie **< 1.5 giây**; phân biệt biển vàng/trắng chuẩn TT 24/2023/TT-BCA; chống lặp (Sliding Window), chống đi lùi (`is_retreating`), chống bám đuôi (`tailgating`). Số đo hiện có: holdout đêm 47 ảnh/17 xe **mAP@0.5 93,50% / recall 93,62%**, 3 seed **87,80% ± 6,65** (`docs/AI_SERVICE_EVAL.md`) — **chưa đạt ≥98% thực địa**.
+* **Độ bền 24/7 & Kiểm thử:** `stream_server.py` + `alpr_pipeline.py` chạy ổn định, auto-reconnect RTSP, hàng đợi SQLite ngoại tuyến; `python -m unittest test_alpr.py` **178 tests OK**; Edge IoT **148 tests OK (6 bộ)** (số chốt `docs/reports/PROJECT_FACTS.md`).
 
 ### 5.3. Phân hệ Mobile App (`mobile_app/`)
 * Hoàn thành 5 chặng (`PLAN_MOBILE_APP_MASTER_PLAN.md`) trên Android thật (`adb`) cho 3 vai trò + tra cứu nhanh VETC; hỗ trợ QR (`mobile_scanner`), FCM, nháp offline, chữ ký số, đổi IP động.
-* **Kiểm thử:** `dart analyze` (hoặc `flutter analyze` trên đường dẫn không dấu) đạt **0 errors, 0 warnings** và `flutter test` đạt **100% PASS**.
+* **Kiểm thử:** `dart analyze` (hoặc `flutter analyze` trên đường dẫn không dấu) đạt **0 errors, 0 warnings** và `flutter test` **151 tests passed** (số chốt `docs/reports/PROJECT_FACTS.md`).
 
 ### 5.4. Kiểm chứng Toàn hệ thống (Unified Harness)
-* Chạy `powershell ./scripts/harness_check.ps1` ở thư mục gốc đạt trạng thái xanh cho các service (`Backend`, `Mobile`, `AI`, `Archify`).
+* Chạy `powershell ./scripts/harness_check.ps1` ở thư mục gốc đạt trạng thái xanh cho các service (`Backend`, `Mobile`, `AI`, `Edge`, `Archify`).
 
 ## 6. Hiện trạng & Checklist Còn lại Để Vận hành Thực tế 24/7
 Dựa trên [TODO_CAI_THIEN_VAN_HANH_THUC_TE.md](./docs/TODO_CAI_THIEN_VAN_HANH_THUC_TE.md) và [PLAN_TOAN_DIEN_TOI_UU_VA_NANG_CAP_HE_THONG.md](./docs/PLAN_TOAN_DIEN_TOI_UU_VA_NANG_CAP_HE_THONG.md):

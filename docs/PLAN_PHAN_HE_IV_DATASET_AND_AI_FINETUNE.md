@@ -9,6 +9,8 @@
 - **Cán bộ đồng hướng dẫn doanh nghiệp**: TS. Phạm Trung Đức (Phó Tổng Giám đốc Công ty CP Bến xe Huế)
 - **Thời gian thực hiện**: 28/10/2026 – 20/11/2026
 
+> **GHI CHÚ CẬP NHẬT (22/12/2026):** Đây là kế hoạch lịch sử (28/10/2026). Bảng “mẫu kết quả” bên dưới từng ghi các số ước tính ban đầu (98,6% / 99,7% / 99,4%; Test 100% / 98,2% / 98,5%) **không có raw JSON** — đã được thay bằng số đo thật: chỉ số **val trong train-run** của mô hình nền tại `ai_service/weights/training_metrics.json` là Precision 98,63% / Recall 99,69% / mAP@0.5 99,43% (CPU 56,44 ms); số tổng quát hóa trung thực là **holdout đêm độc lập 47 ảnh/17 xe: Precision 100,00% / Recall 93,62% / mAP@0.5 93,50%**, trung bình 3 seed **87,80% ± 6,65** (`docs/AI_SERVICE_EVAL.md`). Số test chốt hiện hành: **Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 (6 bộ)**. **Chưa tuyên bố đạt ≥98% thực địa.**
+
 ---
 
 ## 📌 CHIẾN LƯỢC TIẾP CẬN 2 GIAI ĐOẠN (TWO-STAGE DOMAIN ADAPTATION)
@@ -187,13 +189,17 @@ python ai_service/detector.py --image path/to/sample_bus.jpg --weights ai_servic
 
 ---
 
-## 📊 4. MẪU BẢNG KẾT QUẢ THỰC NGHIỆM ĐƯA VÀO LUẬN VĂN
+## 📊 4. BẢNG KẾT QUẢ THỰC NGHIỆM ĐỐI CHIẾU (cập nhật số đo thật)
 
 | Mô hình thử nghiệm | Dữ liệu huấn luyện | Precision (%) | Recall (%) | mAP@0.5 (%) | Tốc độ CPU (ms) | Tốc độ GPU (ms) |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **YOLOv8n Gốc (Pre-trained COCO)** | Chưa fine-tune biển số | 42.5% | 38.1% | 39.4% | ~85ms | ~12ms |
-| **YOLOv8n Giai đoạn 1 (514 ảnh xe VN)** | Tập benchmark thực tế VN (Đã đo đạc) | **98.6%** (Test: **100%**) | **99.7%** (Test: **98.2%**) | **99.4%** (Test: **98.5%**) | **56.4ms** | ~10ms |
-| **YOLOv8n Giai đoạn 2 (Hue Gate Adapted)** | Tinh chỉnh camera Bến xe Huế | *(Đang chờ lắp camera)* | *(Đang chờ lắp camera)* | *(Đang chờ lắp camera)* | ~56ms | ~10ms |
+| **YOLOv8n Gốc (Pre-trained COCO)** | Chưa fine-tune biển số | *không dùng làm mốc báo cáo* | *không dùng làm mốc báo cáo* | *không dùng làm mốc báo cáo* | — | — |
+| **YOLOv8n Giai đoạn 1 (514 ảnh xe VN)** — val trong train-run, chỉ tham khảo | `vietnam_plates` (`358/103/53`, `imgsz=640`; 20 epochs) | 98,63% | 99,69% | 99,43% | 56,44 ms | — |
+| **YOLOv8n Cổng Huế v3 (`best_hue_gate.onnx`, seed_42)** — val trong train-run, chỉ tham khảo | `v3_nightboost` (`imgsz=416`, 12 epochs) | 97,03% | 97,73% | 99,20% | 23,68 ms | — |
+| **Holdout đêm độc lập 47 ảnh/17 xe — `best_hue_gate.onnx`** | EVAL ONLY, tách theo xe | 100,00% | 93,62% | **93,50%** | — | — |
+| **Holdout đêm — trung bình 3 seed (42, 123, 2026)** | EVAL ONLY | 99,22% ± 1,34 | 87,94% ± 6,50 | **87,80% ± 6,65** | — | — |
+
+*Nguồn: `ai_service/weights/training_metrics.json`, `ai_service/weights/hue_gate_training_metrics.json`, `docs/AI_SERVICE_EVAL.md` (§4.1–4.3). Các số val trong train-run KHÔNG dùng để kết luận tổng quát hóa; chưa đạt ≥98% thực địa.*
 
 > [!TIP]
 > Bảng đối chứng trên sẽ là điểm nhấn học thuật rất quan trọng trong **Chương 4: Thực nghiệm và Đánh giá Kết quả** của Luận văn tốt nghiệp, chứng minh rõ nét hiệu quả của phương pháp thích ứng miền (Domain Adaptation) do bạn đề xuất.

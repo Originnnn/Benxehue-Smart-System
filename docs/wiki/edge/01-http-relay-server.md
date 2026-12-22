@@ -1,5 +1,7 @@
 # Edge 01 — HTTP Relay Server (điều khiển barie qua USB Relay CH340)
 
+> ⚠️ **Cập nhật 19–22/12/2026:** hiện trạng relay = LCUS-2 chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA** (chỉ làn RA; làn VÀO không nối relay). Trang này viết theo code 11/12 nên còn nêu cấu hình 2 cổng COM; chi tiết hiện hành xem [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6 và [AUTO_CLOSE_LAN_RA_NOTES.md](../../AUTO_CLOSE_LAN_RA_NOTES.md).
+
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phân hệ:** `bxh-edge-iot` · **Nguồn:** code + `codebase-map.md` (edge) + `known-pitfalls.md` (edge)
 
@@ -74,11 +76,15 @@ Thiếu nó: Laravel quyết định đúng nhưng không có gì chạm vào ph
 | `RELAY_HTTP_HOST` | `127.0.0.1` |
 | `RELAY_HTTP_PORT` | `8787` |
 | `GATE_BARRIER_RELAY_TOKEN` | `""` |
-| `RELAY_IN_PORT` | `COM13` |
-| `RELAY_OUT_PORT` | `COM14` |
+| `RELAY_IN_PORT` | `COM13` (legacy — làn VÀO không còn dùng relay) |
+| `RELAY_OUT_PORT` | mặc định = `RELAY_IN_PORT` (COM13) |
 | `RELAY_BAUDRATE` | `9600` |
 | `RELAY_ALLOW_UNAUTHENTICATED` | `0` |
 | `RELAY_ALLOW_AUTODETECT` | `0` |
+| `RELAY_OUT_CHANNEL` | `1` (mở làn RA) |
+| `RELAY_OUT_CLOSE_CHANNEL` | `2` (đóng làn RA) |
+| `RELAY_ALLOWED_GATE_TYPES` | `out` |
+| `RELAY_AUTO_CLOSE_ENABLED` | `0` (mặc định TẮT) |
 
 ---
 
@@ -118,7 +124,7 @@ Thiếu nó: Laravel quyết định đúng nhưng không có gì chạm vào ph
 | Test relay | `test_relay.py` | `scripts/test_relay.py` |
 | Tổng test edge | `38/38 passed`, `0.5s` | `PROJECT_STATUS.md:24` |
 | Port mặc định | 8787 | `http_relay_server.py:245` |
-| Cổng COM mặc định | `COM13` (in) / `COM14` (out) | `http_relay_server.py:248-249` |
+| Cổng COM mặc định | `COM13` (LCUS-2: CH1 mở làn RA / CH2 đóng làn RA; `RELAY_OUT_PORT` mặc định = `RELAY_IN_PORT`) | `http_relay_server.py:792-799` |
 | Baudrate | 9600 | `http_relay_server.py:250` |
 | Lệnh ON | `A0 01 01 A2` | `http_relay_server.py:26` |
 | Lệnh OFF | `A0 01 00 A1` | `http_relay_server.py:27` |

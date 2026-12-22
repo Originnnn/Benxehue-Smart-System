@@ -8,6 +8,8 @@
 **Đồng hướng dẫn doanh nghiệp**: TS. Phạm Trung Đức (Phó TGĐ Công ty Cổ phần Bến xe Huế)  
 **Tên đề tài**: **THIẾT KẾ VÀ XÂY DỰNG HỆ THỐNG BẾN XE THÔNG MINH KẾT HỢP RFID VÀ THỊ GIÁC MÁY TÍNH NHẬN DIỆN PHƯƠNG TIỆN KHÔNG DỪNG TẠI BẾN XE HUẾ**  
 
+> **GHI CHÚ SỐ LIỆU (cập nhật 22/12/2026):** Báo cáo tuần 4 là tài liệu lịch sử (28/10/2026); các số test/AI của tuần 4 được giữ để truy vết và đã được đối chiếu, thay thế bằng số đo chốt hiện hành. Nguồn: `docs/reports/PROJECT_FACTS.md` — **Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 (6 bộ)**; `docs/AI_SERVICE_EVAL.md` — mô hình production `best_hue_gate.onnx` (`v3_nightboost/seed_42`) đạt **mAP@0.5 93,50% / recall 93,62% / precision 100,00%** trên **holdout đêm độc lập 47 ảnh/17 xe**, trung bình 3 seed **87,80% ± 6,65**. Các số AI ước tính ban đầu trong bản nháp tuần 4 (Precision 100,0%, Recall 98,2%, mAP@0.5 98,5%, 70 ms) **không có raw JSON và đã bị thay thế**. **Chưa tuyên bố đạt ≥98% thực địa.**
+
 ---
 
 ### Tuần 1 (Từ 17/09/2026 đến 23/09/2026)
@@ -64,8 +66,8 @@
      - Xây dựng bộ kiểm thử tự động toàn diện kiểm chứng toàn bộ luồng nghiệp vụ.
 
 * **Kết quả đạt được**:
-  - **Về Phần mềm & Tự động hóa**: Hoàn thành 100% khối lượng kỹ thuật 4 phân hệ lõi; bộ kiểm thử tự động đạt **40/40 test cases (100% passed)** với **250 khẳng định kiểm tra hợp lệ**.
-  - **Về Trí tuệ Nhân tạo (YOLOv8)**: Mô hình đạt độ chính xác phát hiện biển số **Precision: 100.0%**, độ thu hồi **Recall: 98.2%**, chỉ số **mAP@0.5: 98.5%**, độ trễ xử lý chỉ **70 ms/khung hình trên CPU thông thường** (đáp ứng hoàn hảo tốc độ thời gian thực 14–15 FPS).
+  - **Về Phần mềm & Tự động hóa**: Hoàn thành 100% khối lượng kỹ thuật 4 phân hệ lõi; tại thời điểm tuần 4, bộ kiểm thử tự động đạt **40/40 test cases (100% passed)** với **250 khẳng định kiểm tra hợp lệ** *(số lịch sử của tuần 4; số chốt hiện hành theo `docs/reports/PROJECT_FACTS.md`: Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 — 6 bộ)*.
+  - **Về Trí tuệ Nhân tạo (YOLOv8)**: Mô hình nền YOLOv8n (20 epochs, 514 ảnh, `358/103/53`) có chỉ số **val trong train-run** tại `ai_service/weights/training_metrics.json`: **Precision 98,63%**, **Recall 99,69%**, **mAP@0.5 99,43%**, suy diễn CPU **56,44 ms**. Các số ước tính ban đầu ở bản nháp tuần 4 (Precision 100,0%, Recall 98,2%, mAP@0.5 98,5%, 70 ms) **không có raw JSON và đã được thay thế**. Số đo tổng quát hóa trung thực hiện hành: `best_hue_gate.onnx` (`v3_nightboost/seed_42`) đạt **mAP@0.5 93,50% / Recall 93,62% / Precision 100,00%** trên **holdout đêm độc lập 47 ảnh/17 xe**, trung bình 3 seed **87,80% ± 6,65** (`docs/AI_SERVICE_EVAL.md`). **Chưa tuyên bố đạt ≥98% thực địa.**
   - **Về Ứng dụng Thực tế**: Xây dựng thành công bộ mô phỏng 4 kịch bản thực tế (Xe hợp lệ, Cảnh báo tráo thẻ, Xe vãng lai, Xe xuất bến thanh toán VietQR) với hình ảnh camera an ninh 2K trực quan, sẵn sàng đấu nối luồng RTSP khi bến xe lắp camera vật lý.
   - **Về Tài liệu Luận văn**: Hoàn thành bản nháp Chương 2 của Luận văn tốt nghiệp kèm đầy đủ sơ đồ và số liệu thực nghiệm để báo cáo trực tiếp với Thầy hướng dẫn.
 

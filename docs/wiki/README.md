@@ -55,7 +55,7 @@ Wiki tra hỏi: mỗi thành phần chính một trang, trả lời 6 câu cố 
 
 | Trang | Thành phần |
 | :--- | :--- |
-| [01 — HTTP Relay Server](edge/01-http-relay-server.md) | `scripts/http_relay_server.py` (CH340, COM13/COM14) |
+| [01 — HTTP Relay Server](edge/01-http-relay-server.md) | `scripts/http_relay_server.py` (CH340 — LCUS-2 `COM13`: CH1 mở làn RA / CH2 đóng làn RA) |
 | [02 — RFID Bridge](edge/02-rfid-bridge.md) | `scripts/rfid_hardware_bridge.py` (S130L TCP/IP) |
 | [03 — Giao thức S130L & hồ sơ RF hợp quy](edge/03-rfid-protocol-rf-profile.md) | Khung `0xAA`, CRC-16/BUYPASS, `RfProfile` |
 | [04 — Offline Resolver](edge/04-offline-resolver.md) | `scripts/edge_offline_resolver.py` |

@@ -1,6 +1,8 @@
 # KHUNG SƯỜN TOÀN DIỆN LUẬN VĂN TỐT NGHIỆP ĐẠI HỌC
 ## CHUẨN KHOA KHOA HỌC MÁY TÍNH - TRƯỜNG ĐH CNTT & TRUYỀN THÔNG VIỆT - HÀN (VKU)
 
+> **GHI CHÚ CẬP NHẬT (22/12/2026):** Đây là khung sườn dàn ý lập ngày 11/12/2026. Các số liệu ước tính ban đầu trong khung sườn (204 test, mAP 98,5%, 70 ms, 99,2% dung hợp, 97,8%/94,2%/91,6%…) **không còn hiệu lực** và đã được thay bằng số đo chốt trong luận văn hiện hành (`docs/TOAN_VAN_LUAN_VAN_TOT_NGHIEP_VKU_VO_VAN_HUNG.md`, `docs/reports/PROJECT_FACTS.md`, `docs/AI_SERVICE_EVAL.md`): holdout đêm 47 ảnh/17 xe đạt **mAP@0.5 93,50% / recall 93,62% / precision 100%**, 3 seed **87,80% ± 6,65**; chỉ số 99,4% (P 98,6%, R 99,7%) là val trong train-run, không phải bằng chứng tổng quát hóa. Số test chốt hiện hành: **Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 (6 bộ)**. **Chưa tuyên bố đạt ≥98% thực địa.**
+
 > **Văn bản căn cứ pháp lý & học thuật:**
 > 1. Quy định Đồ án tốt nghiệp Đại học - Trường Đại học Công nghệ Thông tin và Truyền thông Việt - Hàn (Đại học Đà Nẵng).
 > 2. Đề cương chi tiết ĐATN đã được Hội đồng Khoa và Doanh nghiệp phê duyệt ngày 14/09/2026 (`docs/De_cuong_chi_tiet_DATN.docx`).
@@ -189,7 +191,7 @@ graph TD
 
 ### 2.9. Triển khai và Kiểm thử phần mềm
 *   2.9.1. Thiết kế bộ công cụ giả lập kiểm thử (Simulation Engine): Giả lập 4 kịch bản vận hành thực tế tại cổng để kiểm thử logic và hiệu năng.
-*   2.9.2. Triển khai bộ kiểm thử tự động hóa PHPUnit: 204 unit & feature tests kiểm soát 100% logic nghiệp vụ hệ thống.
+*   2.9.2. Triển khai bộ kiểm thử tự động hóa đa phân hệ (PHPUnit/Flutter/unittest): số test chốt hiện hành theo `docs/reports/PROJECT_FACTS.md` — Backend 801 passed / 6.980 assertions; Mobile 151; AI 178; Edge 148 (6 bộ).
 
 ---
 
@@ -205,24 +207,20 @@ graph TD
 ### 3.2. Kết quả thực nghiệm Kênh RFID UHF
 *   3.2.1. Tỷ lệ đọc đúng theo khoảng cách quét ($1m, 3m, 5m, 7m$) và vị trí dán thẻ (Kính lái, Đèn pha, Gương chiếu hậu).
 *   3.2.2. Ảnh hưởng của tốc độ phương tiện ($10 km/h, 20 km/h, 30 km/h$) đến xác suất nhận diện thẻ.
-*   3.2.3. Hiệu quả của giải thuật khử đọc trùng Sliding Window: Giảm $98.4\%$ tải xử lý dư thừa cho máy chủ backend.
+*   3.2.3. Hiệu quả của giải thuật khử đọc trùng Sliding Window: Giảm $98.4\%$ tải xử lý dư thừa cho máy chủ backend *(ước tính thiết kế — chưa đo)*.
 
 ### 3.3. Kết quả thực nghiệm Kênh Thị giác máy tính ALPR
-*   3.3.1. Kết quả huấn luyện mô hình YOLOv8 trên tập dữ liệu biển số xe bến xe (Quá trình hội tụ qua 20 epochs, Loss curves).
-*   3.3.2. Đánh giá độ chính xác nhận diện biển số: Precision đạt $100\%$, Recall đạt $98.2\%$, mAP@0.5 đạt $98.5\%$.
-*   3.3.3. Đánh giá độ chính xác nhận diện ký tự OCR trong các điều kiện môi trường:
-    *   Bảng đo lường chi tiết: Ban ngày ($97.8\%$), Ban đêm có đèn rọi ($94.2\%$), Trời mưa ẩm ướt ($91.6\%$).
-*   3.3.4. Đánh giá thời gian xử lý (Latency benchmark): Thời gian trích xuất trung bình đạt $\approx 70ms$/khung hình trên CPU thông thường, bảo đảm vận hành thời gian thực mượt mà không cần đầu tư GPU đắt đỏ.
+*   3.3.1. Kết quả huấn luyện mô hình nền YOLOv8n (20 epochs, 514 ảnh) — chỉ số val trong train-run tại `ai_service/weights/training_metrics.json`: Precision 98,63%, Recall 99,69%, mAP@0.5 99,43% (chỉ tham khảo, không phải bằng chứng tổng quát hóa).
+*   3.3.2. Đánh giá độ chính xác nhận diện biển số trên **holdout đêm độc lập 47 ảnh/17 xe**: Precision 100,00%, Recall 93,62%, **mAP@0.5 93,50%**; trung bình 3 seed **87,80% ± 6,65** (`docs/AI_SERVICE_EVAL.md`). **Chưa đạt ≥98% thực địa.**
+*   3.3.3. Đánh giá theo điều kiện môi trường: **chưa có tập mưa có nhãn**; holdout đêm chỉ có 17 nhóm xe (12 nhóm biển không đọc được, 5 nhóm đọc được) — không tuyên bố các tỷ lệ ngày/đêm/mưa khi chưa có số đo.
+*   3.3.4. Đánh giá thời gian xử lý (Latency benchmark) theo profiling thực tế: khung hình 39–101 ms; quyết định 392–635 ms (GPU/iGPU DirectML) — xem Bảng 3.6 luận văn và `docs/AI_SERVICE_PERF.md`.
 
 ### 3.4. Đánh giá Hiệu năng Hệ thống Dung hợp Đa cảm biến (Multi-sensor Fusion)
 *   3.4.1. Bảng so sánh thực nghiệm 3 cấu hình vận hành:
     1.  Cấu hình A: Chỉ sử dụng RFID UHF (RFID-only).
     2.  Cấu hình B: Chỉ sử dụng Thị giác máy tính (Camera ALPR-only).
     3.  Cấu hình C: Dung hợp đa nguồn (RFID + Camera Fusion - Giải pháp đề tài).
-*   3.4.2. Phân tích định lượng sự vượt trội:
-    *   Tỷ lệ nhận diện đúng tổng thể tăng từ $92.4\%$ (chỉ camera) và $94.6\%$ (chỉ RFID) lên **$99.2\%$** (khi dung hợp).
-    *   Tỷ lệ phát hiện gian lận tráo thẻ/sai biển số đạt **$100\%$**.
-    *   Thời gian thông xe trung bình giảm từ **$25 - 40$ giây/xe** (thủ công) xuống còn **$1.8 - 2.5$ giây/xe** (không dừng).
+*   3.4.2. Đối chứng 3 cấu hình: **chưa nghiệm thu thực địa** — chỉ nêu chỉ tiêu thiết kế (mục tiêu ≥98%) và số đo phòng thí nghiệm: holdout đêm 93,50% mAP@0.5 (3 seed 87,80% ± 6,65), benchmark F2 2 làn `igpu` 25/26 lượt, nghiệm thu trên bàn RFID Hopeland S130L 6/6 ĐẠT; chưa có bảng đo tỷ lệ nhận diện/thời gian thông xe thực địa (xem Bảng 3.7 luận văn).
 
 ### 3.5. Đánh giá Thực tế từ Doanh nghiệp ứng dụng (Công ty CP Bến xe Huế)
 *   3.5.1. Báo cáo đánh giá của Ban Điều hành Bến xe phía Nam Huế về tính tiện dụng và độ ổn định của giao diện `gate-monitor`.
@@ -271,5 +269,5 @@ graph TD
 | **Đề cương chi tiết** | Khớp 6 tiểu mục Chương 1, 9 tiểu mục Chương 2 | Khớp 100% | `docs/De_cuong_chi_tiet_DATN.docx` |
 | **Bản nháp Chương 2** | Thiết kế hệ thống, ERD, Sơ đồ lớp, Giải thuật | Đã hoàn thành | `docs/LUAN_VAN_CHUONG_2_THIET_KE_HE_THONG.md` |
 | **Bản nháp Chương 1** | Tổng quan công nghệ, RFID UHF, YOLOv8, ALPR | Sẵn sàng viết | Chuẩn bị triển khai theo khung sườn |
-| **Số liệu thực nghiệm** | Dataset 514 ảnh, test 204 ca, mAP 98.5%, trễ 70ms | Đã có thực chứng | `ai_service/`, `tests/Feature/` |
+| **Số liệu thực nghiệm** | Dataset 514 ảnh + holdout đêm 47 ảnh/17 xe; mAP@0.5 93,50%; test theo `PROJECT_FACTS.md`; latency theo profiling thực tế | Đã có thực chứng | `ai_service/`, `tests/Feature/`, `docs/AI_SERVICE_EVAL.md` |
 | **Tài liệu tham khảo** | Định dạng số thứ tự ngoặc vuông IEEE `[1]` | Đúng quy định | Phù hợp chuẩn quốc tế VKU |

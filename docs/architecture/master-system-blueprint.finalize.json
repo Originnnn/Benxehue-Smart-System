@@ -5,16 +5,16 @@
   "status": "pass",
   "type": "architecture",
   "quality": "showcase",
-  "startedAt": "2026-12-07T09:29:39.205Z",
+  "startedAt": "2026-12-22T10:23:56.532Z",
   "specification": {
     "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-master-blueprint\\candidate.json",
-    "sha256": "407fbd475f1ffeec6481bd48c38927ca94b46904d649b73da30946a209c7d2c4",
-    "bytes": 6245
+    "sha256": "413ad8be0d2ee52aedfc18a9d83519521d88a59b155ec5f9bd7df995665117b1",
+    "bytes": 5806
   },
   "artifact": {
     "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.html",
-    "sha256": "c3cd3a56da0feac2a99e980d0c5e25df38011ffd73671cfa781e7547b39a6d3d",
-    "bytes": 966833
+    "sha256": "f2eadcb7c5990e69a3d549f08caeb94e00ae2bc3d27e612c41cee90072f4552d",
+    "bytes": 972704
   },
   "stages": {
     "validate": {
@@ -38,8 +38,8 @@
         "ok": true,
         "command": "validate",
         "specification": {
-          "sha256": "407fbd475f1ffeec6481bd48c38927ca94b46904d649b73da30946a209c7d2c4",
-          "bytes": 6245
+          "sha256": "413ad8be0d2ee52aedfc18a9d83519521d88a59b155ec5f9bd7df995665117b1",
+          "bytes": 5806
         },
         "validation": {
           "checksPassed": 9,
@@ -54,7 +54,7 @@
     "deliver": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 14072,
+      "durationMs": 1355,
       "command": [
         "C:\\Program Files\\nodejs\\node.exe",
         "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
@@ -68,19 +68,19 @@
       ],
       "receipt": {
         "schemaVersion": 1,
-        "receiptId": "82b183eb-8ef3-4a9f-8583-b78359fcd46d",
+        "receiptId": "e4084602-950d-41ea-9938-c42c41d45d2d",
         "ok": true,
         "command": "deliver",
         "type": "architecture",
         "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-master-blueprint\\candidate.json",
         "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.html",
         "specification": {
-          "sha256": "407fbd475f1ffeec6481bd48c38927ca94b46904d649b73da30946a209c7d2c4",
-          "bytes": 6245
+          "sha256": "413ad8be0d2ee52aedfc18a9d83519521d88a59b155ec5f9bd7df995665117b1",
+          "bytes": 5806
         },
         "artifact": {
-          "sha256": "c3cd3a56da0feac2a99e980d0c5e25df38011ffd73671cfa781e7547b39a6d3d",
-          "bytes": 966833
+          "sha256": "f2eadcb7c5990e69a3d549f08caeb94e00ae2bc3d27e612c41cee90072f4552d",
+          "bytes": 972704
         },
         "validation": {
           "checksPassed": 9,
@@ -89,6 +89,11 @@
           "compositionStatus": "pass",
           "errors": 0,
           "warnings": 0
+        },
+        "updateNotice": {
+          "embedded": true,
+          "installedVersion": "3.3.5",
+          "availableVersion": "3.4.0"
         },
         "update": {
           "status": "unavailable",
@@ -106,7 +111,7 @@
     "check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 331,
+      "durationMs": 349,
       "command": [
         "C:\\Program Files\\nodejs\\node.exe",
         "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
@@ -118,8 +123,8 @@
         "ok": true,
         "file": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.html",
         "artifact": {
-          "sha256": "c3cd3a56da0feac2a99e980d0c5e25df38011ffd73671cfa781e7547b39a6d3d",
-          "bytes": 966833
+          "sha256": "f2eadcb7c5990e69a3d549f08caeb94e00ae2bc3d27e612c41cee90072f4552d",
+          "bytes": 972704
         },
         "checks": [
           {
@@ -180,22 +185,22 @@
           },
           "metrics": {
             "properCrossings": 0,
-            "resolvedCrossovers": 1,
+            "resolvedCrossovers": 0,
             "ambiguousCorridors": 0,
             "arrowheadCollisions": 0,
             "containerBorderRuns": 0,
             "labelRouteClearanceIssues": 0,
             "labelCanvasOverflowIssues": 0,
-            "minLabelRouteClearance": 24,
+            "minLabelRouteClearance": 20,
             "desktopReadabilityIssues": 0,
             "viewportHeightIssues": 0,
-            "minProjectedNodeTextPx": 6.000000654929576,
-            "maxBends": 2,
-            "routesOverSuggestedBends": 0,
-            "maxStretch": 1.225,
+            "minProjectedNodeTextPx": 6.000000652631579,
+            "maxBends": 3,
+            "routesOverSuggestedBends": 1,
+            "maxStretch": 1.234,
             "routesOverSuggestedStretch": 0,
             "minSegmentPx": 16,
-            "minInteriorSegmentPx": 142,
+            "minInteriorSegmentPx": 33,
             "shortSegmentCount": 0,
             "shortEndpointSegmentCount": 0,
             "shortInteriorSegmentCount": 0,
@@ -208,17 +213,20 @@
             "microSegmentPx": 8
           },
           "routeReview": {
-            "crossings": [
+            "crossings": [],
+            "crowdedSides": [
               {
-                "left": {
-                  "id": "auth-to-gate",
-                  "from": "auth_gate",
-                  "to": "gate_fusion",
-                  "label": "Validated Event",
-                  "collectionIndex": 8,
-                  "artifactIndex": 9
-                },
-                "right": {
+                "node": "kiosk_core",
+                "label": "Kiosk &amp; Billing Core",
+                "side": "right",
+                "relationships": 4,
+                "sidePx": 68,
+                "neededPx": 74
+              }
+            ],
+            "detours": [
+              {
+                "relationship": {
                   "id": "kiosk-to-bank",
                   "from": "kiosk_core",
                   "to": "bank_vietqr",
@@ -226,31 +234,18 @@
                   "collectionIndex": 11,
                   "artifactIndex": 12
                 },
-                "point": [
-                  676.6,
-                  548
-                ]
+                "bends": 3,
+                "stretch": 1
               }
-            ],
-            "crowdedSides": [
-              {
-                "node": "kiosk_core",
-                "label": "Kiosk &amp; Billing Core",
-                "side": "right",
-                "relationships": 4,
-                "sidePx": 60,
-                "neededPx": 74
-              }
-            ],
-            "detours": []
+            ]
           },
           "leadingSpace": {
             "measured": true,
-            "emptyTopPx": 48,
-            "emptyTopRatio": 0.046,
-            "occupiedTop": 48,
+            "emptyTopPx": 40,
+            "emptyTopRatio": 0.038,
+            "occupiedTop": 40,
             "viewBoxTop": 0,
-            "canvasHeight": 1046,
+            "canvasHeight": 1043,
             "typicalNodeHeight": 60,
             "reviewSuggested": false
           },
@@ -268,20 +263,20 @@
               "kind": "boundary",
               "id": null
             },
-            "minimumSourceTextPx": 9.161291322580643,
-            "minimumProjectedTextPx": 6.000000654929576,
+            "minimumSourceTextPx": 9.193549387096773,
+            "minimumProjectedTextPx": 6.000000652631579,
             "semanticTextCount": 47
           },
           "issues": []
         },
         "provenance": "current",
-        "deliveryReceiptId": "82b183eb-8ef3-4a9f-8583-b78359fcd46d"
+        "deliveryReceiptId": "e4084602-950d-41ea-9938-c42c41d45d2d"
       }
     },
     "browser-check": {
       "status": "pass",
       "exitCode": 0,
-      "durationMs": 2530,
+      "durationMs": 3035,
       "command": [
         "C:\\Program Files\\nodejs\\node.exe",
         "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
@@ -299,11 +294,11 @@
         "status": "pass",
         "visualReview": "not-requested",
         "provenance": "current",
-        "deliveryReceiptId": "82b183eb-8ef3-4a9f-8583-b78359fcd46d",
+        "deliveryReceiptId": "e4084602-950d-41ea-9938-c42c41d45d2d",
         "artifact": {
           "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.html",
-          "sha256": "c3cd3a56da0feac2a99e980d0c5e25df38011ffd73671cfa781e7547b39a6d3d",
-          "bytes": 966833
+          "sha256": "f2eadcb7c5990e69a3d549f08caeb94e00ae2bc3d27e612c41cee90072f4552d",
+          "bytes": 972704
         },
         "state": {
           "detail": "read",
@@ -325,7 +320,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1015,
+              "scrollHeight": 1009,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -344,14 +339,14 @@
                 "bodyPaddingPx": 12,
                 "headerPx": 68,
                 "diagramChromePx": 78,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -379,7 +374,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1081,
+              "scrollHeight": 1075,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -398,14 +393,14 @@
                 "bodyPaddingPx": 64,
                 "headerPx": 76,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -433,33 +428,33 @@
               "innerWidth": 1920,
               "innerHeight": 1080,
               "scrollWidth": 1920,
-              "scrollHeight": 1081,
+              "scrollHeight": 1080,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "diagramType": "architecture",
               "qualityProfile": "showcase",
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1193,
-              "diagramWidth": 1163,
+              "readerWidth": 1205,
+              "diagramWidth": 1175,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.58064649122807,
+              "minimumProjectedNonEdgeTextPx": 7.58064649122807,
+              "minimumProjectedEdgeTextPx": 8.24561403508772,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -500,19 +495,19 @@
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1519,
-              "diagramWidth": 1469,
+              "readerWidth": 1528,
+              "diagramWidth": 1478,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 9.16129,
-              "minimumProjectedNonEdgeTextPx": 9.16129,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 9.19355,
+              "minimumProjectedNonEdgeTextPx": 9.19355,
               "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
@@ -594,7 +589,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1015,
+              "scrollHeight": 1009,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -613,14 +608,14 @@
                 "bodyPaddingPx": 12,
                 "headerPx": 68,
                 "diagramChromePx": 78,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -648,7 +643,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1081,
+              "scrollHeight": 1075,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -667,14 +662,14 @@
                 "bodyPaddingPx": 64,
                 "headerPx": 76,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -702,33 +697,33 @@
               "innerWidth": 1920,
               "innerHeight": 1080,
               "scrollWidth": 1920,
-              "scrollHeight": 1081,
+              "scrollHeight": 1080,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "diagramType": "architecture",
               "qualityProfile": "showcase",
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1193,
-              "diagramWidth": 1163,
+              "readerWidth": 1205,
+              "diagramWidth": 1175,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.58064649122807,
+              "minimumProjectedNonEdgeTextPx": 7.58064649122807,
+              "minimumProjectedEdgeTextPx": 8.24561403508772,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -769,19 +764,19 @@
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1519,
-              "diagramWidth": 1469,
+              "readerWidth": 1528,
+              "diagramWidth": 1478,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 9.16129,
-              "minimumProjectedNonEdgeTextPx": 9.16129,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 9.19355,
+              "minimumProjectedNonEdgeTextPx": 9.19355,
               "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
@@ -815,7 +810,7 @@
               "innerWidth": 1440,
               "innerHeight": 900,
               "scrollWidth": 1440,
-              "scrollHeight": 1015,
+              "scrollHeight": 1009,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -834,14 +829,14 @@
                 "bodyPaddingPx": 12,
                 "headerPx": 68,
                 "diagramChromePx": 78,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -869,7 +864,7 @@
               "innerWidth": 1600,
               "innerHeight": 1000,
               "scrollWidth": 1600,
-              "scrollHeight": 1081,
+              "scrollHeight": 1075,
               "overflowX": false,
               "overflowY": true,
               "verticalScrollAccepted": true,
@@ -888,14 +883,14 @@
                 "bodyPaddingPx": 64,
                 "headerPx": 76,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 851,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.503227122807017,
+              "minimumProjectedNonEdgeTextPx": 7.503227122807017,
+              "minimumProjectedEdgeTextPx": 8.16140350877193,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -923,33 +918,33 @@
               "innerWidth": 1920,
               "innerHeight": 1080,
               "scrollWidth": 1920,
-              "scrollHeight": 1081,
+              "scrollHeight": 1080,
               "overflowX": false,
-              "overflowY": true,
-              "verticalScrollAccepted": true,
-              "overflowDisposition": "readable-vertical-scroll",
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
               "readerLayout": "adaptive",
-              "readerOverflow": "authored",
+              "readerOverflow": null,
               "readerFit": "intrinsic-height",
               "diagramType": "architecture",
               "qualityProfile": "showcase",
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1193,
-              "diagramWidth": 1163,
+              "readerWidth": 1205,
+              "diagramWidth": 1175,
               "pageComposition": {
                 "bodyPaddingPx": 64,
-                "headerPx": 76,
+                "headerPx": 60,
                 "diagramChromePx": 84,
-                "svgPx": 857,
+                "svgPx": 860,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 7.503225542253521,
-              "minimumProjectedNonEdgeTextPx": 7.503225542253521,
-              "minimumProjectedEdgeTextPx": 8.190140845070422,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 7.58064649122807,
+              "minimumProjectedNonEdgeTextPx": 7.58064649122807,
+              "minimumProjectedEdgeTextPx": 8.24561403508772,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
               "minimumProjectedNodeTextOwner": {
@@ -990,19 +985,19 @@
               "primaryLabelCollisions": [],
               "primaryLabelCheckStatus": "checked",
               "ok": true,
-              "readerWidth": 1519,
-              "diagramWidth": 1469,
+              "readerWidth": 1528,
+              "diagramWidth": 1478,
               "pageComposition": {
                 "bodyPaddingPx": 64,
                 "headerPx": 68,
                 "diagramChromePx": 94,
                 "svgPx": 1082,
                 "cardsPx": 0,
-                "viewBoxHeight": 1046
+                "viewBoxHeight": 1043
               },
-              "viewBoxWidth": 1420,
-              "minimumProjectedNodeTextPx": 9.16129,
-              "minimumProjectedNonEdgeTextPx": 9.16129,
+              "viewBoxWidth": 1425,
+              "minimumProjectedNodeTextPx": 9.19355,
+              "minimumProjectedNonEdgeTextPx": 9.19355,
               "minimumProjectedEdgeTextPx": 10,
               "minimumProjectedNodeText": "Gate Edge IPC (Bến xe Phía Nam TP. Huế)",
               "minimumProjectedNodeTextDetail": "boundary",
@@ -1049,16 +1044,19 @@
     "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.browser-check.json"
   },
   "visualReview": "not-requested",
-  "finishedAt": "2026-12-07T09:29:57.631Z",
-  "durationMs": 18425,
+  "finishedAt": "2026-12-22T10:24:02.538Z",
+  "durationMs": 6006,
   "update": {
-    "status": "current",
+    "status": "update_available",
     "installedVersion": "3.3.5",
-    "availableVersion": "3.3.5",
-    "releaseNotes": null,
-    "checkedAt": "2026-12-07T08:13:28.853Z",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-22T03:07:07.235Z",
     "source": "cache",
-    "noticeRequired": false,
-    "noticeText": null
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-22T03:07:07.235Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
   }
 }

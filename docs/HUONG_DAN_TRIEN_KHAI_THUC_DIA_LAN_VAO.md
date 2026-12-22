@@ -1,11 +1,13 @@
 # SỔ TAY TRIỂN KHAI & KIỂM THỬ THỰC ĐỊA LÀN VÀO (`CAM_IN_01` + `RFID_IN_01`)
 
+> ⚠️ **KỊCH BẢN CŨ — CHƯA TRIỂN KHAI, KHÔNG DÙNG CHO ĐẤU DÂY HIỆN TẠI (cập nhật 22/12/2026).** Tài liệu này viết cho phương án relay phục vụ **làn VÀO** (trước 19/12) và **chưa từng triển khai thực địa**. Hiện trạng duy nhất: relay LCUS-2 **chỉ làn RA**, chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA**; làn VÀO chỉ xử lý nghiệp vụ, **không nối relay**. Đấu dây theo [HUONG_DAN_DAU_NOI_RELAY_REMOTE.md](HUONG_DAN_DAU_NOI_RELAY_REMOTE.md); kiến trúc: [ARCHITECTURE.md](../ARCHITECTURE.md); auto-close: [AUTO_CLOSE_LAN_RA_NOTES.md](AUTO_CLOSE_LAN_RA_NOTES.md).
+
 > **Đối tượng áp dụng:** Triển khai thực tế & kiểm thử kỹ thuật làn **VÀO (`in`)** tại Bến xe Huế với xe điện **VinFast VF2 (`75A-197.90`)**.  
 > **Cấu hình phần cứng đã chốt:**
 > - **Camera IP:** Imou **5MP (3K `2880×1620` @ 20 FPS — đang dùng mức cao nhất trong 3 mức `5MP / 3MP / 720p`)** — lắp cố định lên trụ thép/mái che, cấu hình mạng LAN theo `kiosk_rental/.env` (`192.168.1.12:554`).
 > - **Đầu đọc RFID UHF:** Hopeland S130L bản **TCP/IP (RJ45, IP mặc định `192.168.1.116`, cổng `9090`)** + tem UHF dán kính (`E2801190A50300630EE489E7` đã nghiệm thu 6/6 ĐẠT, khoá kênh `36 = 920.75 MHz`, `20 dBm`, `RFID_S130L_ACTIVE_MODE=0`).
 > - **Hạ tầng mạng & máy tính:** 01 Laptop/PC duy nhất tại bốt + Switch/Router LAN đi dây cáp mạng RJ45 chung lớp mạng (`192.168.1.x`).
-> - **Điều khiển Barie:** Module **LCUS-2 (2 relay 5V USB Type-C)** dùng chung 1 cổng COM (`CH1 = Mở làn VÀO`, `CH2 = Mở làn RA`), kế hoạch thực địa **đấu nối vào mạch remote không dây của Bến xe Huế** (nhấp xung `RELAY_PULSE_SEC=0.5s` vào nút MỞ tương ứng 2 cổng).
+> - **Điều khiển Barie:** Module **LCUS-2 (2 relay 5V USB Type-C)** dùng chung 1 cổng COM (`CH1 = Mở làn RA`, `CH2 = Đóng làn RA` — hiện trạng 19/12; làn VÀO **không** nối relay; xem banner đầu tài liệu), kế hoạch thực địa **đấu nối vào mạch remote không dây của Bến xe Huế** (nhấp xung `RELAY_PULSE_SEC=0.5s` vào nút MỞ tương ứng 2 cổng).
 > - **Phương tiện test:** `75A-197.90` (xe con, biển trắng, xanh lá nhạt — đã đăng ký kèm thẻ thật `E2801190A50300630EE489E7` trong CSDL chính thức **MySQL `kiosk_rental_system`**).
 > - **Môi trường hiện tại:** Toàn bộ hệ thống (`https://benxehue.cloud` / Cloudflare Tunnel / Nginx+PHP-FPM) hiện đang chạy và kiểm thử **trên local** với **MySQL `kiosk_rental_system`**.
 
@@ -35,7 +37,7 @@
                                                       +-------------------------+
                                                       | USB Relay LCUS-2 (2 CH) |
                                                       | Cổng: COM13 (9600 8N1)  |
-                                                      | CH1=Mở VÀO, CH2=Mở RA   |
+                                                      | CH1=Mở RA, CH2=Đóng RA  |
                                                       | [ĐẤU REMOTE KHÔNG DÂY]  |
                                                       +-------------------------+
 ```
@@ -51,7 +53,7 @@
 | Backend Laravel + Gate Monitor | `http://127.0.0.1:8000` | Giao diện trực ban: `/admin/gate-monitor` (heartbeat RFID mỗi 30s qua `/api/v1/rfid/heartbeat`) |
 | RTSP→MJPEG Stream Server | `http://127.0.0.1:8554` | Snapshot: `/snapshot/CAM_IN_01` · Overlay: `/overlay/CAM_IN_01` |
 | HTTP Relay Bridge | `http://127.0.0.1:8787/barrier` | Xác thực `Bearer GATE_BARRIER_RELAY_TOKEN` |
-| USB Relay CH340 (`LCUS-2` Type-C) | `COM13` (`CH1=VÀO`, `CH2=RA`, xung `0.5s`) | Baudrate `9600`; CH1 `A0 01 01 A2`/`A0 01 00 A1`, CH2 `A0 02 01 A3`/`A0 02 00 A2` — đấu vào remote không dây |
+| USB Relay CH340 (`LCUS-2` Type-C) | `COM13` (`CH1=mở làn RA`, `CH2=đóng làn RA`, xung `0.5s`) | Baudrate `9600`; CH1 `A0 01 01 A2`/`A0 01 00 A1`, CH2 `A0 02 01 A3`/`A0 02 00 A2` — đấu vào remote không dây |
 
 ### 1.3 Checklist Chuẩn bị Riêng cho Laptop Kiểm thử (đo thực tế trên máy)
 Laptop đang dùng (`AMD Ryzen 5 5600H` + `NVIDIA RTX 3050 4GB`, `RAM 13.9 GB`, `Realtek PCIe GbE`, `Python 3.14.2`, `onnxruntime DirectML`, `MySQL :3306`) đã đạt chuẩn phần cứng AI và đã test thành công `COM13`, **nhưng bắt buộc thực hiện 5 mục sau trước khi cắm dây test ngoài hiện trường**:

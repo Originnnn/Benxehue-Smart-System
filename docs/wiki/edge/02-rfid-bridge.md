@@ -37,7 +37,7 @@ Thiếu nó: thẻ RFID không bao giờ đến được hệ thống; offline k
 | Power | `RFID_S130L_POWER_DBM` | `20` | `:603` |
 | Antenna gain | `RFID_S130L_ANTENNA_GAIN_DBI` | `9.0` | `:604-606` |
 | Antennas | `RFID_S130L_ANTENNAS` | `1` | `:607` |
-| Relay | `RELAY_COM_PORT` / `RELAY_BAUDRATE` | `COM13`/`COM14` / `9600` | `:608-609` |
+| Relay | `RELAY_COM_PORT` / `RELAY_BAUDRATE` | `COM13` (LCUS-2: CH1 mở làn RA / CH2 đóng làn RA) / `9600` | `:608-609` |
 | Relay HTTP | `RFID_RELAY_HTTP_URL` | `http://127.0.0.1:8787/barrier` | `:610-614` |
 | Relay token | `GATE_BARRIER_RELAY_TOKEN` | `""` | `:615` |
 | Offline | `RFID_OFFLINE_ALLOW_EXIT` | `0` | `:616` |

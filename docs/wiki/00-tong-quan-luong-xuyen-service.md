@@ -1,5 +1,7 @@
 # 00 — LUỒNG XUYÊN SERVICE: Mobile → Laravel → RTSP → AI Service → Relay → Barie
 
+> ⚠️ **Cập nhật 19–22/12/2026:** phần mô tả relay 2 cổng COM và HMAC cũ bên dưới là ảnh chụp 11/12; hiện trạng relay = LCUS-2 **COM13**, CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA); HMAC nonce theo [ARCHITECTURE.md](../../ARCHITECTURE.md) §3. Nguồn hiện hành: ARCHITECTURE.md.
+
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phương pháp:** **ĐỌC TAY** toàn bộ chuỗi. Không dùng CodeGraph để suy ra luồng — xem mục [Vì sao phải đọc tay](#vì-sao-phải-đọc-tay).
 
@@ -54,7 +56,7 @@ Route `POST /api/v1/camera/event` nằm trong nhóm `['gate.device', 'throttle:1
 
 `GateBarrierService::triggerAutoOpen()` gọi `dispatchHardware()` (`kiosk_rental/app/Services/GateBarrierService.php:18-52,150`). Nếu `gate.barrier.driver !== 'http_relay'` thì trả ACK giả `driver: 'cache'` và **không gọi HTTP** (`GateBarrierService.php:154-165`; mặc định `cache` tại `kiosk_rental/config/gate.php:63`). Với `http_relay`, POST JSON tới endpoint làn tương ứng, timeout `max(0.3, relay_timeout_ms/1000)` = 1.5s (`GateBarrierService.php:167-215`; `config/gate.php:69`).
 
-`http_relay_server.py` nhận lệnh, xác thực Bearer bằng `hmac.compare_digest`, chọn `COM13` (in) / `COM14` (out), ghi `A0 01 01 A2` → ngủ 0.5s → `A0 01 00 A1` (`scripts/http_relay_server.py:26-27,59-110,112-178`).
+`http_relay_server.py` nhận lệnh, xác thực Bearer bằng `hmac.compare_digest`, dùng chung `COM13` (LCUS-2: CH1 mở làn RA / CH2 đóng làn RA; chỉ làn RA), ghi `A0 01 01 A2` → ngủ 0.5s → `A0 01 00 A1` (`scripts/http_relay_server.py:26-27,59-110,112-178`).
 
 ### Chặng 7 — Laravel → Web Gate Monitor (SSE)
 
@@ -80,7 +82,7 @@ sequenceDiagram
     participant PROC as CameraEventProcessor
     participant BAR as GateBarrierService
     participant REL as http_relay_server.py :8787
-    participant HW as Relay CH340 COM13/14
+    participant HW as Relay LCUS-2 COM13 (CH1 mở RA / CH2 đóng RA)
     participant WEB as Gate Monitor (SSE)
     participant MOB as Mobile App
 

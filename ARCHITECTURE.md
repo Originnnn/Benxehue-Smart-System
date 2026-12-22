@@ -1,6 +1,6 @@
 # ARCHITECTURE — KIẾN TRÚC HỆ THỐNG KIOSK RENTAL & SMART GATE (BẾN XE HUẾ)
 
-> **Phạm vi:** Tài liệu kỹ thuật tóm gọn cho AI trợ lý không truy cập repo. Đối chiếu ngày **2026-12-19** với working tree: repo gốc `5d5fda9` (2026-12-14) và submodule `kiosk_rental@90fc02e` (HEAD); working tree còn nhiều thay đổi chưa commit, gồm chương trình gia cố 19/12 (P0–P2 đã triển khai; P3 design-only). Bản trước (2026-12-11) dựa trên `cf82376` / `kiosk_rental@5f91838`, nay đã lạc hậu. Tham khảo thêm [DEPLOYMENT_PLAN.md](./docs/DEPLOYMENT_PLAN.md) & [BENCHMARK_F2_REPORT.md](./docs/BENCHMARK_F2_REPORT.md).
+> **Phạm vi:** Tài liệu kỹ thuật tóm gọn cho AI trợ lý không truy cập repo. Đối chiếu ngày **2026-12-22** với working tree: repo gốc `5b5f104` và submodule `kiosk_rental@8cafa22`; working tree dirty (Phase 1–3 đang hoàn tất, chưa commit). **Phase 0–2 đã ĐẠT G0–G2; Phase 3 đang hoàn tất.** Số liệu đo hiện hành luôn lấy từ [docs/reports/PROJECT_FACTS.md](./docs/reports/PROJECT_FACTS.md) (máy sinh, kèm thời điểm + HEAD + working tree); bản 2026-12-19 dựa trên `5d5fda9`/`90fc02e` nay đã lạc hậu. Tham khảo thêm [PROJECT_STATUS.md](./PROJECT_STATUS.md), [DEPLOYMENT_PLAN.md](./docs/DEPLOYMENT_PLAN.md) & [BENCHMARK_F2_REPORT.md](./docs/BENCHMARK_F2_REPORT.md).
 >
 > **Quy ước:** Thông số trích từ code/config tại working tree ngày rà soát; số liệu đo phải lấy từ `docs/reports/PROJECT_FACTS.md` sau khi sinh lại theo HEAD. Các mục ghi “chưa xác minh thực địa” không phải kết quả nghiệm thu. Số dòng trong nguồn dẫn chỉ có giá trị tại mốc rà soát — ưu tiên tên file/symbol.
 >
@@ -71,7 +71,7 @@ flowchart LR
 
 ## 3. Endpoints API Quan trọng (`kiosk_rental/routes/api.php` & `routes/web.php`)
 
-> **Ghi chú auth (17/12):** mọi route `auth:sanctum` hiện đi kèm `check.status` + `check.password`; cột Auth chỉ ghi thêm role/throttle đặc thù. `php artisan route:list --json` ngày 17/12 có 214 route.
+> **Ghi chú auth (cập nhật 22/12):** mọi route `auth:sanctum` hiện đi kèm `check.status` + `check.password`; cột Auth chỉ ghi thêm role/throttle đặc thù. `php artisan route:list --json` ngày 22/12 có **236 route** (xem thêm [docs/04_API_Contract.md](./docs/04_API_Contract.md)).
 
 > **Gate device auth:** `VerifyGateDevice` nhận HMAC-SHA256: `X-Gate-Signature = sha256=HMAC(key, "{ts}.{nonce}.{raw_body}")` + `X-Gate-Timestamp` (tolerance ≤30 giây) + `X-Gate-Nonce` (dùng một lần, Cache::add chống replay). Khóa theo `GATE_DEVICE_KEYS_JSON[X-Gate-Device-Code]` nếu có, nếu không dùng `GATE_DEVICE_API_KEY`. Có header HMAC mà sai → 401 (không fallback static). API key tĩnh (`X-Gate-Api-Key` / Bearer) chỉ còn khi `GATE_DEVICE_ALLOW_STATIC_KEY` bật (mặc định tắt ở production); thiếu secret → 401 (fail-closed).
 
@@ -82,7 +82,8 @@ flowchart LR
 | `GET` | `/api/requests/public/{reference_code}` | Public (`throttle:15,1`) | Tra cứu công khai tiến độ hồ sơ thuê |
 | `POST` | `/api/rental-requests/verify-card-preview` | Public (`throttle:30,1`) | Kiểm tra trước ảnh CCCD khi đăng ký thuê |
 | `POST` | `/api/portal/chat` | Public (`throttle:20,1`) | Chatbot hỗ trợ khách hàng trên cổng công khai |
-| `POST` | `/api/v1/camera/event`, `/api/v1/rfid/event`, `/api/v1/rfid/heartbeat` | `gate.device` (HMAC/Key) + `throttle:180,1` | Nhận sự kiện ALPR/RFID; heartbeat đầu đọc 30s |
+| `GET` | `/api/parking-availability` | Public (`throttle:60,1`) | Thống kê chỗ đỗ theo khu cho sitemap (99 ô; chỉ tổng hợp, không PII) — mới 22/12 |
+| `POST` | `/api/v1/camera/event`, `/api/v1/camera/lane-state`, `/api/v1/rfid/event`, `/api/v1/rfid/heartbeat` | `gate.device` (HMAC) + `throttle:180,1` | Nhận sự kiện ALPR/RFID; `lane-state` (chỉ out) cho auto-close; heartbeat đầu đọc 30s |
 | `GET/POST` | `/api/v1/gate/offline-whitelist`, `/api/v1/gate/sync-offline-events` | `gate.device` + `throttle:180,1` | Kéo whitelist & đồng bộ FIFO sự kiện offline |
 | `POST` | `/api/v1/payment/webhook`, `/api/v1/webhook/banking-ipn` | `BANK_WEBHOOK_AUTH_MODE` (`hmac`/`secret`/`either`), `throttle:120,1` | IPN ngân hàng gạch nợ VietQR / nạp ví |
 | `POST` | `/api/v1/payment/simulate-transfer` | `auth:sanctum`, `role:admin`, `throttle:20,1` | Giả lập chuyển khoản webhook phục vụ kiểm thử |
@@ -97,14 +98,23 @@ flowchart LR
 | `POST` | `/api/v1/devices/register-token` | `auth:sanctum` | Đăng ký FCM device token |
 | `POST` | `/api/v1/devices/detach-token` | Public + `throttle:30,1` (cần đúng FCM token) | Gỡ FCM token khi logout/401; idempotent, không lộ token có tồn tại hay không |
 | `GET/POST` | `/admin/gate-monitor/{stream,live-data,barrier-override,payment/confirm,receipt/{sessionId},sessions/{id}/correct-plate}` | Web Session, `role:admin,staff` | SSE stream, polling, điều khiển barie, xác nhận thu tiền/biên lai, sửa biển |
-| `GET/POST/PUT` | `/admin/parking-map/{,live-data,slots/{slot}/assign,release,{slot}}` | Web Session, `role:admin,staff` | Sơ đồ 52 ô đỗ xe trên Sitemap & gán/nhả chỗ |
+| `GET/POST/PUT` | `/admin/parking-map/{,live-data,stream,slots/{slot}/assign,release,{slot}}` | Web Session, `role:admin,staff` | Sơ đồ **99 ô** đỗ xe trên Sitemap & gán/nhả chỗ (`ParkingSlotSeeder`: 01–52 PARK-*; 53–69 DRIVER-*; 70–93 WAIT-*; 94–99 bổ sung theo lịch Excel) |
 
-*Nguồn: `kiosk_rental/routes/api.php`, `kiosk_rental/routes/web.php` (đối chiếu `php artisan route:list --json` ngày 17/12). Các route web chỉ `role:admin`: `gate-monitor/{simulate-event,simulate-transfer,wallet/topup,wallet/refund}`.*
+*Nguồn: `kiosk_rental/routes/api.php`, `kiosk_rental/routes/web.php` (đối chiếu `php artisan route:list --json` ngày 22/12: **236 route**). Các route web chỉ `role:admin`: `gate-monitor/{simulate-event,simulate-transfer,wallet/topup,wallet/refund,payment-exceptions*}`.*
 
 **Bổ sung 19/12 (P1/P2):**
 
 - `GET /admin/gate-monitor/payment-exceptions?status=open|resolved|dismissed` và `POST /admin/gate-monitor/payment-exceptions/{exception}/resolve` — Web Session, `role:admin`; xem/handle ngoại lệ trả thừa–thu trùng (`GatePaymentException`), audit `gate_payment_exception_resolved`, không tự hoàn tiền/không mở barie. Webhook trả thừa ghi exception `overpayment`; IPN khác mã cho phiên đã paid ghi `duplicate_payment`; replay cùng `transaction_id` idempotent.
 - `GET/POST/PUT/DELETE /api/v1/admin/transport-contracts*` — Sanctum, `admin,staff` chỉ đọc (`GET /`, `GET /{contract}`, `GET /{contract}/report`); `role:admin` ghi (tạo/sửa/activate/terminate/gắn–tách xe/sinh kỳ/ghi nhận thanh toán kỳ). Đây là **API-only** trong P2 (chưa có màn hình Blade).
+
+**Bổ sung 22/12 (Phase 1/2 + API mới — đối chiếu 236 route):**
+
+- `GET /api/parking-availability` — public, `throttle:60,1`; `summary` + `zones[]` (total/available/occupied/maintenance), `updated_at`, cache 60 giây; **không PII** (`PublicParkingAvailabilityController` → `ParkingSlotService::getPublicAvailability`).
+- `GET/PUT /api/v1/admin/service-fees/vehicles[/{vehicle}]`, `POST /api/v1/admin/service-fees/vehicles/{vehicle}/monthly-passes`, `POST /api/v1/admin/service-fees/monthly-passes/{monthlyPass}/revoke` — Sanctum + `role:admin`; hồ sơ `service_fee_mode` (`contract|tariff|exempt`), `tariff_class`, `seat_count`, `truck_weight_tons`; `PUT` trả kèm `quote` (422 nếu nghiệp vụ sai).
+- `POST /api/v1/camera/lane-state` — `gate.device`; body `camera_code`, `gate_type=out`, `state=occupied|clear_confirmed`, `observed_at`; phục vụ auto-close (mặc định TẮT).
+- Mobile bổ sung: `GET /api/v1/fleet/wallets/{id}/transactions`, `POST /api/v1/fleet/wallets/{id}/topup-qr`, `GET /api/v1/fleet/sessions/{id}`, `POST /api/v1/fleet/sessions/{id}/issue`; `GET /api/v1/staff/recent-records`, `GET /api/v1/staff/kiosks/{code}/utility-preview`, `GET /api/v1/staff/violations/meta`; `GET /api/v1/merchant/invoices/{type}/{id}[/pdf]`, `POST /api/v1/merchant/contracts/{id}/renewal-request`, `POST /api/v1/merchant/violations/{id}/feedback`.
+- Admin web bổ sung: `POST /admin/gate-monitor/auto-close`; `GET /admin/parking-map/stream`; `GET/POST /admin/gate-monitor/payment-exceptions*` (chỉ admin); `GET /admin/gate-monitor/stream` là SSE hiện hành.
+- Đặc tả đầy đủ + body/query: [docs/04_API_Contract.md](./docs/04_API_Contract.md).
 
 ---
 
@@ -208,3 +218,17 @@ flowchart LR
 | **Chốt nghiệp vụ phí, mismatch & ngoại lệ thanh toán** | **19/12 (P0/P1):** admin override dùng `ServiceFeeCalculator`; `contract_manual/error` không free pass; mismatch cần trực ban (không QR, webhook 409); trả thừa/thu trùng ghi `gate_payment_exceptions` để đối soát, không tự hoàn/không mở thêm; offline whitelist snapshot + TTL 24h fail-closed; dead-letter ALPR chỉ xuất báo cáo tay. | spec hardening 19/12; `ServiceFeeStateConsistencyTest`; `GatePaymentExceptionTest`; `docs/ALPR_DEAD_LETTER_RUNBOOK.md` |
 | **Hợp đồng vận tải định kỳ thay cho contract thủ công** | **19/12 (P2):** coverage theo kỳ đã thanh toán đủ; không fallback thu lượt; snapshot contract/period trên phiên; thu kỳ thủ công có reference idempotent; `per_trip` chờ trực ban; API-only, chưa UI; dữ liệu mẫu mô phỏng. | spec P2; `TransportContractService.php`; `TransportContractController.php` |
 | **Đa làn/đa bến & an toàn barie** | **19/12 (P3, Proposed/design-only):** `sites`+`lanes`+`site_id`, safety chain radar/loop/E-stop/đèn/UPS, manual override không vượt safety; chưa triển khai, hiện trạng NO-GO thực địa. | `docs/ADR/ADR-2026-12-19-multisite-safety.md`; `docs/architecture/p3-*` |
+---
+
+## 9. Gia cố Phase 1–2 (2026-12-22) — tóm tắt kiến trúc
+
+> Chi tiết + bằng chứng: [delivery Phase 1](./docs/superpowers/reports/2026-12-22-phase1-delivery.md) · [delivery Phase 2](./docs/superpowers/reports/2026-12-22-phase2-delivery.md) · [master plan](./docs/superpowers/plans/2026-12-22-remediation-master-plan.md).
+
+| Nhóm | Thay đổi kiến trúc chính |
+| :--- | :--- |
+| **Đường tiền (P1)** | `UtilityBillingService` dùng chung web/mobile: reset/override chỉ index chỉ admin, validate `max_index > old`, ≤ 999.999, contract `active`, bắt buộc lý do + audit; `collectFine`/sửa `fine_amount` admin-only (staff luôn `catalog.base_fine`); `kiosk:wallet-topup-review` (credit/reject có audit + actor) cho topup/IPN `review`; daily audit có điều kiện trạng thái + lock; IPN inbox lưu trước khi phân nhánh; revenue không đếm phạt 2 kỳ. |
+| **Quyền & ownership** | `customers.user_id` unique + backfill; bỏ fallback email/phone trong `resolveCustomer`/feedback; `can_access_merchant` khớp middleware; guard single-site (403 nếu khai báo site lạ); Policy cho site/kiosk. |
+| **Ghi sự kiện cổng (P2)** | Event cũ >30s → 409 `rejected_stale`, không auto-open; `event_id` retry → 200 `ignored_duplicate`; HMAC `ts.nonce.raw_body` + nonce `Cache::add` + per-device key; static key tắt ở production; `camera↔gate` binding; ROI thiếu → fail-fast. |
+| **Barie & offline (P2)** | Relay ON→sleep→OFF trong `try/finally`, retry OFF, cờ `energized`/`/health`, safe-deenergize start/stop; offline sync chỉ mark `data.synced ∪ data.skipped`, 207 partial/500, backoff; one-shot 30s + RSSI≥−80; whitelist snapshot replace + TTL 24h fail-closed. |
+| **AI Vision (P2)** | Consensus floor `avg_conf ≥ 0.78` + weighted floor; dedupe `frame_key` (cùng frame 1 phiếu); bỏ `high_conf_fast_trigger`; `/snapshot` có `X-Frame-Timestamp`/ETag, 503 khi camera offline; bỏ frame trùng/già (`ALPR_FRAME_MAX_AGE_SEC=5`); tailgater/retreating theo overlap/quỹ đạo. |
+| **Tài liệu & Archify (P3)** | `docs/01–03` archive + stub; `docs/04_API_Contract` cập nhật theo routes; 15/15 sơ đồ Archify đủ trace (candidate ↔ finalize ↔ delivery ↔ browser-check). |

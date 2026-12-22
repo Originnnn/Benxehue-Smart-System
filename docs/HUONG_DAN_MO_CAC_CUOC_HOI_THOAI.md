@@ -40,7 +40,7 @@ Hãy bắt đầu bằng việc rà soát lại cấu trúc tổng thể của 3
 Tôi đang thực hiện Đồ án Tốt nghiệp VKU: "Thiết kế và xây dựng hệ thống bến xe thông minh kết hợp RFID và thị giác máy tính nhận diện phương tiện không dừng tại Bến xe Huế" (SV: Võ Văn Hưng - 22IT126).
 
 Cuộc hội thoại này chuyên trách việc: THIẾT KẾ SLIDE BÁO CÁO & CHUẨN BỊ KỊCH BẢN BẢO VỆ TRƯỚC HỘI ĐỒNG.
-Hệ thống đã hoàn thiện backend Laravel, Mobile App Flutter (bản Release APK 51.9 MB đã nghiệm thu trên máy thật Redmi Note 12), mô hình AI YOLOv8n (98.5% mAP) và kịch bản demo 5 phút tại `docs/KICH_BAN_DEMO_BAO_VE_DATN_VKU.md`.
+Hệ thống đã hoàn thiện backend Laravel, Mobile App Flutter (bản Release APK 51.9 MB đã chạy thử trên máy thật Redmi Note 12), mô hình AI YOLOv8n (holdout đêm 47 ảnh/17 xe: mAP@0.5 93,50%, recall 93,62%; 3 seed 87,80% ± 6,65; chưa đạt ≥98% thực địa) và kịch bản demo 5 phút tại `docs/KICH_BAN_DEMO_BAO_VE_DATN_VKU.md`.
 Nhiệm vụ của chúng ta là:
 1. Thiết kế dàn ý và nội dung chi tiết cho bộ Slide báo cáo 25 - 30 trang.
 2. Chuẩn bị bộ câu hỏi phản biện tiềm năng của Hội đồng VKU và các câu trả lời thuyết phục (đặc biệt về lộ trình 2 giai đoạn xe máy và xe khách).
@@ -90,14 +90,15 @@ Hãy giúp tôi kiểm tra các đầu việc cần làm việc cùng TS. Phạm
 ### 5. Cuộc hội thoại: Kỹ thuật Hệ thống (Mobile Flutter & Backend Laravel)
 * **Mục tiêu**: Bảo trì mã nguồn, sửa lỗi phát sinh, tối ưu hóa hiệu năng, cập nhật API hoặc bổ sung tính năng nâng cao (Push Notification, Webhook...).
 * **Mã nguồn liên quan**:
-  - `kiosk_rental/` (Backend Laravel 11/12)
+  - `kiosk_rental/` (Backend Laravel 13.x)
   - `mobile_app/` (Mobile App Flutter 3.44)
 * **Prompt Khởi Tạo (Copy & Paste vào chat mới)**:
 ```text
 Tôi đang phát triển hệ thống phần mềm Đồ án Tốt nghiệp: "Hệ thống Bến xe Thông minh kết hợp RFID và Thị giác máy tính nhận diện phương tiện không dừng tại Bến xe Huế".
 Mã nguồn gồm:
-1. Backend Laravel 11/13 tại thư mục `kiosk_rental/` (287 tests passed, 1.383 assertions, Sanctum API, VETC, VietQR, Kiosk billing).
-2. Mobile App Flutter tại thư mục `mobile_app/` (54 tests passed, Flutter 3.44, Riverpod, 3 roles: Fleet, Staff Ops, Merchant Hub).
+1. Backend Laravel 13.x tại thư mục `kiosk_rental/` (801 passed / 6.980 assertions, Sanctum API, VETC, VietQR, Kiosk billing).
+2. Mobile App Flutter tại thư mục `mobile_app/` (151 tests passed, Flutter 3.44, Riverpod, 3 roles: Fleet, Staff Ops, Merchant Hub).
+3. AI Service (178 tests) và Edge IoT (148 tests — 6 bộ) — số chốt theo `docs/reports/PROJECT_FACTS.md`.
 
 Cuộc hội thoại này chuyên trách việc: BẢO TRÌ, TỐI ƯU HÓA MÃ NGUỒN VÀ PHÁT TRIỂN TÍNH NĂNG KỸ THUẬT.
 Yêu cầu Agent tuân thủ nghiêm ngặt quy chuẩn tại `AGENTS.md`: Sửa tận gốc (Root-Cause First), tự lên kịch bản ma trận luồng dữ liệu (Scenario Matrix), tự mình test-drive kiểm thử thực tế trên cả Web lẫn Mobile (artisan test, flutter analyze/test) và chỉ báo hoàn thành khi có bằng chứng log/output pass 100%.

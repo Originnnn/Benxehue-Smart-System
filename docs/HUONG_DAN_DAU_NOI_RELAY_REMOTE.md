@@ -1,13 +1,13 @@
-# HƯỚNG DẪN ĐẤU NỐI RELAY LCUS-2 VỚI 2 REMOTE BARIE (LÀN VÀO / LÀN RA)
+# HƯỚNG DẪN ĐẤU NỐI RELAY LCUS-2 VỚI REMOTE BARIE LÀN RA (bản 19/12 — thay thế bản 2 remote 17/12)
 
 > ⚠️ **CẬP NHẬT 19/12/2026 — PHẠM VI ĐÃ ĐỔI, ĐỌC TRƯỚC KHI ĐẤU LẠI DÂY:**
 > Dự án chuyển sang **chỉ dùng LCUS-2 cho làn RA với 2 nút**: **CH1 (COM1+NO1) → nút MỞ làn RA**, **CH2 (COM2+NO2) → nút ĐÓNG cùng remote làn RA**. Làn VÀO vẫn xử lý nghiệp vụ nhưng **không còn tới relay**. Các phần bên dưới nói “CH1 = làn VÀO”, “Không đấu nút ĐÓNG”… là **phương án cũ trước 19/12** và **không còn hiệu lực**. Thiết kế/chỉ dẫn tự động đóng mới: xem `docs/AUTO_CLOSE_LAN_RA_NOTES.md`.
 >
 > Cấu hình mới trong `.env`: `RELAY_OUT_CHANNEL=1`, `RELAY_OUT_CLOSE_CHANNEL=2`, `RELAY_ALLOWED_GATE_TYPES=out`, `GATE_BARRIER_HARDWARE_GATE_TYPES=out`. Tự động đóng đang mặc định tắt (`GATE_AUTO_CLOSE_ENABLED=false`, `RELAY_AUTO_CLOSE_ENABLED=0`) — chỉ bật sau khi đấu dây xong và có người giám sát.
 
-> **Phiên bản:** 17/12/2026 · **Phạm vi:** thí điểm local, 01 đầu đọc S130L, 01 module LCUS-2, 02 remote
-> **Mục tiêu:** chỉ đấu 2 kênh relay song song với nút **MỞ** của 2 remote để kích mở barie.
-> **Không đấu nút ĐÓNG**; phần mềm đã được khoá lệnh close/lock. Xem kỹ mục 8 và 9 trước khi cấp điện.
+> **Phiên bản:** 19/12/2026 · sửa 22/12 cho khớp hiện trạng · **Phạm vi:** thí điểm local, 01 đầu đọc S130L, 01 module LCUS-2, **01 remote làn RA**
+> **Mục tiêu:** CH1 song song nút **MỞ** remote làn RA; CH2 song song nút **ĐÓNG** của cùng remote làn RA (chỉ dùng cho auto-close, mặc định TẮT). **Không đấu relay cho làn VÀO.**
+> Phần thân còn nhắc “2 remote/remote VÀO” là thao tác cũ 17/12 — chỉ áp dụng cho remote làn RA; bỏ mọi thao tác trên remote làn VÀO. Xem kỹ mục 8 và 9 trước khi cấp điện.
 
 ---
 
@@ -15,14 +15,14 @@
 
 | Kênh relay | Tiếp điểm dùng | Nối với |
 |---|---|---|
-| **CH1 — làn VÀO** | **COM1 + NO1** | 2 chân tiếp điểm của nút **OPEN** trên remote VÀO |
-| **CH2 — làn RA** | **COM2 + NO2** | 2 chân tiếp điểm của nút **开 (OPEN)** trên remote RA |
+| **CH1 — mở làn RA** | **COM1 + NO1** | 2 chân tiếp điểm của nút **MỞ (OPEN)** trên remote **làn RA** |
+| **CH2 — đóng làn RA** | **COM2 + NO2** | 2 chân tiếp điểm của nút **ĐÓNG (关 / CLOSE)** trên **cùng remote làn RA** |
 | — | NC1, NC2 | **Không dùng** — để trống |
 
 - Hai dây COM/NO **không phân cực**.
 - Luôn đấu **song song** với nút MỞ gốc; **không tháo** nút gốc và **không cắt** dây cũ.
 - **Không cấp thêm điện áp** vào mạch nút remote; relay chỉ đóng tiếp điểm khô.
-- Chỉ đấu **MỞ**. Không nối nút 关/CLOSE, không dùng STOP nếu chưa có thiết kế an toàn.
+- CH1 đấu nút **MỞ**; CH2 (nút ĐÓNG) **chỉ dùng cho auto-close** khi đã bật có giám sát (`GATE_AUTO_CLOSE_ENABLED=false` mặc định — xem `AUTO_CLOSE_LAN_RA_NOTES.md`). Không nối relay cho làn VÀO; không dùng STOP nếu chưa có thiết kế an toàn.
 
 ---
 
@@ -116,7 +116,7 @@ Nút bấm là loại tactile 4 chân. Bên trong thường có 2 cặp chân th
 - [ ] COM–NO1 và COM–NO2 **hở** khi relay chưa kích; COM–NC1/NC2 kín.
 - [ ] Ngay khi cắm USB, board không tự đóng tiếp điểm; không có tiếng relay click liên tục.
 - [ ] Dây không bị chạm vỏ/kim loại; vỏ remote đóng được mà không kẹp dây.
-- [ ] Chỉ đấu CH1→remote VÀO, CH2→remote RA; không đấu nhầm sang nút 关/CLOSE.
+- [ ] Chỉ đấu CH1→nút MỞ remote làn RA, CH2→nút ĐÓNG cùng remote làn RA; **không đấu relay làn VÀO**; không đấu nhầm CH1 sang nút 关/CLOSE.
 - [ ] Khu vực dưới cần barie trống; có người theo dõi; biết nút dừng khẩn cấp.
 
 ---
@@ -133,23 +133,23 @@ python scripts\test_relay.py --port COM13 --action pulse --channel 1 --duration 
 python scripts\test_relay.py --port COM13 --action pulse --channel 2 --duration 0.5
 ```
 
-Kỳ vọng: CH1 chỉ kích barie **VÀO**, CH2 chỉ kích barie **RA**; mỗi lần một xung ~0,5 giây. Nếu ngược hoặc không kêu, xem mục 10 rồi xử lý ngay, không vận hành tiếp.
+Kỳ vọng: CH1 kích **mở barie làn RA**; CH2 kích **đóng barie làn RA** (chỉ thử CH2 khi bật auto-close có giám sát); mỗi lần một xung ~0,5 giây. Nếu ngược hoặc không kêu, xem mục 10 rồi xử lý ngay, không vận hành tiếp.
 
 ### 7.2 Test tích hợp phần mềm
 
 Chạy đủ các thành phần: MySQL80, Laravel (`php artisan serve --host=127.0.0.1 --port=8000`), `python scripts/http_relay_server.py`, rồi `python -u rfid_hardware_bridge.py`. Có thể kiểm tra nhanh:
 
 ```powershell
-python scripts\edge_preflight_check.py --gate in
+python scripts\edge_preflight_check.py --gate out
 ```
 
-Quét tem thật → xem log bridge/Laravel → barie tương ứng mở. Sau khi test làn VÀO, có thể chuyển đầu đọc sang làn RA theo hướng dẫn chuyển mode IN/OUT (đặt `RFID_GATE_TYPE=out`, `RFID_READER_CODE=RFID_OUT_01` trong cửa sổ bridge và khởi động lại bridge) rồi quét tem để test làn RA.
+Quét tem thật (làn RA; đặt `RFID_GATE_TYPE=out`, `RFID_READER_CODE=RFID_OUT_01` trong cửa sổ bridge) → xem log bridge/Laravel → barie làn RA mở. Làn VÀO không còn tới relay.
 
 ### 7.3 Test bắt buộc sau khi đấu dây
 
-- Thử quét tem cho **làn VÀO** → CH1 kích đúng remote VÀO, barie VÀO mở.
-- Thử quét tem cho **làn RA** → CH2 kích đúng remote RA, barie RA mở.
-- **Không có lệnh đóng tự động từ phần mềm.** `action=close/lock` đã bị chặn ở cả Laravel và HTTP relay.
+- Thử quét tem cho **làn RA** → CH1 kích đúng nút MỞ remote làn RA, barie RA mở.
+- Thử CH2 (khi bật auto-close, có giám sát) → kích nút ĐÓNG trên cùng remote làn RA.
+- **Mặc định không có lệnh đóng tự động** (`GATE_AUTO_CLOSE_ENABLED=false`); `action=close/lock` thủ công bị chặn ở cả Laravel và HTTP relay; auto-close đi đường riêng `lane-state` (xem `AUTO_CLOSE_LAN_RA_NOTES.md`).
 - Rút USB relay hoặc tắt máy → nút MỞ gốc và remote cầm tay vẫn phải hoạt động; cắm lại không tự kích.
 - Tắt/cấp lại nguồn bo barie: kiểm tra barie không tự hạ cần khi có xe/vật cản.
 
@@ -157,7 +157,7 @@ Quét tem thật → xem log bridge/Laravel → barie tương ứng mở. Sau kh
 
 ## 8. Cực kỳ quan trọng: barie có thể tự đóng theo bo điều khiển
 
-Hệ thống phần mềm hiện **chỉ gửi xung MỞ** và **đã khoá lệnh close/lock**. Nhưng bộ điều khiển barie có thể có chức năng **auto-close** (tự hạ cần theo thời gian hoặc theo cảm biến vòng từ/photocell) hoạt động hoàn toàn độc lập với phần mềm.
+Mặc định phần mềm **chỉ gửi xung MỞ** và **đã khoá lệnh close/lock thủ công**; auto-close phần mềm mặc định TẮT. Bộ điều khiển barie vẫn có thể có chức năng **auto-close** (tự hạ cần theo thời gian hoặc theo cảm biến vòng từ/photocell) hoạt động hoàn toàn độc lập với phần mềm.
 
 Trước khi cho chạy thật:
 
@@ -176,22 +176,25 @@ Các giá trị đang dùng cho thí điểm (`.env`):
 
 ```dotenv
 GATE_BARRIER_DRIVER=http_relay
+GATE_BARRIER_HARDWARE_GATE_TYPES=out
 GATE_BARRIER_IN_URL=http://127.0.0.1:8787/barrier
 GATE_BARRIER_OUT_URL=http://127.0.0.1:8787/barrier
 GATE_BARRIER_ALLOW_CLOSE_ACTIONS=false
 RELAY_ALLOW_CLOSE_ACTIONS=0
 RELAY_IN_PORT=COM13
 RELAY_OUT_PORT=COM13
-RELAY_IN_CHANNEL=1
-RELAY_OUT_CHANNEL=2
+RELAY_OUT_CHANNEL=1
+RELAY_OUT_CLOSE_CHANNEL=2
+RELAY_ALLOWED_GATE_TYPES=out
 RELAY_PULSE_SEC=0.5
 RELAY_ALLOW_AUTODETECT=0
+RELAY_AUTO_CLOSE_ENABLED=0
 ```
 
 - `GATE_BARRIER_ALLOW_CLOSE_ACTIONS=false`: `GateBarrierService` từ chối `close/lock` trước khi gọi bất kỳ driver nào, trả `hardware_ack=false` và không đổi trạng thái barie.
 - `RELAY_ALLOW_CLOSE_ACTIONS=0`: `http_relay_server.py` trả HTTP **403** cho `action=close/lock`, kể cả khi gọi trực tiếp.
 - Vì vậy nút **“Khóa khẩn cấp”** trên Gate Monitor sẽ báo lỗi/vô hiệu — đây là chủ ý an toàn, không phải lỗi kết nối.
-- Không đặt lại hai cờ này thành `true`/`1` cho đến khi thực sự đấu thêm kênh relay cho nút ĐÓNG và đã có biện pháp cảm biến an toàn.
+- Giữ hai cờ này `false`/`0` (chặn close/lock thủ công). CH2 (nút ĐÓNG) chỉ dùng qua đường auto-close `lane-state` khi `GATE_AUTO_CLOSE_ENABLED=true`, có người giám sát và đã xác nhận cảm biến an toàn; mặc định TẮT.
 
 ---
 
@@ -201,7 +204,7 @@ RELAY_ALLOW_AUTODETECT=0
 |---|---|---|
 | Gửi xung nhưng relay không kêu | Sai COM, mất USB, driver CH340, dây vít lỏng | Kiểm tra `test_relay.py --action scan`; cắm lại USB; siết vít |
 | Relay kêu nhưng barie không mở | Sai chân nút, remote hết pin, remote ngoài tầm, nhầm nút 关/停 | Đo lại cặp chân hở–kín; thay pin A23; thử remote gốc; xác định lại nút OPEN |
-| CH1 mở nhầm barie RA | Nhầm dây hoặc nhầm kênh | Đổi 2 dây CH1/CH2, hoặc đổi `RELAY_IN_CHANNEL`/`RELAY_OUT_CHANNEL` |
+| CH1/CH2 kích nhầm chức năng (mở/đóng) | Nhầm dây hoặc nhầm kênh | Kiểm tra `RELAY_OUT_CHANNEL=1` (mở) / `RELAY_OUT_CLOSE_CHANNEL=2` (đóng); đổi dây nếu cần — chưa bật auto-close thì CH2 không được kích |
 | Relay kích liên tục | Hàn nhầm cặp chân thông sẵn của nút | Tháo ngay, đo lại cặp chân “nhả hở — bấm kín” rồi hàn lại |
 | Barie tự hạ cần khi xe đang qua | Auto-close của bo điều khiển barie, không phải lệnh từ phần mềm | Dừng test, tắt auto-close hoặc sửa cảm biến an toàn trước |
 | Gate Monitor báo lỗi khi bấm “Khóa khẩn cấp” | Cờ an toàn đang chặn close/lock | Đúng thiết kế; không dùng chức năng này để đóng thay remote |
@@ -222,7 +225,7 @@ RELAY_ALLOW_AUTODETECT=0
 
 - [ ] Đã xác nhận đúng remote VÀO/RA và nút MỞ.
 - [ ] Cả 2 remote vẫn hoạt động bằng nút gốc sau khi hàn.
-- [ ] CH1 = COM1+NO1 → remote VÀO; CH2 = COM2+NO2 → remote RA.
+- [ ] CH1 = COM1+NO1 → nút MỞ remote làn RA; CH2 = COM2+NO2 → nút ĐÓNG cùng remote làn RA; không đấu relay làn VÀO.
 - [ ] Relay không tự kích khi cấp USB.
 - [ ] Test xung riêng từng kênh đúng chiều, đúng barie.
 - [ ] Đã kiểm tra auto-close/cảm biến an toàn của bo barie (mục 8).

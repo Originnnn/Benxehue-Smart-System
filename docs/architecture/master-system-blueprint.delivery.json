@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "fe4e7ca5-fff6-42f3-b9d5-865864a3559b",
+  "receiptId": "e4084602-950d-41ea-9938-c42c41d45d2d",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
   "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-master-blueprint\\candidate.json",
   "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\master-system-blueprint.html",
   "specification": {
-    "sha256": "5265e383d73e0209de1f2df3ddea960ec31f9b8648b710ea4bb73246cf5b0f77",
+    "sha256": "413ad8be0d2ee52aedfc18a9d83519521d88a59b155ec5f9bd7df995665117b1",
     "bytes": 5806
   },
   "artifact": {
-    "sha256": "4bb7733e7a13b6cc0954ad56f6df60cdf1b0668e7cb5d7e598b955421fb1a626",
-    "bytes": 965975
+    "sha256": "f2eadcb7c5990e69a3d549f08caeb94e00ae2bc3d27e612c41cee90072f4552d",
+    "bytes": 972704
   }
 }
