@@ -7,15 +7,28 @@ param(
     [string]$NssmPath = "nssm",
     [string]$PhpPath = "php",
     [string]$PythonPath = "python",
-    [string]$RfidInHost = "192.168.1.190",
+    [string]$RfidInHost = "192.168.1.116",
     [string]$RfidOutHost = "192.168.1.191",
     [int]$RfidTcpPort = 9090,
-    # Cấu hình tần số/công suất hợp quy VN (918-923 MHz, ERP <= 500 mW).
-    # Mặc định TẮT: chỉ bật sau khi nhà cung cấp xác nhận mã vùng tần số thực tế của máy.
-    [int]$RfidConfigureRf = 0,
+    # Hopeland S130L firmware 2.7.0.1 (đã nghiệm thu 6/6 ĐẠT): Answer Mode (0),
+    # mã vùng 3 (FCC) khoá kênh 36 = 920.75 MHz + 20 dBm conducted (ERP <= 500 mW).
+    [int]$RfidActiveMode = 0,
+    [int]$RfidConfigureRf = 1,
     [int]$RfidRfRegion = 3,
+    [int]$RfidWorkFreqChannel = 36,
     [int]$RfidPowerDbm = 20,
     [double]$RfidAntennaGainDbi = 9.0,
+    # Mạch LCUS-2 (2 relay 5V USB Type-C) CHỈ cho làn RA: CH1=Mở, CH2=Đóng trên 1 cổng COM.
+    # Làn VÀO bị chặn bởi RELAY_ALLOWED_GATE_TYPES=out (không dùng relay nữa).
+    [string]$RelayComPort = "COM13",
+    [int]$RelayInChannel = 1,
+    [int]$RelayOutChannel = 1,
+    [int]$RelayOutCloseChannel = 2,
+    [string]$RelayAllowedGateTypes = "out",
+    [double]$RelayPulseSec = 0.5,
+    [double]$RelayAutoCloseClearSec = 3.0,
+    # Mặc định TẮT tự đóng. Bật bằng -EnableRelayAutoClose sau khi đã có đủ điều kiện an toàn.
+    [switch]$EnableRelayAutoClose,
     [switch]$Uninstall,
     [switch]$DryRun
 )
@@ -28,10 +41,26 @@ if (-not (Test-Path $LogDir)) {
 }
 
 $RfProfileEnv = @(
+    "RFID_S130L_ACTIVE_MODE=$RfidActiveMode",
     "RFID_S130L_CONFIGURE_RF=$RfidConfigureRf",
     "RFID_S130L_RF_REGION=$RfidRfRegion",
+    "RFID_S130L_WORK_FREQ_CHANNEL=$RfidWorkFreqChannel",
     "RFID_S130L_POWER_DBM=$RfidPowerDbm",
     "RFID_S130L_ANTENNA_GAIN_DBI=$RfidAntennaGainDbi"
+)
+
+$RelayAutoCloseEnabled = if ($EnableRelayAutoClose) { 1 } else { 0 }
+
+$RelayEnv = @(
+    "RELAY_IN_PORT=$RelayComPort",
+    "RELAY_OUT_PORT=$RelayComPort",
+    "RELAY_IN_CHANNEL=$RelayInChannel",
+    "RELAY_OUT_CHANNEL=$RelayOutChannel",
+    "RELAY_OUT_CLOSE_CHANNEL=$RelayOutCloseChannel",
+    "RELAY_ALLOWED_GATE_TYPES=$RelayAllowedGateTypes",
+    "RELAY_AUTO_CLOSE_ENABLED=$RelayAutoCloseEnabled",
+    "RELAY_AUTO_CLOSE_CLEAR_SEC=$RelayAutoCloseClearSec",
+    "RELAY_PULSE_SEC=$RelayPulseSec"
 )
 
 $Services = @(
@@ -42,7 +71,7 @@ $Services = @(
     @{ Name = "BXH_AlprOut";      Exe = $PythonPath; Args = "alpr_pipeline.py --camera CAM_OUT_01 --gate out --stream-url http://127.0.0.1:8554/snapshot/CAM_OUT_01 --snapshots-dir ../kiosk_rental/public/snapshots"; WorkDir = (Join-Path $RepoRoot "ai_service") },
     @{ Name = "BXH_RfidBridgeIn";  Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=in", "RFID_READER_CODE=RFID_IN_01", "RFID_DRIVER=s130l", "RFID_TRANSPORT=tcp", "RFID_TCP_HOST=$RfidInHost", "RFID_TCP_PORT=$RfidTcpPort") + $RfProfileEnv },
     @{ Name = "BXH_RfidBridgeOut"; Exe = $PythonPath; Args = "rfid_hardware_bridge.py"; WorkDir = (Join-Path $RepoRoot "scripts"); Env = @("RFID_GATE_TYPE=out", "RFID_READER_CODE=RFID_OUT_01", "RFID_DRIVER=s130l", "RFID_TRANSPORT=tcp", "RFID_TCP_HOST=$RfidOutHost", "RFID_TCP_PORT=$RfidTcpPort") + $RfProfileEnv },
-    @{ Name = "BXH_HttpRelay";    Exe = $PythonPath; Args = "http_relay_server.py";                                 WorkDir = (Join-Path $RepoRoot "scripts") }
+    @{ Name = "BXH_HttpRelay";    Exe = $PythonPath; Args = "http_relay_server.py";                                 WorkDir = (Join-Path $RepoRoot "scripts"); Env = $RelayEnv }
 )
 
 if (-not $DryRun) {

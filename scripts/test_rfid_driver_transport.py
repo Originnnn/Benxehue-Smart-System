@@ -176,18 +176,45 @@ class RfidDriverAndTransportTest(unittest.TestCase):
         # Phản hồi lệnh (mtype=0x02) không phải sự kiện thẻ
         self.assertEqual(drv.parse_bytes(build_hopeland_frame(0x02, 0x10, b"\x00")), [])
 
+    def test_s130l_driver_decodes_sdk_pid01_impinj_rssi_and_extra_tlvs(self):
+        # Kiểm chứng công thức ConvertRssi2dB từ Hopeland RFIDReaderAPI.dll v4.50
+        self.assertEqual(bridge.hopeland_raw_rssi_to_dbm(0), -105.0)
+        self.assertAlmostEqual(bridge.hopeland_raw_rssi_to_dbm(50), -66.94, places=2)
+        self.assertAlmostEqual(bridge.hopeland_raw_rssi_to_dbm(70), -51.97, places=2)
+
+        drv = bridge.S130LDriver()
+        epc = "E28011606000020428B70009"
+        # Khung chứa nhiều TLV xen trước pid=0x01 (Result 1B, UTC 8B, Frequency 4B, Phase 1B)
+        epc_bytes = bytes.fromhex(epc)
+        payload = (
+            len(epc_bytes).to_bytes(2, "big")
+            + epc_bytes
+            + b"\x30\x00\x01"
+            + bytes([0x02, 0x00])                      # Result = 0 (1B)
+            + bytes([0x07]) + bytes(8)                 # UTC (8B)
+            + bytes([0x08, 0x00, 0x0E, 0x0D, 0x9E])    # Frequency (4B)
+            + bytes([0x0A, 0x20])                      # Phase (1B)
+            + bytes([0x01, 50])                        # Raw Impinj RSSI = 50 -> -66.94 dBm
+        )
+        events = drv.parse_bytes(build_hopeland_frame(0x12, 0x00, payload))
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].epc, epc)
+        self.assertAlmostEqual(events[0].rssi, -66.94, places=2)
+
+        # Nếu có cả pid=0x01 và pid=0x11 (signed dBm trực tiếp), ưu tiên pid=0x11
+        payload_both = payload + bytes([0x11, 0xC4])   # 0xC4 = -60 dBm
+        events_both = drv.parse_bytes(build_hopeland_frame(0x12, 0x00, payload_both))
+        self.assertEqual(events_both[0].rssi, -60.0)
+
     def test_s130l_answer_mode_emits_read_epc_command(self):
         drv = bridge.S130LDriver(active_mode=False)
         cmd = drv.start_command()
         self.assertIsNotNone(cmd)
-        self.assertEqual(cmd[0], 0xAA)
-        self.assertEqual(cmd[1], 0x02)
-        self.assertEqual(cmd[2], 0x10)
-        # CRC hợp lệ
-        self.assertEqual(
-            bridge.crc16_buydata(cmd[1:-2]),
-            int.from_bytes(cmd[-2:], "big"),
-        )
+        # Khớp từng byte với Frame_0010_10("1|1") của SDK Hopeland: AA 02 10 00 02 01 01 71 AD
+        self.assertEqual(cmd, bytes.fromhex("AA02100002010171AD"))
+        # Bitmask ăng-ten: 2 ăng-ten -> 0x03, 4 ăng-ten -> 0x0F
+        self.assertEqual(bridge.S130LDriver(active_mode=False, antennas=2).start_command()[5], 0x03)
+        self.assertEqual(bridge.S130LDriver(active_mode=False, antennas=4).start_command()[5], 0x0F)
         # Active Mode không gửi lệnh
         self.assertIsNone(bridge.S130LDriver(active_mode=True).start_command())
 
@@ -347,21 +374,22 @@ class RfidDriverAndTransportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.RfProfile(region=0, power_dbm=5).validate()  # dưới dải phần cứng
 
-        # 20 dBm với ăng-ten 9 dBi + vùng FCC (phủ 918–923) là hợp lệ hoàn toàn
-        self.assertEqual(bridge.RfProfile(region=3, power_dbm=20).validate(), [])
+        # 20 dBm với ăng-ten 9 dBi + vùng VIE (18: 920–923 MHz) là hợp lệ hoàn toàn
+        self.assertEqual(bridge.RfProfile(region=18, power_dbm=20).validate(), [])
 
     def test_rf_profile_warns_when_region_does_not_cover_vn_band(self):
-        # Không có mã vùng công khai nào phủ đúng 918–923 MHz ngoài FCC (902–928).
-        self.assertFalse(bridge.region_covers_vn_band(0))  # GB1 920–925
-        self.assertFalse(bridge.region_covers_vn_band(4))  # ETSI 866–868
-        self.assertTrue(bridge.region_covers_vn_band(3))   # FCC 902–928
+        # Chỉ các vùng nằm hoàn toàn trong 918–923 MHz (như 18 = VIE 920–923) mới đạt hợp quy VN.
+        self.assertTrue(bridge.region_covers_vn_band(18))   # VIE 920–923
+        self.assertFalse(bridge.region_covers_vn_band(0))   # GB1 920–925 (vượt 923)
+        self.assertFalse(bridge.region_covers_vn_band(3))   # FCC 902–928 (phát ngoài 918–923)
+        self.assertFalse(bridge.region_covers_vn_band(4))   # ETSI 866–868
 
         warnings = bridge.RfProfile(region=0, power_dbm=20).validate()
         self.assertEqual(len(warnings), 1)
-        self.assertIn("KHÔNG phủ dải hợp quy VN", warnings[0])
+        self.assertIn("KHÔNG nằm trong dải hợp quy VN", warnings[0])
 
     def test_build_rf_profile_commands_are_valid_hopeland_frames(self):
-        profile = bridge.RfProfile(region=3, power_dbm=20, antennas=2)
+        profile = bridge.RfProfile(region=18, power_dbm=20, antennas=2)
         commands = dict(bridge.build_rf_profile_commands(profile))
 
         self.assertEqual(
@@ -376,15 +404,25 @@ class RfidDriverAndTransportTest(unittest.TestCase):
                 f"CRC sai ở lệnh {name}",
             )
 
-        # configure_rf_band: mtype=0x02, mid=0x03, payload = region
+        # configure_rf_band: khớp từng byte với Frame_0010_03("18") của SDK: AA 02 03 00 01 12 3A 9C
         band = commands["configure_rf_band"]
-        self.assertEqual((band[1], band[2]), (0x02, 0x03))
-        self.assertEqual(band[5], 3)
+        self.assertEqual(band, bytes.fromhex("AA02030001123A9C"))
 
         # configure_power: mtype=0x02, mid=0x01, payload = (ant, power) cho từng cổng
         power = commands["configure_power"]
         self.assertEqual((power[1], power[2]), (0x02, 0x01))
         self.assertEqual(power[5:9], bytes([1, 20, 2, 20]))
+
+        # Với 1 ăng-ten 20 dBm: khớp Frame_0010_01("1,20") của SDK: AA 02 01 00 02 01 14 F6 28
+        single_cmds = dict(bridge.build_rf_profile_commands(bridge.RfProfile(region=18, power_dbm=20, antennas=1)))
+        self.assertEqual(single_cmds["configure_power"], bytes.fromhex("AA020100020114F628"))
+
+        # Máy firmware chỉ có FCC (region=3) + khoá kênh Specified 36 (920.75 MHz) phải hợp quy VN (0 cảnh báo)
+        fcc_locked = bridge.RfProfile(region=3, power_dbm=20, antennas=1, work_freq_channel=36)
+        self.assertEqual(fcc_locked.validate(), [])
+        locked_cmds = dict(bridge.build_rf_profile_commands(fcc_locked))
+        self.assertEqual(locked_cmds["configure_work_freq"], bytes.fromhex("AA020500050001000124D600"))
+        self.assertEqual(bridge.fcc_channel_to_mhz(36), 920.75)
 
     def test_load_rf_profile_is_opt_in_and_reads_env(self):
         self.assertIsNone(bridge.load_rf_profile({}))
@@ -392,14 +430,14 @@ class RfidDriverAndTransportTest(unittest.TestCase):
         profile = bridge.load_rf_profile(
             {
                 "RFID_S130L_CONFIGURE_RF": "1",
-                "RFID_S130L_RF_REGION": "3",
+                "RFID_S130L_RF_REGION": "18",
                 "RFID_S130L_POWER_DBM": "20",
                 "RFID_S130L_ANTENNA_GAIN_DBI": "9",
                 "RFID_S130L_ANTENNAS": "2",
             }
         )
         self.assertIsNotNone(profile)
-        self.assertEqual(profile.region, 3)
+        self.assertEqual(profile.region, 18)
         self.assertEqual(profile.power_dbm, 20)
         self.assertEqual(profile.antennas, 2)
         self.assertEqual(profile.legal_power_cap_dbm, 20)
@@ -421,7 +459,7 @@ class RfidDriverAndTransportTest(unittest.TestCase):
         self.assertEqual(recorder.written, [])
 
         cfg_on = bridge.load_bridge_config(
-            {"RFID_S130L_CONFIGURE_RF": "1", "RFID_S130L_RF_REGION": "3", "RFID_S130L_POWER_DBM": "20"}
+            {"RFID_S130L_CONFIGURE_RF": "1", "RFID_S130L_RF_REGION": "18", "RFID_S130L_POWER_DBM": "20"}
         )
         self.assertTrue(bridge.apply_rf_profile(recorder, cfg_on))
         self.assertEqual(len(recorder.written), 5)
@@ -492,6 +530,47 @@ class RfidDriverAndTransportTest(unittest.TestCase):
             self.assertGreaterEqual(srv.connection_count, 2)
         finally:
             srv.stop()
+
+    def test_send_backend_heartbeat_derives_url_signs_hmac_and_handles_failure(self):
+        captured = {}
+
+        def fake_post(url, data=None, headers=None, timeout=None):
+            captured["url"] = url
+            captured["body"] = json.loads(data)
+            captured["headers"] = headers
+            return _FakeResponse(200, {"status": "success", "action": "heartbeat"})
+
+        cfg = bridge.load_bridge_config(
+            {
+                "LARAVEL_RFID_API_URL": "http://127.0.0.1:8000/api/v1/rfid/event",
+                "RFID_GATE_TYPE": "in",
+                "RFID_READER_CODE": "RFID_IN_01",
+                "RFID_TCP_HOST": "192.168.1.116",
+                "RFID_TCP_PORT": "9090",
+                "RFID_S130L_ANTENNAS": "1",
+            }
+        )
+        ok = bridge.send_backend_heartbeat(
+            cfg, offline_resolver=_FakeHmacResolver(), http_post=fake_post
+        )
+        self.assertTrue(ok)
+        self.assertEqual(captured["url"], "http://127.0.0.1:8000/api/v1/rfid/heartbeat")
+        self.assertEqual(captured["body"]["reader_code"], "RFID_IN_01")
+        self.assertEqual(captured["body"]["gate_type"], "in")
+        self.assertEqual(captured["body"]["ip_address"], "192.168.1.116")
+        self.assertEqual(captured["body"]["port"], 9090)
+        self.assertEqual(captured["body"]["antenna_count"], 1)
+        self.assertEqual(captured["headers"]["X-Gate-Signature"], "sha256=dummy")
+
+        # Khi server mất mạng -> trả False, không raise exception
+        def broken_post(*args, **kwargs):
+            raise bridge.requests.exceptions.ConnectionError("offline")
+
+        self.assertFalse(
+            bridge.send_backend_heartbeat(
+                cfg, offline_resolver=_FakeHmacResolver(), http_post=broken_post
+            )
+        )
 
 
 if __name__ == "__main__":

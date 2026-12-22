@@ -55,18 +55,22 @@ def build_s130l_tag_frame(
     antenna: int = 1,
     tag_pc: int = 0x3000,
     tid_hex: Optional[str] = None,
+    rssi_pid: int = 0x11,
 ) -> bytes:
     """Sinh khung tag upload thật của Hopeland S130/S130L (mtype=0x12, mid=0x00).
 
     Payload: EPC(var-len, 2B len prefix) | tag_pc(2B) | antenna(1B) | TLV options
-    TLV pid=1 -> RSSI (1B signed), pid=3 -> TID (2B len + data)
+    Theo Tag_Model.Init6C (Hopeland SDK v4.50):
+    - TLV pid=0x11 (mặc định): 1B signed dBm trực tiếp (vd. -55 -> 0xC9)
+    - TLV pid=0x01: 1B unsigned Impinj floating-point RSSI (vd. 50 -> -66.94 dBm)
+    - TLV pid=0x03: TID (2B len + data)
     """
     epc_bytes = bytes.fromhex(epc_hex)
     payload = struct.pack(">H", len(epc_bytes)) + epc_bytes
     payload += struct.pack(">H", tag_pc)
     payload += bytes([antenna & 0xFF])
     if rssi is not None:
-        payload += bytes([1, rssi & 0xFF])
+        payload += bytes([rssi_pid & 0xFF, rssi & 0xFF])
     if tid_hex:
         tid_bytes = bytes.fromhex(tid_hex)
         payload += bytes([3]) + struct.pack(">H", len(tid_bytes)) + tid_bytes
@@ -80,8 +84,8 @@ def build_a0_frame(epc_hex: str) -> bytes:
     return bytes([0xA0, length, 0x01, 0x89]) + epc_bytes + bytes([0x55])
 
 
-# Mã vùng Hopeland mà simulator giả lập (3 = FCC 902–928 MHz, phủ dải VN 918–923).
-SIM_RF_REGION = 3
+# Mã vùng Hopeland mà simulator giả lập (18 = VIE 920–923 MHz, hợp quy VN 918–923 MHz).
+SIM_RF_REGION = 18
 SIM_POWER_DBM = 20
 
 
@@ -255,7 +259,7 @@ def _cli_main() -> None:
         "--region",
         type=int,
         default=SIM_RF_REGION,
-        help="Mã vùng RF giả lập trả về cho lệnh query_rf_band (mặc định 3 = FCC 902–928)",
+        help="Mã vùng RF giả lập trả về cho lệnh query_rf_band (mặc định 18 = VIE 920–923 MHz)",
     )
     parser.add_argument(
         "--power",

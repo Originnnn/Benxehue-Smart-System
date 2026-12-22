@@ -40,6 +40,10 @@ ai_service/offline_queue.db*
 # Scratch, Logs & Temporary Artifacts
 # ==============================================================================
 scratch/
+# Local verification logs & evidence snapshots: keep on disk, never commit
+/logs/
+# Failed/aborted pip build temp dirs at repo root
+/pip-*/
 __pycache__/
 **/__pycache__/
 *.pyc

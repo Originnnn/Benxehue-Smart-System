@@ -100,27 +100,63 @@ HOPELAND_MID_CONFIGURE_POWER = 0x01
 HOPELAND_MID_QUERY_POWER = 0x02
 HOPELAND_MID_CONFIGURE_RF_BAND = 0x03
 HOPELAND_MID_QUERY_RF_BAND = 0x04
+HOPELAND_MID_CONFIGURE_WORK_FREQ = 0x05
+HOPELAND_MID_QUERY_WORK_FREQ = 0x06
 HOPELAND_MID_READ_EPC = 0x10
 HOPELAND_MID_STOP = 0xFF
-HOPELAND_TLV_RSSI = 1
-HOPELAND_TLV_TID = 3
-HOPELAND_TLV_ANTENNA = 6
+HOPELAND_TLV_RSSI = 0x01
+HOPELAND_TLV_RESULT = 0x02
+HOPELAND_TLV_TID = 0x03
+HOPELAND_TLV_USERDATA = 0x04
+HOPELAND_TLV_RESERVED = 0x05
+HOPELAND_TLV_ANTENNA = 0x06
+HOPELAND_TLV_RSSI_DBM = 0x11
 HOPELAND_MAX_FRAME_PAYLOAD = 4096
 
-# Bảng vùng tần số Hopeland (theo tài liệu giao thức S-series, đối chiếu thư viện hrp).
-# LƯU Ý: KHÔNG có vùng nào trong bảng công khai phủ đúng dải hợp quy Việt Nam
-# 918–923 MHz. Nhà cung cấp khẳng định máy giao VN chạy 918,4–923 MHz -> mã vùng
-# thực tế phải đọc từ máy (RFID_S130L_RF_REGION) chứ không được đoán.
+# Độ dài cố định (byte) của các TLV trong khung tag upload 6C (đối chiếu trực tiếp
+# từ Tag_Model.Init6C trong Hopeland RFIDReaderAPI.dll v4.50).
+HOPELAND_TLV_FIXED_LENGTHS = {
+    0x02: 1,   # Result
+    0x06: 1,   # Sub-antenna
+    0x07: 8,   # UTC timestamp
+    0x08: 4,   # Frequency
+    0x09: 4,   # Serial / Phase extended
+    0x0A: 1,   # Phase
+    0x0B: 8,   # ReadTime
+    0x0D: 10,  # Extended sensor / metadata
+    0x0F: 4,   # Extended 4B
+    0x10: 4,   # Extended 4B
+    0x12: 4,   # Extended 4B
+    0x13: 2,   # Extended 2B
+    0x14: 1,   # Extended 1B
+}
+HOPELAND_TLV_LEN2_PIDS = {0x03, 0x04, 0x05, 0x0C, 0x0E}
+
+# Bảng vùng tần số Hopeland đầy đủ 0..19 (đối chiếu trực tiếp RFIDReaderAPI.eRF_Range
+# trong SDK chính hãng Hopeland v4.50).
+# Mã 18 (0x12) = VIE_920_to_923MHz nằm gọn trong dải hợp quy Việt Nam 918–923 MHz.
+HOPELAND_RF_REGION_VIE = 18
 HOPELAND_RF_REGIONS = {
     0: ("GB1", 920.0, 925.0),
     1: ("GB2", 840.0, 845.0),
     2: ("GB3", 840.0, 845.0),
     3: ("FCC", 902.0, 928.0),
     4: ("ETSI", 866.0, 868.0),
-    5: ("JP", 916.8, 920.4),
-    6: ("TW", 922.25, 927.75),
-    7: ("INA", 923.125, 925.125),
-    8: ("RUS", 866.6, 867.4),
+    5: ("JP", 916.0, 921.0),
+    6: ("TW", 922.0, 927.0),
+    7: ("INA", 923.0, 925.0),
+    8: ("RUS", 866.0, 867.0),
+    9: ("GBT", 920.0, 925.0),
+    10: ("KR", 917.1, 923.3),
+    11: ("BRA", 902.0, 928.0),
+    12: ("MY", 919.0, 923.0),
+    13: ("LKA", 920.0, 924.0),
+    14: ("FCC2", 902.0, 915.0),
+    15: ("FCC3", 915.0, 928.0),
+    16: ("ETSI2", 915.0, 917.0),
+    17: ("AUS", 920.0, 926.0),
+    18: ("VIE", 920.0, 923.0),
+    19: ("ISR", 915.0, 917.0),
 }
 
 # Dải hợp quy Việt Nam cho thiết bị nhận dạng vô tuyến điện:
@@ -146,13 +182,37 @@ def max_conducted_power_dbm(
     return int(math.floor(erp_dbm - gain_dbd))
 
 
+# Kênh tần số trong bảng FCC (region=3, bước 0.5 MHz từ 902.75 MHz):
+# ch=32 (918.75 MHz) .. ch=40 (922.75 MHz) nằm gọn trong dải hợp quy VN 918.4–923.0 MHz.
+HOPELAND_FCC_BASE_MHZ = 902.75
+HOPELAND_FCC_STEP_MHZ = 0.5
+HOPELAND_FCC_VN_CHANNELS = tuple(range(32, 41))  # 918.75 .. 922.75 MHz
+DEFAULT_VN_FCC_CHANNEL = 36  # 920.75 MHz
+
+
+def fcc_channel_to_mhz(channel: int) -> float:
+    """Quy đổi chỉ số kênh FCC (eFCC_902_to_928MHz) sang tần số MHz."""
+    return round(HOPELAND_FCC_BASE_MHZ + int(channel) * HOPELAND_FCC_STEP_MHZ, 3)
+
+
+def is_vn_compliant_fcc_channel(channel: Optional[int]) -> bool:
+    """True nếu kênh FCC nằm gọn trong dải hợp quy VN 918.4–923.0 MHz (ch 32..40)."""
+    if channel is None:
+        return False
+    return int(channel) in HOPELAND_FCC_VN_CHANNELS
+
+
 def region_covers_vn_band(region: int) -> bool:
-    """True nếu dải tần của mã vùng Hopeland phủ trọn 918–923 MHz."""
+    """True nếu dải tần của mã vùng Hopeland nằm hoàn toàn trong dải hợp quy VN 918–923 MHz.
+
+    Ví dụ: mã 18 (VIE 920–923 MHz) hợp quy; mã 3 (FCC 902–928 MHz) chỉ hợp quy khi
+    khoá tần số làm việc (Specified) vào kênh 32..40 (918.75–922.75 MHz).
+    """
     entry = HOPELAND_RF_REGIONS.get(int(region))
     if entry is None:
         return False
     _, low, high = entry
-    return low <= VN_RF_BAND_MHZ[0] and high >= VN_RF_BAND_MHZ[1]
+    return VN_RF_BAND_MHZ[0] <= low and high <= VN_RF_BAND_MHZ[1]
 
 
 @dataclass(frozen=True)
@@ -163,10 +223,17 @@ class RfProfile:
     power_dbm: int
     antenna_gain_dbi: float = DEFAULT_ANTENNA_GAIN_DBI
     antennas: int = 1
+    work_freq_channel: Optional[int] = None
 
     @property
     def legal_power_cap_dbm(self) -> int:
         return max_conducted_power_dbm(self.antenna_gain_dbi)
+
+    @property
+    def is_vn_frequency_compliant(self) -> bool:
+        if region_covers_vn_band(self.region):
+            return True
+        return self.region == 3 and is_vn_compliant_fcc_channel(self.work_freq_channel)
 
     def validate(self) -> List[str]:
         """Trả về danh sách cảnh báo (rỗng = cấu hình hợp lệ)."""
@@ -182,19 +249,20 @@ class RfProfile:
                 f"{self.legal_power_cap_dbm} dBm conducted (ERP <= {VN_MAX_ERP_MW:.0f} mW "
                 f"với ăng-ten {self.antenna_gain_dbi} dBi)."
             )
-        if not region_covers_vn_band(self.region):
+        if not self.is_vn_frequency_compliant:
             entry = HOPELAND_RF_REGIONS.get(self.region)
             described = f"{entry[0]} {entry[1]}–{entry[2]} MHz" if entry else "không rõ"
             warnings.append(
-                f"Mã vùng {self.region} ({described}) KHÔNG phủ dải hợp quy VN "
-                f"{VN_RF_BAND_MHZ[0]}–{VN_RF_BAND_MHZ[1]} MHz. Phải xác nhận lại mã vùng "
-                f"thực tế của máy với nhà cung cấp trước khi phát sóng."
+                f"Mã vùng {self.region} ({described}) KHÔNG nằm trong dải hợp quy VN "
+                f"{VN_RF_BAND_MHZ[0]}–{VN_RF_BAND_MHZ[1]} MHz. Hãy dùng mã {HOPELAND_RF_REGION_VIE} "
+                f"(VIE 920–923 MHz) hoặc khoá kênh FCC 32–40 (vd. kênh {DEFAULT_VN_FCC_CHANNEL} = "
+                f"{fcc_channel_to_mhz(DEFAULT_VN_FCC_CHANNEL)} MHz) trước khi phát sóng."
             )
         return warnings
 
 
 def build_rf_profile_commands(profile: RfProfile) -> List[Tuple[str, bytes]]:
-    """Sinh chuỗi lệnh cấu hình vùng tần số + công suất (gửi ngay sau khi kết nối)."""
+    """Sinh chuỗi lệnh cấu hình vùng tần số + khoá kênh (nếu có) + công suất."""
     commands: List[Tuple[str, bytes]] = [
         (
             "query_reader_info",
@@ -213,6 +281,23 @@ def build_rf_profile_commands(profile: RfProfile) -> List[Tuple[str, bytes]]:
             ),
         ),
     ]
+    if profile.work_freq_channel is not None:
+        # SetReaderWorkFrequency: mode=0 (Specified) | TLV pid=1, len=1, channel_index
+        wf_payload = struct.pack(">BBHB", 0, 1, 1, int(profile.work_freq_channel) & 0xFF)
+        commands.append(
+            (
+                "configure_work_freq",
+                build_hopeland_frame(
+                    HOPELAND_MT_OPERATION, HOPELAND_MID_CONFIGURE_WORK_FREQ, wf_payload
+                ),
+            )
+        )
+        commands.append(
+            (
+                "query_work_freq",
+                build_hopeland_frame(HOPELAND_MT_OPERATION, HOPELAND_MID_QUERY_WORK_FREQ),
+            )
+        )
     power_payload = b"".join(
         struct.pack(">BB", antenna, profile.power_dbm)
         for antenna in range(1, max(1, profile.antennas) + 1)
@@ -234,18 +319,28 @@ def build_rf_profile_commands(profile: RfProfile) -> List[Tuple[str, bytes]]:
     return commands
 
 
+def _parse_optional_int(raw_val) -> Optional[int]:
+    if raw_val is None:
+        return None
+    text = str(raw_val).strip()
+    if not text:
+        return None
+    return int(text)
+
+
 def load_rf_profile(env=None) -> Optional[RfProfile]:
     """Đọc cấu hình RF từ env. Trả None nếu RFID_S130L_CONFIGURE_RF != 1."""
     src = os.environ if env is None else env
     if (src.get("RFID_S130L_CONFIGURE_RF") or "0").strip() != "1":
         return None
     profile = RfProfile(
-        region=int((src.get("RFID_S130L_RF_REGION") or "0").strip()),
+        region=int((src.get("RFID_S130L_RF_REGION") or str(HOPELAND_RF_REGION_VIE)).strip()),
         power_dbm=int((src.get("RFID_S130L_POWER_DBM") or "20").strip()),
         antenna_gain_dbi=float(
             (src.get("RFID_S130L_ANTENNA_GAIN_DBI") or str(DEFAULT_ANTENNA_GAIN_DBI)).strip()
         ),
         antennas=int((src.get("RFID_S130L_ANTENNAS") or "1").strip() or 1),
+        work_freq_channel=_parse_optional_int(src.get("RFID_S130L_WORK_FREQ_CHANNEL")),
     )
     profile.validate()
     return profile
@@ -256,10 +351,11 @@ def rf_profile_from_config(config: Dict) -> Optional[RfProfile]:
     if not config.get("rfid_configure_rf", False):
         return None
     profile = RfProfile(
-        region=int(config.get("rfid_rf_region", 0)),
+        region=int(config.get("rfid_rf_region", HOPELAND_RF_REGION_VIE)),
         power_dbm=int(config.get("rfid_power_dbm", 20)),
         antenna_gain_dbi=float(config.get("rfid_antenna_gain_dbi", DEFAULT_ANTENNA_GAIN_DBI)),
         antennas=int(config.get("rfid_s130l_antennas", 1)),
+        work_freq_channel=_parse_optional_int(config.get("rfid_work_freq_channel")),
     )
     profile.validate()
     return profile
@@ -284,8 +380,28 @@ def build_hopeland_frame(mtype: int, mid: int, payload: bytes = b"") -> bytes:
     return bytes([HOPELAND_FRAME_HEAD]) + body + struct.pack(">H", crc16_buydata(body))
 
 
+def hopeland_raw_rssi_to_dbm(raw_byte: int) -> float:
+    """Quy đổi byte RSSI thô (TLV pid=0x01) sang dBm theo Tag_Model.ConvertRssi2dB của SDK Hopeland v4.50.
+
+    Mã hoá dấu phẩy động 8-bit kiểu Impinj: 5 bit exponent (raw >> 3) + 3 bit mantissa (raw & 7):
+      linear = 2^exponent * (1 + mantissa / 8)
+      rssi_dBm = 20 * log10(linear) - 105.0
+    """
+    raw = int(raw_byte) & 0xFF
+    mantissa = raw & 0x07
+    exponent = (raw >> 3) & 0x1F
+    linear = (2.0 ** exponent) * (1.0 + mantissa / 8.0)
+    return round(20.0 * math.log10(linear) - 105.0, 2)
+
+
 def _decode_hopeland_tag_payload(payload: bytes) -> Optional[RfidReadEvent]:
-    """Giải mã payload tag upload: EPC(var) | tag_pc(2B) | antenna(1B) | TLV options."""
+    """Giải mã payload tag upload 6C: EPC(var) | tag_pc(2B) | antenna(1B) | TLV options.
+
+    Theo Tag_Model.Init6C (Hopeland RFIDReaderAPI.dll v4.50):
+    - TLV pid=0x01: 1 byte không dấu -> quy đổi dBm qua hopeland_raw_rssi_to_dbm().
+    - TLV pid=0x11: 1 byte có dấu (signed int8) -> dBm trực tiếp (ưu tiên nếu có).
+    - Các TLV chuẩn khác (Result, TID, UserData, UTC, Frequency, Phase...) được bỏ qua đúng kích thước.
+    """
     if len(payload) < 5:
         return None
     epc_len = struct.unpack(">H", payload[0:2])[0]
@@ -294,27 +410,39 @@ def _decode_hopeland_tag_payload(payload: bytes) -> Optional[RfidReadEvent]:
     epc = payload[2:2 + epc_len].hex().upper()
     cursor = 2 + epc_len + 2 + 1  # bỏ tag_pc (2B) và antenna (1B)
 
-    rssi: Optional[float] = None
+    rssi_raw_dbm: Optional[float] = None
+    rssi_direct_dbm: Optional[float] = None
     while cursor < len(payload):
         pid = payload[cursor]
         cursor += 1
         if pid == HOPELAND_TLV_RSSI:
             if cursor >= len(payload):
                 break
-            raw_rssi = payload[cursor]
+            rssi_raw_dbm = hopeland_raw_rssi_to_dbm(payload[cursor])
             cursor += 1
-            rssi = float(raw_rssi - 256 if raw_rssi > 127 else raw_rssi)
-        elif pid in (HOPELAND_TLV_TID,):
+        elif pid == HOPELAND_TLV_RSSI_DBM:
+            if cursor >= len(payload):
+                break
+            raw_signed = payload[cursor]
+            cursor += 1
+            rssi_direct_dbm = float(raw_signed - 256 if raw_signed > 127 else raw_signed)
+        elif pid in HOPELAND_TLV_LEN2_PIDS:
             if cursor + 2 > len(payload):
                 break
             size = struct.unpack(">H", payload[cursor:cursor + 2])[0]
+            if cursor + 2 + size > len(payload):
+                break
             cursor += 2 + size
-        elif pid == HOPELAND_TLV_ANTENNA:
-            cursor += 1
+        elif pid in HOPELAND_TLV_FIXED_LENGTHS:
+            fixed_len = HOPELAND_TLV_FIXED_LENGTHS[pid]
+            if cursor + fixed_len > len(payload):
+                break
+            cursor += fixed_len
         else:
             # pid lạ: không biết kích thước -> dừng an toàn thay vì đọc rác
             break
 
+    rssi = rssi_direct_dbm if rssi_direct_dbm is not None else rssi_raw_dbm
     return RfidReadEvent(epc=epc, rssi=rssi, raw=payload)
 
 
@@ -374,13 +502,17 @@ class S130LDriver(ReaderDriver):
         return events
 
     def heartbeat_command(self) -> Optional[bytes]:
-        """Lệnh khởi động đọc EPC liên tục (Active Mode) hoặc None nếu đầu đọc tự đẩy."""
+        """Lệnh khởi động đọc EPC liên tục (Answer Mode) hoặc None nếu đầu đọc tự đẩy (Active Mode).
+
+        Byte ăng-ten của lệnh 0x02/0x10 là bitmask (eAntennaNo: Ant1=0x01, Ant1+2=0x03, Ant1..4=0x0F).
+        """
         if self.active_mode:
             return None
+        ant_mask = (1 << self.antennas) - 1
         return build_hopeland_frame(
             HOPELAND_MT_OPERATION,
             HOPELAND_MID_READ_EPC,
-            struct.pack(">BB", self.antennas, 1),
+            struct.pack(">BB", ant_mask, 1),
         )
 
     def start_command(self) -> Optional[bytes]:
@@ -594,12 +726,14 @@ def load_bridge_config(env=None):
         "rfid_connect_timeout": float((src.get("RFID_CONNECT_TIMEOUT") or "3.0").strip()),
         "rfid_read_timeout": float((src.get("RFID_READ_TIMEOUT") or "0.2").strip()),
         "rfid_heartbeat_interval": float((src.get("RFID_HEARTBEAT_INTERVAL") or "15.0").strip()),
+        "backend_heartbeat_interval": float((src.get("RFID_BACKEND_HEARTBEAT_INTERVAL") or "30.0").strip()),
+        "laravel_heartbeat_url": (src.get("LARAVEL_RFID_HEARTBEAT_URL") or "").strip(),
         "rfid_backoff_initial": float((src.get("RFID_BACKOFF_INITIAL") or "0.5").strip()),
         "rfid_backoff_max": float((src.get("RFID_BACKOFF_MAX") or "15.0").strip()),
-        # Cấu hình vùng tần số/công suất hợp quy VN (mặc định TẮT — bật sau khi
-        # đã xác nhận mã vùng thực tế của máy với nhà cung cấp).
+        # Cấu hình vùng tần số/công suất hợp quy VN (mặc định TẮT; bật = 1 để áp VIE=18 & <=20 dBm).
         "rfid_configure_rf": (src.get("RFID_S130L_CONFIGURE_RF") or "0").strip() == "1",
-        "rfid_rf_region": int((src.get("RFID_S130L_RF_REGION") or "0").strip()),
+        "rfid_rf_region": int((src.get("RFID_S130L_RF_REGION") or str(HOPELAND_RF_REGION_VIE)).strip()),
+        "rfid_work_freq_channel": _parse_optional_int(src.get("RFID_S130L_WORK_FREQ_CHANNEL")),
         "rfid_power_dbm": int((src.get("RFID_S130L_POWER_DBM") or "20").strip()),
         "rfid_antenna_gain_dbi": float(
             (src.get("RFID_S130L_ANTENNA_GAIN_DBI") or str(DEFAULT_ANTENNA_GAIN_DBI)).strip()
@@ -720,6 +854,50 @@ def trigger_via_http_relay(
         return False, f"HTTP {resp.status_code}: {body.get('error', '')}"
     except Exception as exc:
         return False, str(exc)
+
+
+def resolve_backend_heartbeat_url(config=None) -> str:
+    """Suy ra URL POST /api/v1/rfid/heartbeat từ cấu hình bridge."""
+    cfg = config or _CFG
+    explicit = (cfg.get("laravel_heartbeat_url") or "").strip()
+    if explicit:
+        return explicit
+    event_url = (cfg.get("laravel_api_url") or "http://127.0.0.1:8000/api/v1/rfid/event").strip()
+    if event_url.endswith("/rfid/event"):
+        return event_url[:-len("/rfid/event")] + "/rfid/heartbeat"
+    return event_url.split("/api/v1/")[0].rstrip("/") + "/api/v1/rfid/heartbeat"
+
+
+def send_backend_heartbeat(config=None, *, offline_resolver=None, http_post=None, timeout: float = 2.0) -> bool:
+    """Báo trạng thái đầu đọc đang kết nối lên Laravel để dashboard không nhảy Ngoại tuyến."""
+    cfg = config or _CFG
+    reader_code = cfg["reader_code"]
+    payload: Dict[str, object] = {
+        "reader_code": reader_code,
+        "gate_type": cfg["gate_type"],
+        "antenna_count": int(cfg.get("rfid_s130l_antennas", 1)),
+    }
+    if (cfg.get("rfid_transport") or "tcp").lower() == "tcp":
+        payload["ip_address"] = cfg["rfid_tcp_host"]
+        payload["port"] = int(cfg["rfid_tcp_port"])
+
+    raw_body = json.dumps(payload)
+    headers = (
+        offline_resolver._auth_headers(device_code=reader_code, raw_body=raw_body)
+        if offline_resolver is not None
+        else {"Content-Type": "application/json", "Accept": "application/json"}
+    )
+    post_fn = http_post or requests.post
+    try:
+        resp = post_fn(
+            resolve_backend_heartbeat_url(cfg),
+            data=raw_body,
+            headers=headers,
+            timeout=timeout,
+        )
+        return resp.status_code in (200, 201)
+    except requests.exceptions.RequestException:
+        return False
 
 
 def handle_rfid_scan(
@@ -929,6 +1107,9 @@ def main():
         print(f"[ERROR] Không thể kết nối đầu đọc RFID: {e}")
         return
 
+    # Áp cấu hình tần số/công suất hợp quy VN TRƯỚC khi phát lệnh bắt đầu đọc EPC.
+    apply_rf_profile(transport, cfg)
+
     start_cmd = getattr(driver, "start_command", None)
     if callable(start_cmd):
         cmd = start_cmd()
@@ -938,8 +1119,6 @@ def main():
                 print(f"[INIT] Đã gửi lệnh khởi động đọc EPC ({cmd.hex().upper()}).")
             except Exception as e:
                 print(f"[WARN] Không gửi được lệnh khởi động đọc: {e}")
-
-    apply_rf_profile(transport, cfg)
 
     print("\n[READY] Đang chờ xe chạy qua quét thẻ... (Bấm Ctrl+C để dừng)\n")
 
@@ -954,6 +1133,12 @@ def main():
         whitelist_interval=900.0,
     )
 
+    backend_hb_interval = max(5.0, float(cfg.get("backend_heartbeat_interval", 30.0)))
+    last_backend_hb = 0.0
+    if send_backend_heartbeat(cfg, offline_resolver=offline_resolver):
+        last_backend_hb = time.monotonic()
+        print(f"[HEARTBEAT] Đã báo trạng thái trực tuyến ({cfg['reader_code']}) lên Laravel.")
+
     backoff_delay = cfg["rfid_backoff_initial"]
 
     while True:
@@ -962,16 +1147,26 @@ def main():
                 transport.connect()
                 backoff_delay = cfg["rfid_backoff_initial"]
                 print("[RECONNECT] Đã khôi phục kết nối đầu đọc RFID.")
+                # Đầu đọc có thể bị reset cấu hình RF khi mất nguồn -> áp lại trước khi đọc.
+                apply_rf_profile(transport, cfg)
                 start_cmd = getattr(driver, "start_command", None)
                 if callable(start_cmd):
                     cmd = start_cmd()
                     if cmd:
                         transport.write(cmd)
-                # Đầu đọc có thể bị reset cấu hình RF khi mất nguồn -> áp lại.
-                apply_rf_profile(transport, cfg)
+                if send_backend_heartbeat(cfg, offline_resolver=offline_resolver):
+                    last_backend_hb = time.monotonic()
 
             if isinstance(transport, TcpTransport):
                 transport.maybe_send_heartbeat(driver.heartbeat_command())
+
+            now_mono = time.monotonic()
+            if (now_mono - last_backend_hb) >= backend_hb_interval:
+                if send_backend_heartbeat(cfg, offline_resolver=offline_resolver):
+                    last_backend_hb = now_mono
+                else:
+                    # Tránh spam HTTP mỗi 50ms khi Laravel tạm offline
+                    last_backend_hb = now_mono - backend_hb_interval + 10.0
 
             raw_data = transport.read_available()
             if raw_data:

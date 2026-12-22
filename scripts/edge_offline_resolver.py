@@ -19,10 +19,43 @@ import requests
 from datetime import datetime, timezone
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "gate_offline_cache.db")
+DEFAULT_WHITELIST_MAX_AGE_SEC = 86400
+
+
+def _read_whitelist_max_age_sec() -> int:
+    """Đọc TTL snapshot whitelist từ env; thiếu/không hợp lệ → mặc định an toàn 86400s."""
+    raw = os.getenv("OFFLINE_WHITELIST_MAX_AGE_SEC", "").strip()
+    if not raw:
+        return DEFAULT_WHITELIST_MAX_AGE_SEC
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_WHITELIST_MAX_AGE_SEC
+    return value if value > 0 else DEFAULT_WHITELIST_MAX_AGE_SEC
+
+
+def _snapshot_age_seconds(last_synced_at) -> float:
+    """Tuổi snapshot (giây) từ last_synced_at ISO; rỗng/parse lỗi → None (coi như stale)."""
+    if not isinstance(last_synced_at, str):
+        return None
+    raw = last_synced_at.strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        synced_dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if synced_dt.tzinfo is None:
+        synced_dt = synced_dt.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - synced_dt).total_seconds())
+
 
 class EdgeOfflineResolver:
     def __init__(self, db_path=DB_PATH):
         self.db_path = db_path
+        self.whitelist_max_age_sec = _read_whitelist_max_age_sec()
         self._sync_lock = threading.Lock()
         self._bg_thread = None
         self._bg_stop_event = None
@@ -78,32 +111,59 @@ class EdgeOfflineResolver:
         return headers
 
     def update_whitelist_from_server(self, server_base_url="http://127.0.0.1:8000"):
-        """Tải bản snapshot Whitelist mới nhất từ Laravel API về lưu cục bộ"""
+        """Tải bản snapshot Whitelist mới nhất từ Laravel API về lưu cục bộ.
+
+        Snapshot là thay thế toàn bộ: chỉ khi phản hồi hợp lệ (HTTP 200, có
+        rfid_tags là danh sách không rỗng, mỗi thẻ có epc_code) mới xoá snapshot
+        cũ và ghi snapshot mới trong cùng một transaction. Mọi phản hồi lỗi /
+        không hợp lệ đều giữ nguyên snapshot cũ (không xoá nhầm whitelist tốt).
+        """
         url = f"{server_base_url.rstrip('/')}/api/v1/gate/offline-whitelist"
         try:
             resp = requests.get(url, headers=self._auth_headers(), timeout=4.0)
             if resp.status_code == 200:
-                data = resp.json().get("data", {})
-                tags = data.get("rfid_tags", [])
-                vehicles = {v["plate_number"]: v for v in data.get("vehicles", [])}
-                now_str = datetime.now(timezone.utc).isoformat()
+                body = resp.json()
+                data = body.get("data", {}) if isinstance(body, dict) else {}
+                tags = data.get("rfid_tags") if isinstance(data, dict) else None
+                vehicles_raw = data.get("vehicles", []) if isinstance(data, dict) else []
 
+                # Danh sách rỗng / thiếu rfid_tags / thẻ thiếu epc_code: không xoá snapshot cũ.
+                if not isinstance(tags, list) or not tags:
+                    return False, "Phản hồi API không hợp lệ."
+                for tag in tags:
+                    if not isinstance(tag, dict):
+                        return False, "Phản hồi API không hợp lệ."
+                    epc = tag.get("epc_code")
+                    if not isinstance(epc, str) or not epc.strip():
+                        return False, "Phản hồi API không hợp lệ."
+
+                vehicles = {
+                    v["plate_number"]: v
+                    for v in (vehicles_raw if isinstance(vehicles_raw, list) else [])
+                    if isinstance(v, dict) and v.get("plate_number")
+                }
+                now_str = datetime.now(timezone.utc).isoformat()
+                rows = []
+                for tag in tags:
+                    epc = tag["epc_code"].strip()
+                    plate = tag.get("plate_number")
+                    v_info = vehicles.get(plate, {})
+                    v_type = v_info.get("vehicle_type", "coach_29")
+                    is_act = 1 if v_info.get("is_active", True) else 0
+                    rows.append((epc, plate, v_type, is_act, now_str))
+
+                # Một transaction: DELETE toàn bộ snapshot cũ + INSERT snapshot mới.
+                # Lỗi giữa chừng → rollback, snapshot cũ còn nguyên.
                 with sqlite3.connect(self.db_path) as conn:
                     cursor = conn.cursor()
-                    for tag in tags:
-                        epc = tag.get("epc_code")
-                        plate = tag.get("plate_number")
-                        v_info = vehicles.get(plate, {})
-                        v_type = v_info.get("vehicle_type", "coach_29")
-                        is_act = 1 if v_info.get("is_active", True) else 0
-
-                        cursor.execute("""
-                            INSERT OR REPLACE INTO cached_whitelist 
-                            (epc_code, plate_number, vehicle_type, is_active, last_synced_at)
-                            VALUES (?, ?, ?, ?, ?)
-                        """, (epc, plate, v_type, is_act, now_str))
+                    cursor.execute("DELETE FROM cached_whitelist")
+                    cursor.executemany("""
+                        INSERT OR REPLACE INTO cached_whitelist
+                        (epc_code, plate_number, vehicle_type, is_active, last_synced_at)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, rows)
                     conn.commit()
-                return True, f"Cập nhật thành công {len(tags)} thẻ RFID vào bộ nhớ đệm cục bộ."
+                return True, f"Cập nhật thành công {len(rows)} thẻ RFID vào bộ nhớ đệm cục bộ."
         except Exception as e:
             return False, f"Không thể cập nhật whitelist: {e}"
         return False, "Phản hồi API không hợp lệ."
@@ -122,16 +182,38 @@ class EdgeOfflineResolver:
             target_vehicle = None
 
             if epc_code:
-                cursor.execute("SELECT epc_code, plate_number, vehicle_type, is_active FROM cached_whitelist WHERE epc_code = ?", (epc_code,))
+                cursor.execute(
+                    "SELECT epc_code, plate_number, vehicle_type, is_active, last_synced_at FROM cached_whitelist WHERE epc_code = ?",
+                    (epc_code,),
+                )
                 target_vehicle = cursor.fetchone()
 
             if not target_vehicle and plate_number:
-                cursor.execute("SELECT epc_code, plate_number, vehicle_type, is_active FROM cached_whitelist WHERE plate_number = ?", (plate_number,))
+                cursor.execute(
+                    "SELECT epc_code, plate_number, vehicle_type, is_active, last_synced_at FROM cached_whitelist WHERE plate_number = ?",
+                    (plate_number,),
+                )
                 target_vehicle = cursor.fetchone()
 
             if target_vehicle and target_vehicle[3] == 1:
                 # Xe hợp lệ có trong danh mục cục bộ
                 plate = target_vehicle[1] or plate_number or "UNKNOWN"
+                snapshot_age = _snapshot_age_seconds(target_vehicle[4])
+                if snapshot_age is None or snapshot_age > self.whitelist_max_age_sec:
+                    # Fail-closed: snapshot rỗng/quá hạn/parse lỗi → không mở offline,
+                    # không ghi buffered_events (không có sự kiện mở barie để đồng bộ sau).
+                    return {
+                        "action": "DENY",
+                        "decision": "DENY_STALE_WHITELIST",
+                        "plate_number": plate,
+                        "event_uuid": event_uuid,
+                        "is_offline": True,
+                        "message": (
+                            f"[OFFLINE REJECT] Snapshot whitelist cho xe [{plate}] đã quá hạn "
+                            f"hoặc thiếu mốc đồng bộ (TTL {int(self.whitelist_max_age_sec)}s) - "
+                            "từ chối mở barie, cần đồng bộ lại khi có mạng!"
+                        ),
+                    }
                 decision = "ALLOW_ENTRY" if gate_type == "in" else "ALLOW_EXIT"
 
                 # Lưu vào hàng đợi lưu đệm
