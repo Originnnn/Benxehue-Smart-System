@@ -24,7 +24,7 @@ Hiện có **4 sơ đồ đã phát hành**: `master-system-blueprint`, `gate-mo
 | Backend & Web Portal | `kiosk_rental/` | PHP `^8.3`, Laravel `13.20.0`, Sanctum `^4.0`, PHPUnit `^12.5.12`, Tailwind `^4.0`, Vite `^8.0` | Dev `:8000`; Docker Nginx `:80` → FPM `:9000`; `benxehue.cloud` (bản chạy thử, **chưa có dữ liệu thật**) | PC bốt cổng (All-in-One, Phương án A) + Cloudflare Tunnel |
 | CSDL & Cache | `kiosk_rental/` | MySQL `8.0` / SQLite auto-fallback (`DatabaseFallbackService`), Redis `7-alpine` | MySQL `127.0.0.1:3306`; Redis nội bộ Docker | PC bốt cổng / Local |
 | AI Stream & ALPR | `ai_service/` | Python `3.14.2`, `onnxruntime>=1.18` (DirectML/CPU), `fast-plate-ocr>=1.0` | Stream `:8554`; RTSP camera `:554`; gọi API `:8000` | PC bốt cổng (Windows) |
-| Edge IoT Bridges | `scripts/` | Python, `pyserial`, SQLite, NSSM | Relay `:8787` (`COM13` vào / `COM14` ra); RFID **TCP/IP `:9090`** | PC bốt cổng (Windows) |
+| Edge IoT Bridges | `scripts/` | Python, `pyserial`, SQLite, NSSM | Relay `:8787` (LCUS-2 **`COM13`**: CH1 mở làn RA / CH2 đóng làn RA; làn VÀO không nối relay — `docs/WIRING.md`); RFID **TCP/IP `:9090`** | PC bốt cổng (Windows) |
 | Mobile App | `mobile_app/` | Flutter `3.44.0`, Dart `3.12.0`, Riverpod `^3.5`, dio `^5.11.1` | Gọi `http://<IP>:8000/api/v1` hoặc `https://benxehue.cloud/api/v1` | Android (iOS chưa build) |
 
 ## 3. Ma trận Xác thực giữa Service

@@ -94,7 +94,7 @@ Docstring (`:9-11`): "bơm vào `os.environ` theo nguyên tắc **không ghi đ�
 | `parse_env_file` không xử lý multiline | Giá trị có `\n` (vd private key) sẽ bị cắt | `edge_env.py:26-39` |
 | `parse_env_file` không expand `${VAR}` | Không hỗ trợ tham chiếu biến trong `.env` | `edge_env.py:21-42` |
 | Preflight không kiểm DB | Không kiểm `gate_cameras` / `gate_readers` có đúng `camera_code`/`reader_code` | `edge_preflight_check.py:329-346` |
-| Preflight không kiểm NSSM | Không kiểm 8 service NSSM có `RUNNING` | `edge_preflight_check.py:329-346` |
+| Preflight không kiểm NSSM | Không kiểm 9 service NSSM có `RUNNING` | `edge_preflight_check.py:329-346` |
 | `check_tags` chỉ đếm | Nếu whitelist rỗng, chỉ cảnh báo chứ không chặn (`:320-323`) | `edge_preflight_check.py:320-323` |
 | Không kiểm camera | Không có check RTSP camera sống | `edge_preflight_check.py:329-346` |
 

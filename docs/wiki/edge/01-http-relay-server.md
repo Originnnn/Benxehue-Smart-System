@@ -1,6 +1,6 @@
 # Edge 01 — HTTP Relay Server (điều khiển barie qua USB Relay CH340)
 
-> ⚠️ **Cập nhật 19–22/12/2026:** hiện trạng relay = LCUS-2 chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA** (chỉ làn RA; làn VÀO không nối relay). Trang này viết theo code 11/12 nên còn nêu cấu hình 2 cổng COM; chi tiết hiện hành xem [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6 và [AUTO_CLOSE_LAN_RA_NOTES.md](../../AUTO_CLOSE_LAN_RA_NOTES.md).
+> ⚠️ **Cập nhật 19–22/12/2026:** hiện trạng relay = LCUS-2 chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA** (chỉ làn RA; làn VÀO không nối relay). Trang này viết theo code 11/12 nên còn nêu cấu hình 2 cổng COM; chi tiết hiện hành xem [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6, [docs/WIRING.md](../../WIRING.md) (bảng đấu dây duy nhất) và [AUTO_CLOSE_LAN_RA_NOTES.md](../../AUTO_CLOSE_LAN_RA_NOTES.md).
 
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phân hệ:** `bxh-edge-iot` · **Nguồn:** code + `codebase-map.md` (edge) + `known-pitfalls.md` (edge)

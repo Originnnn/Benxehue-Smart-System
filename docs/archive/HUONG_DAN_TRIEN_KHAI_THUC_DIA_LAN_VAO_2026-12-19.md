@@ -1,6 +1,8 @@
+> 📦 **ARCHIVED 2026-12-22 (Phase 6 — P6-0.5):** tài liệu này là kịch bản cũ cho **làn VÀO** (trước 19/12), **chưa từng triển khai**. Giữ lại làm lịch sử; **không dùng để đấu dây**. Bảng đấu dây duy nhất hiện hành: [docs/WIRING.md](../WIRING.md).
+
 # SỔ TAY TRIỂN KHAI & KIỂM THỬ THỰC ĐỊA LÀN VÀO (`CAM_IN_01` + `RFID_IN_01`)
 
-> ⚠️ **KỊCH BẢN CŨ — CHƯA TRIỂN KHAI, KHÔNG DÙNG CHO ĐẤU DÂY HIỆN TẠI (cập nhật 22/12/2026).** Tài liệu này viết cho phương án relay phục vụ **làn VÀO** (trước 19/12) và **chưa từng triển khai thực địa**. Hiện trạng duy nhất: relay LCUS-2 **chỉ làn RA**, chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA**; làn VÀO chỉ xử lý nghiệp vụ, **không nối relay**. Đấu dây theo [HUONG_DAN_DAU_NOI_RELAY_REMOTE.md](HUONG_DAN_DAU_NOI_RELAY_REMOTE.md); kiến trúc: [ARCHITECTURE.md](../ARCHITECTURE.md); auto-close: [AUTO_CLOSE_LAN_RA_NOTES.md](AUTO_CLOSE_LAN_RA_NOTES.md).
+> ⚠️ **KỊCH BẢN CŨ — CHƯA TRIỂN KHAI, KHÔNG DÙNG CHO ĐẤU DÂY HIỆN TẠI (cập nhật 22/12/2026).** Tài liệu này viết cho phương án relay phục vụ **làn VÀO** (trước 19/12) và **chưa từng triển khai thực địa**. Hiện trạng duy nhất: relay LCUS-2 **chỉ làn RA**, chung **COM13**: **CH1 = mở barie làn RA**, **CH2 = đóng barie làn RA**; làn VÀO chỉ xử lý nghiệp vụ, **không nối relay**. Đấu dây theo [HUONG_DAN_DAU_NOI_RELAY_REMOTE.md](../HUONG_DAN_DAU_NOI_RELAY_REMOTE.md); kiến trúc: [ARCHITECTURE.md](../../ARCHITECTURE.md); auto-close: [AUTO_CLOSE_LAN_RA_NOTES.md](../AUTO_CLOSE_LAN_RA_NOTES.md).
 
 > **Đối tượng áp dụng:** Triển khai thực tế & kiểm thử kỹ thuật làn **VÀO (`in`)** tại Bến xe Huế với xe điện **VinFast VF2 (`75A-197.90`)**.  
 > **Cấu hình phần cứng đã chốt:**

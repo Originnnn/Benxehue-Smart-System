@@ -1,12 +1,12 @@
 ---
 name: bxh-edge-iot
-description: Use when working on scripts/, simulators/, deploy/, docker-compose.yml, USB Relay CH340/COM13/COM14, http_relay_server.py, rfid_hardware_bridge.py, edge_offline_resolver.py, barrier fail-safe/offline handling, NSSM Windows services, or gate hardware testing.
+description: Use when working on scripts/, simulators/, deploy/, docker-compose.yml, USB Relay CH340 (LCUS-2 COM13; docs/WIRING.md), http_relay_server.py, rfid_hardware_bridge.py, edge_offline_resolver.py, barrier fail-safe/offline handling, NSSM Windows services, or gate hardware testing.
 ---
 
 # Chuyên gia Phần cứng Edge & IoT — Bến xe Huế (`bxh-edge-iot`)
 
 ## Vai trò & Phạm vi
-Phụ trách toàn bộ hạ tầng Edge & phần cứng tại cổng bến xe trong `scripts/`, `simulators/`, `deploy/`, `docker-compose.yml` và các file `.bat` ở gốc: USB Relay CH340 (`COM13`/`COM14`), `http_relay_server.py`, `rfid_hardware_bridge.py`, `edge_offline_resolver.py`, `install_edge_services_nssm.ps1`, và `harness_check.ps1`.
+Phụ trách toàn bộ hạ tầng Edge & phần cứng tại cổng bến xe trong `scripts/`, `simulators/`, `deploy/`, `docker-compose.yml` và các file `.bat` ở gốc: USB Relay CH340 (LCUS-2 `COM13`; bảng đấu dây [docs/WIRING.md](../../../docs/WIRING.md)), `http_relay_server.py`, `rfid_hardware_bridge.py`, `edge_offline_resolver.py`, `install_edge_services_nssm.ps1`, và `harness_check.ps1`.
 
 ## Khi nào kích hoạt & Ranh giới
 - **Kích hoạt**: Khi sửa/debug điều khiển barie, driver CH340, đầu đọc UHF RFID, bộ đệm offline SQLite, NSSM 24/7 services, Docker/Nginx/Supervisor, hoặc simulator/load test cổng.

@@ -1,6 +1,6 @@
 # Backend 03 — Điều khiển Barie (Barrier Control)
 
-> ⚠️ **Cập nhật 19–22/12/2026:** relay hiện trạng = LCUS-2 **COM13**: CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA); auto-close mặc định TẮT. Nguồn hiện hành: [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6.
+> ⚠️ **Cập nhật 19–22/12/2026:** relay hiện trạng = LCUS-2 **COM13**: CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA); auto-close mặc định TẮT. Nguồn hiện hành: [ARCHITECTURE.md](../../../ARCHITECTURE.md) §6; bảng đấu dây chuẩn: [docs/WIRING.md](../../WIRING.md).
 
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phân hệ:** `bxh-backend-fintech` · **Nguồn:** code + `known-pitfalls.md` (edge)

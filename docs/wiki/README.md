@@ -1,7 +1,9 @@
 # WIKI TRA HỎI — KIOSK RENTAL SYSTEM (BẾN XE HUẾ)
 
-> **Trạng thái:** nháp (chưa có chủ dự án xác nhận) · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
-> **Lưu ý:** working tree tại thời điểm lập wiki có thay đổi chưa commit (`git status --short`), nên số dòng có thể lệch nếu code tiếp tục sửa.
+> **Trạng thái:** nháp (chưa có chủ dự án xác nhận) · **Ngày lập:** 2026-12-11 · **Commit gốc:** `d312bf7` · **Rà soát Phase 6:** 2026-12-22
+> **Lưu ý:** nội dung gốc là ảnh chụp 11/12; các banner “Cập nhật 19–22/12” trong từng trang và mục **Cập nhật Phase 6** dưới đây ghi đè chỗ lệch. Số dòng `file:dòng` có thể lệch nếu code tiếp tục sửa.
+>
+> **Cập nhật Phase 6 (2026-12-22):** (1) Bảng đấu dây duy nhất: [docs/WIRING.md](../WIRING.md) — LCUS-2 `COM13`, CH1 mở làn RA / CH2 đóng làn RA, làn VÀO không nối relay. (2) NSSM: **9 service** (thêm `BXH_Web` — xem [edge/06-nssm-services.md](edge/06-nssm-services.md)). (3) `docs/04_API_Contract.md` đã cập nhật 22/12 (**236 route**) — hợp đồng hiện hành; `docs/01`–`03` đã archive. (4) Số test/LOC hiện hành chỉ lấy từ [docs/reports/PROJECT_FACTS.md](../reports/PROJECT_FACTS.md) (máy sinh).
 
 ## Wiki này là gì
 
@@ -12,7 +14,7 @@ Wiki tra hỏi: mỗi thành phần chính một trang, trả lời 6 câu cố 
 1. Mỗi khẳng định phải kèm `file:dòng` hoặc số đo. Không có nguồn thì ghi `[CẦN XÁC NHẬN]` — **không suy diễn thành lý do**.
 2. Mục **Lý do chọn** chỉ điền khi tài liệu hoặc comment trong code nói rõ; còn lại để `[CẦN XÁC NHẬN]`.
 3. Nguồn được dùng: code, CodeGraph, `AGENTS.md`, `ARCHITECTURE.md`, `PROJECT_STATUS.md`, `codebase-map.md`, `known-pitfalls.md`.
-4. **Không** dùng `docs/01`–`docs/04` làm nguồn (đã lỗi thời — xem [phụ lục mâu thuẫn](#phụ-lục-mâu-thuẫn-với-docs01docs04)); chỉ đối chiếu để chỉ ra chỗ lệch.
+4. **Không** dùng `docs/01`–`docs/03` làm nguồn (đã archive 22/12); `docs/04_API_Contract.md` **đã cập nhật 22/12** (236 route) là hợp đồng hiện hành. Phụ lục dưới chỉ giữ lịch sử chỗ lệch cũ.
 5. Số liệu đo lấy từ [docs/reports/PROJECT_FACTS.md](../reports/PROJECT_FACTS.md) (máy sinh, không sửa tay).
 
 ## Mục lục
@@ -55,7 +57,7 @@ Wiki tra hỏi: mỗi thành phần chính một trang, trả lời 6 câu cố 
 
 | Trang | Thành phần |
 | :--- | :--- |
-| [01 — HTTP Relay Server](edge/01-http-relay-server.md) | `scripts/http_relay_server.py` (CH340 — LCUS-2 `COM13`: CH1 mở làn RA / CH2 đóng làn RA) |
+| [01 — HTTP Relay Server](edge/01-http-relay-server.md) | `scripts/http_relay_server.py` (CH340 — LCUS-2 `COM13`: CH1 mở làn RA / CH2 đóng làn RA; bảng chuẩn [docs/WIRING.md](../WIRING.md)) |
 | [02 — RFID Bridge](edge/02-rfid-bridge.md) | `scripts/rfid_hardware_bridge.py` (S130L TCP/IP) |
 | [03 — Giao thức S130L & hồ sơ RF hợp quy](edge/03-rfid-protocol-rf-profile.md) | Khung `0xAA`, CRC-16/BUYPASS, `RfProfile` |
 | [04 — Offline Resolver](edge/04-offline-resolver.md) | `scripts/edge_offline_resolver.py` |
@@ -109,4 +111,4 @@ Các số đo dùng trong wiki được **đo lại trực tiếp** (không ché
 | `region_covers_vn_band()` | gọi hàm cho cả 9 mã vùng | **1/9** phủ (mã `3` = FCC), **0** hợp quy VN |
 | `max_conducted_power_dbm(9.0)` | gọi hàm | **20 dBm** |
 | Số test method các tệp chính | đếm `public function test_` | Camera 20 · RFID 13 · GateMonitor 24 · SSE 4 · Crop 1 · Dedup 5 |
-| Số NSSM service | đọc `$Services` trong script | **8** (`PROJECT_STATUS.md:68` ghi 9) |
+| Số NSSM service | đọc `$Services` trong script | **9** (2026-12-22: thêm `BXH_Web`; xem [edge/06-nssm-services.md](edge/06-nssm-services.md)) |

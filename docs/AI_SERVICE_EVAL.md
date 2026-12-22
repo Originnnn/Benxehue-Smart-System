@@ -1,4 +1,4 @@
-# AI SERVICE EVALUATION — số liệu thật và giới hạn (cập nhật 2026-12-22, Phase 3)
+# AI SERVICE EVALUATION — số liệu thật và giới hạn (cập nhật 2026-12-22, Phase 3 + Phase 6)
 
 > Tài liệu này là **nguồn sự thật duy nhất cho số liệu AI**; phân biệt rõ **val trong train-run** (có thể lạc quan)
 > với **holdout độc lập** (nguồn đo trung thực để báo cáo). Không tuyên bố đạt ≥98% ngoài thực địa.
@@ -59,7 +59,8 @@
   **model nền YOLOv8n** (train_yolo.py ghi field `model` = base weights truyền vào), **KHÔNG phải** model production;
   không dùng 98.63 / 99.69 / 99.43 làm số production. `hue_gate_training_metrics.json` là val trong train-run
   (đã dùng chọn model/epoch) → không phải generalization. Số production chỉ lấy từ holdout ở trên.
-- **Tests AI:** `python -m unittest test_alpr.py` → **Ran 178 tests — OK** (2026-12-22, `logs/checkpoint/p3/data_ai_unittest.log`).
+- **Tests AI:** `python -m unittest test_alpr.py` → **Ran 182 tests — OK** (2026-12-22 Phase 6, `logs/checkpoint/p6/p6-b_ai_full_final.log`; +4 accuracy regression tests).
+- **Accuracy regression (Phase 6, 2026-12-22):** thêm 4 test `TestPhase3HoldoutAccuracyRegression` trong `ai_service/test_alpr.py`: mAP@0.5 ≥ 0.93, recall ≥ 0.93, SHA weights khớp raw JSON + đĩa, protocol holdout khóa (val, conf 0.45, iou 0.5, 47 ảnh/47 label, class license_plate), đối chiếu `evidence_summary.json`. Chạy riêng: **Ran 4 tests — OK** (`logs/checkpoint/p6/p6-b_accuracy_1.log`); full AI: **Ran 182 tests — OK** (`logs/checkpoint/p6/p6-b_ai_full_final.log`).
 
 ## 1. Model production
 
@@ -211,6 +212,8 @@ Manifest dữ liệu: `dataset_manifest.json` v2 (canonical datasets + `leakage_
   Đo lại 2026-12-14 sau fix guard/log: **Ran 134 tests — OK**, `62.1s`.
 - Cập nhật 2026-12-22 (Phase 3): chạy lại `python -m unittest test_alpr.py` → **Ran 178 tests — OK**
   (`logs/checkpoint/p3/data_ai_unittest.log`).
+- Cập nhật 2026-12-22 (Phase 6): +4 test accuracy regression → **Ran 182 tests — OK**
+  (`logs/checkpoint/p6/p6-b_ai_full_final.log`; `p6-b_accuracy_1.log`).
 - Chạy `alpr_pipeline.py --video night_gate_highlight_v2.mp4` trong venv: **PASS**, 2 event
   (1 biển chốt + 1 UNVERIFIED candidate `79H16385`), weights SHA `9a0b63db…` đúng.
 - Lưu ý trung thực: FPS đo trong venv sạch ~5.1 FPS so với 14–18 FPS ở môi trường dev (cùng clip,

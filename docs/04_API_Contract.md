@@ -1,7 +1,8 @@
 # API Contract — Kiosk Rental System & Smart Gate
 
 > **Cập nhật:** 2026-12-22 — đối chiếu `php artisan route:list --json` (**236 route**) và `kiosk_rental/routes/api.php` + `kiosk_rental/routes/web.php`. Khi tài liệu lệch, **routes + controller là nguồn sự thật**; đây là đặc tả hợp đồng hiện hành, không còn là bản nháp MVP 2026-07.
-> **Liên quan:** [ARCHITECTURE.md](../ARCHITECTURE.md) · [PROJECT_STATUS.md](../PROJECT_STATUS.md) · [PROJECT_FACTS.md](reports/PROJECT_FACTS.md) · [wiki](wiki/README.md) · sơ đồ: [docs/architecture/](architecture/).
+> **Liên quan:** [ARCHITECTURE.md](../ARCHITECTURE.md) · [PROJECT_STATUS.md](../PROJECT_STATUS.md) · [PROJECT_FACTS.md](reports/PROJECT_FACTS.md) · [WIRING.md](WIRING.md) · [wiki](wiki/README.md) · sơ đồ: [docs/architecture/](architecture/).
+> **Phase 6 (2026-12-22):** không thêm/đổi route nào (vẫn **236 route**); contract test `kiosk_rental/tests/Feature/Contract/MobileApiContractTest.php` khoá route+method+auth và payload của 4 endpoint mobile chính (`auth/me`, `notifications`, `fleet/topup-orders/{topupCode}`, `fleet/sessions/{id}`) với model Dart.
 
 ## 1. Nguyên tắc chung
 - REST API trả JSON thống nhất với `success`, `data`, `error` (một số controller chỉ trả `success` + `data`; lỗi validate mặc định Laravel 422 `{message, errors}`).
@@ -149,7 +150,7 @@ Hợp đồng vận tải định kỳ **tách khỏi** `contracts` kiosk; API-o
 ### 9.3 Nghiệp vụ liên quan (admin web/CLI)
 - Admin web `POST /admin/gate-monitor/payment-exceptions/{exception}/resolve`: `decision` ∈ `resolved|dismissed`, `resolution_note` (5..1000 ký tự). Đã xử lý → 409. Chỉ đóng hồ sơ + audit `gate_payment_exception_resolved`; **không** tự hoàn tiền/không mở barie.
 - CLI `kiosk:wallet-topup-review` (mục 7).
-- `kiosk:reconcile-data`, `kiosk:daily-audit`, `parking:reconcile-slots`, `kiosk:expire-topup-orders` theo lịch (`routes/console.php`).
+- Lịch (`routes/console.php`): `dwh:etl-sync` 00:00; `kiosk:backup-db --keep-days=14` 02:00; `kiosk:cleanup-snapshots --days=45` 03:00; `kiosk:daily-audit` 06:00; `kiosk:reconcile-data` 06:10; `parking:reconcile-slots` và `kiosk:expire-topup-orders` mỗi 5 phút (đều `withoutOverlapping`).
 
 ## 10. Admin Web routes (Session, không phải JSON API — ghi để đối chiếu hợp đồng UI)
 ### 10.1 Gate Monitor (`/admin/gate-monitor/*`, `role:admin,staff` trừ khi ghi khác)

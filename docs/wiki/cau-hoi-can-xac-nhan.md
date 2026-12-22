@@ -272,7 +272,7 @@
 
 | # | Câu hỏi | Gợi ý từ code | Trang |
 | :--- | :--- | :--- | :--- |
-| D6.1 | **8 hay 9 service**? Script định nghĩa 8, `PROJECT_STATUS.md:68` ghi 9 | `install_edge_services_nssm.ps1:37-46`; `PROJECT_STATUS.md:68` | [06](edge/06-nssm-services.md) |
+| D6.1 | **8 hay 9 service**? → **Đã trả lời (Phase 6, 22/12):** **9 service** — script thêm `BXH_Web`; `PROJECT_STATUS` khớp | `install_edge_services_nssm.ps1` `$Services` (9) | [06](edge/06-nssm-services.md) |
 | D6.2 | Có cần `DependOnService` để `BXH_AlprIn` chờ `BXH_StreamServer`? | `install_edge_services_nssm.ps1:73-86` — không set | [06](edge/06-nssm-services.md) |
 | D6.3 | `nssm stop` có giải phóng cổng COM sạch? | Không set `AppStopMethodSkip` | [06](edge/06-nssm-services.md) |
 | D6.4 | `BXH_ReverbWS` legacy còn sót trên máy nào? | `install_edge_services_nssm.ps1:90` gỡ khi `-Uninstall` | [06](edge/06-nssm-services.md) |
@@ -319,5 +319,5 @@
 | X5 | `GET /api/requests/{reference_code}` | `GET /api/requests/public/{reference_code}` | `docs/04:31` vs `routes/api.php:27` |
 | X6 | Role `Manager` | Không tồn tại trong enum | `README.md:43` vs `2026_11_12_000001:16` |
 | X7 | "Laravel 11" trong harness | `^13.8` | `scripts/harness_check.ps1:39` |
-| X8 | 9 NSSM service | 8 trong script | `PROJECT_STATUS.md:68` vs `install_edge_services_nssm.ps1:37-46` |
+| X8 | ~~9 NSSM service~~ **Đã giải quyết (Phase 6):** script nay 9 (thêm `BXH_Web`) | 8 trong script (bản cũ) | `install_edge_services_nssm.ps1` `$Services` |
 | X9 | `39,631` unresolved refs | `39,736` đo trực tiếp | tài liệu vs `.codegraph/codegraph.db` |

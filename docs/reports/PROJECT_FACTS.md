@@ -6,54 +6,64 @@
 
 | Thuộc tính | Giá trị |
 | :--- | :--- |
-| Thời điểm sinh (cuối script) | 2026-12-22 17:37:01 |
-| Thời điểm bắt đầu chạy | 2026-12-22 17:33:53 |
-| HEAD lúc đo | `5b5f104` |
+| Thời điểm sinh (cuối script) | 2026-12-22 22:52:48 |
+| Thời điểm bắt đầu chạy | 2026-12-22 22:48:58 |
+| HEAD lúc đo | `9aa94ac` |
 | Nhánh | `main` |
-| Tổng commit | 70 |
-| Tệp được git theo dõi (root, không kể gitlink) | 873 |
-| Tệp được git theo dõi (submodule `kiosk_rental`) | 637 |
-| Tổng tệp được git theo dõi | 1510 |
-| Working tree | DIRTY — 60 mục (root 60, submodule 0) |
+| Tổng commit | 80 |
+| Tệp được git theo dõi (root, không kể gitlink) | 902 |
+| Tệp được git theo dõi (submodule `kiosk_rental`) | 696 |
+| Tổng tệp được git theo dõi | 1598 |
+| Working tree | DIRTY — 47 mục (root 37, submodule 10) |
 
 **Dirty theo kho (root + submodule):**
 
 | Kho | Mục dirty | Tracked | Untracked |
 | :--- | ---: | ---: | ---: |
-| Root repo (`.`) | 60 | 50 | 10 |
-| Submodule `kiosk_rental` | 0 | 0 | 0 |
-| **Tổng** | **60** | **50** | **10** |
+| Root repo (`.`) | 37 | 24 | 13 |
+| Submodule `kiosk_rental` | 10 | 7 | 3 |
+| **Tổng** | **47** | **31** | **16** |
 
-> ⚠️ **Working tree DIRTY (60 mục: root 60, submodule 0)** — số liệu dưới đây đo trên trạng thái working tree tại thời điểm sinh, **KHÔNG** phải riêng commit `5b5f104`. Sinh lại sau khi commit/stash nếu cần số liệu tương ứng một commit sạch.
+> ⚠️ **Working tree DIRTY (47 mục: root 37, submodule 10)** — số liệu dưới đây đo trên trạng thái working tree tại thời điểm sinh, **KHÔNG** phải riêng commit `9aa94ac`. Sinh lại sau khi commit/stash nếu cần số liệu tương ứng một commit sạch.
 
 Chi tiết mục dirty (tối đa 25 mỗi kho — chạy `git status --porcelain` để xem đủ):
 
-- root: `M .agents/README.md`
-- root: `M .agents/skills/bxh-mobile-flutter/SKILL.md`
-- root: `M .agents/skills/bxh-mobile-flutter/references/codebase-map.md`
-- root: `M .agents/skills/bxh-mobile-flutter/references/known-pitfalls.md`
-- root: `M .agents/skills/bxh-qa-auditor/SKILL.md`
-- root: `M .agents/skills/bxh-qa-auditor/references/codebase-map.md`
-- root: `M .agents/skills/bxh-qa-auditor/references/known-pitfalls.md`
-- root: `D .archify/parking-dispatch-realtime-20261220/parking-dispatch-realtime-workflow.browser-check.json`
-- root: `D .archify/parking-dispatch-realtime-20261220/parking-dispatch-realtime-workflow.finalize-summary.json`
-- root: `D .archify/parking-dispatch-realtime-20261220/parking-dispatch-realtime-workflow.finalize.json`
-- root: `M AGENTS.md`
+- root: `M .agents/skills/bxh-architect-domain/references/codebase-map.md`
+- root: `M .agents/skills/bxh-edge-iot/SKILL.md`
+- root: `M .agents/skills/bxh-edge-iot/references/codebase-map.md`
+- root: `M .github/workflows/governance.yml`
 - root: `M ARCHITECTURE.md`
-- root: `M PROJECT_CHARTER.md`
-- root: `M PROJECT_STATUS.md`
-- root: `M README.md`
-- root: `M ai_service/AGENTS.md`
-- root: `M dataset_manifest.json`
-- root: `M docs/01_PRD_Kiosk_Rental_System.md`
-- root: `M docs/02_Architecture_and_Stack.md`
-- root: `M docs/03_Database_Schema.md`
-- root: `M docs/04_API_Contract.md`
-- root: `M docs/Bao_Cao_Tien_Do_DATN_Tuan_4.md`
-- root: `M docs/Bao_Cao_Tien_Do_DATN_Tuan_6_va_7.md`
+- root: `M GLOSSARY.md`
+- root: `M ai_service/test_alpr.py`
+- root: `M deploy/nginx/default.conf`
+- root: `M docker-compose.yml`
 - root: `M docs/DEPLOYMENT_PLAN.md`
-- root: `M docs/HUONG_DAN_DAU_NOI_RELAY_REMOTE.md`
-- root: … và 35 mục khác
+- root: `D docs/HUONG_DAN_TRIEN_KHAI_THUC_DIA_LAN_VAO.md`
+- root: `M docs/archive/README.md`
+- root: `M docs/wiki/00-tong-quan-luong-xuyen-service.md`
+- root: `M docs/wiki/README.md`
+- root: `M docs/wiki/backend/03-barrier-control.md`
+- root: `M docs/wiki/cau-hoi-can-xac-nhan.md`
+- root: `M docs/wiki/edge/01-http-relay-server.md`
+- root: `M docs/wiki/edge/05-edge-env-preflight.md`
+- root: `M docs/wiki/edge/06-nssm-services.md`
+- root: `M kiosk_rental`
+- root: `M scripts/generate_report.ps1`
+- root: `M scripts/harness_check.ps1`
+- root: `M scripts/install_edge_services_nssm.ps1`
+- root: `M scripts/verify_governance.ps1`
+- root: `?? docs/OPERATIONS_24_7.md`
+- root: … và 12 mục khác
+- submodule: `M .env.example`
+- submodule: `M Dockerfile`
+- submodule: `M app/Http/Controllers/Admin/GateMonitorController.php`
+- submodule: `M app/Http/Middleware/VerifyGateDevice.php`
+- submodule: `M config/logging.php`
+- submodule: `M phpunit.xml`
+- submodule: `D tests/Unit/ExampleTest.php`
+- submodule: `?? .dockerignore`
+- submodule: `?? tests/Feature/Contract/`
+- submodule: `?? tests/Unit/PhpUnitStrictConfigTest.php`
 
 
 ## 1. Quy mô mã nguồn (LOC thô — tách production / test / benchmark)
@@ -63,26 +73,26 @@ Chi tiết mục dirty (tối đa 25 mỗi kho — chạy `git status --porcelai
 
 | Loại | LOC |
 | :--- | ---: |
-| Production (app + migrations + service/lib) | 81733 |
-| Test | 51630 |
-| Benchmark/eval | 7054 |
-| **Tổng** | **140417** |
+| Production (app + migrations + service/lib) | 87168 |
+| Test | 57058 |
+| Benchmark/eval | 7064 |
+| **Tổng** | **151290** |
 
 **Chi tiết:**
 
 | Phân hệ | Hạng mục | Loại | Ngôn ngữ | LOC |
 | :--- | :--- | :--- | :--- | ---: |
-| Backend — ứng dụng | `kiosk_rental/app` | production | PHP | 35940 |
+| Backend — ứng dụng | `kiosk_rental/app` | production | PHP | 36000 |
 | Backend — migrations | `kiosk_rental/database/migrations` | production | PHP | 5546 |
-| Backend — test | `kiosk_rental/tests` | test | PHP | 33642 |
+| Backend — test | `kiosk_rental/tests` | test | PHP | 34403 |
 | AI Vision — service | `ai_service/*.py` (trừ test/bench) | production | Python | 9893 |
-| AI Vision — test | `ai_service/test_*.py` | test | Python | 5787 |
+| AI Vision — test | `ai_service/test_*.py` | test | Python | 5870 |
 | AI Vision — benchmark/eval | `benchmark_detector.py`, `evaluate.py`, `prepare_benchmark_dataset.py` | benchmark | Python | 424 |
-| Edge / Scripts — service | `scripts/*.py` (trừ test/bench) | production | Python | 5002 |
-| Edge / Scripts — test | `scripts/test_*.py` | test | Python | 4504 |
-| Edge / Scripts — benchmark | `scripts/benchmark_edge_load.py`, `scripts/ai_experiments/**` | benchmark | Python | 6630 |
-| Mobile — ứng dụng | `mobile_app/lib` | production | Dart | 25352 |
-| Mobile — test | `mobile_app/test` | test | Dart | 7697 |
+| Edge / Scripts — service | `scripts/*.py` (trừ test/bench) | production | Python | 7887 |
+| Edge / Scripts — test | `scripts/test_*.py` | test | Python | 5285 |
+| Edge / Scripts — benchmark | `scripts/benchmark_edge_load.py`, `scripts/ai_experiments/**` | benchmark | Python | 6640 |
+| Mobile — ứng dụng | `mobile_app/lib` | production | Dart | 27842 |
+| Mobile — test | `mobile_app/test` | test | Dart | 11500 |
 
 > Đếm **dòng thô** (gồm dòng trống/chú thích — không phải SLOC); không gồm `vendor`/`node_modules`/`build`/`.dart_tool`. Test/benchmark tách riêng, không cộng vào LOC production.
 
@@ -94,10 +104,10 @@ Chi tiết mục dirty (tối đa 25 mỗi kho — chạy `git status --porcelai
 | Models (Eloquent) | 39 |
 | Services | 35 |
 | Migrations | 99 |
-| Test files (Backend) | 105 |
-| Test files (Mobile) | 24 |
+| Test files (Backend) | 109 |
+| Test files (Mobile) | 29 |
 | Module Python (AI Service) | 25 |
-| Tệp Dart (Mobile, lib) | 63 |
+| Tệp Dart (Mobile, lib) | 67 |
 
 > Ghi chú: đã loại 1 tệp base `Controller.php` khỏi số Controllers; Test files (Backend) đếm `*Test.php` (gồm tests/Feature, tests/Unit).
 
@@ -105,9 +115,9 @@ Chi tiết mục dirty (tối đa 25 mỗi kho — chạy `git status --porcelai
 
 | Chỉ số | Giá trị |
 | :--- | ---: |
-| Tệp được index | 742 |
-| Nodes (symbol) | 12,028 |
-| Edges (quan hệ) | 28,431 |
+| Tệp được index | 766 |
+| Nodes (symbol) | 12,730 |
+| Edges (quan hệ) | 30,787 |
 | Kích thước DB | 104.79 MB |
 | Trạng thái | Cập nhật |
 
@@ -115,9 +125,9 @@ Phân bổ theo ngôn ngữ:
 
 | Ngôn ngữ | Tệp |
 | :--- | ---: |
-| php | 519 |
-| python | 100 |
-| dart | 87 |
+| php | 526 |
+| python | 108 |
+| dart | 96 |
 | javascript | 13 |
 | yaml | 7 |
 | kotlin | 4 |
@@ -166,7 +176,7 @@ Phân bổ theo ngôn ngữ:
 ## 5. Kiểm kê dataset (đọc dataset_manifest.json + đếm thực tế trên đĩa)
 
 
-Nguồn: `dataset_manifest.json` (generated_at: 2026-12-22T17:30:55+07:00). Số ảnh/label đếm thực tế trên đĩa; đối chiếu `datasets[*].splits` của manifest.
+Nguồn: `dataset_manifest.json` (generated_at: 2026-12-22T17:36:12+07:00). Số ảnh/label đếm thực tế trên đĩa; đối chiếu `datasets[*].splits` của manifest.
 
 | Dataset | Split | Ảnh thực tế | Label thực tế | Ảnh chưa label | Manifest (ảnh/label) | Trạng thái |
 | :--- | :--- | ---: | ---: | ---: | :--- | :--- |
@@ -190,7 +200,7 @@ Nguồn: `dataset_manifest.json` (generated_at: 2026-12-22T17:30:55+07:00). Số
 
 **Leakage audit (từ manifest):** passed=True; cặp chéo split — SHA=0, dHash≤6=0, group=0.
 
-- script: `scripts/ai_experiments/audit_dataset_leakage.py`; generated_at: 2026-12-22T17:29:08+07:00; report: `logs/checkpoint/p3/data_leakage_audit_after.json`
+- script: `scripts/ai_experiments/audit_dataset_leakage.py`; generated_at: 2026-12-22T17:36:00+07:00; report: `logs/checkpoint/p3/data_leakage_audit_after.json`
 
 **Manifest inventory:** canonical_datasets=6; canonical_images=898; canonical_labels=898; holdout_images=47; holdout_labels=47; holdout_vehicles=17; day_grouped_train_images=136; day_grouped_val_images=15; night_grouped_train_images=123; night_grouped_val_images=6; weather_labeled_images=57; weather_unlabeled_excluded=201.
 
@@ -210,36 +220,37 @@ Nguồn: `dataset_manifest.json` (generated_at: 2026-12-22T17:30:55+07:00). Số
 
 | Bộ test | Lệnh | Kết quả |
 | :--- | :--- | :--- |
-| Backend (PHPUnit) | `php artisan test` | **PASS** — 801 passed, 6980 assertions |
-| Mobile (Flutter) | `flutter test` | **PASS** — 151 tests passed (00:21) |
-| AI Service (unittest) | `python -m unittest test_alpr` | **PASS** — Ran 178 tests in 67.230s — OK |
-| Edge IoT (unittest, 6 module) | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters scripts.test_edge_preflight_check` | **PASS** — Ran 148 tests in 18.618s — OK (6 module) |
+| Backend (PHPUnit) | `php artisan test` | **PASS** — 819 passed, 7317 assertions |
+| Mobile (Flutter) | `flutter test` | **PASS** — 216 tests passed (00:31) |
+| AI Service (unittest) | `python -m unittest test_alpr` | **PASS** — Ran 182 tests in 71.610s — OK |
+| Edge IoT (unittest, 7 module) | `python -m unittest scripts.test_rfid_driver_transport scripts.test_rfid_bridge_characterization scripts.test_rfid_acceptance scripts.test_http_relay_server scripts.test_review_alpr_dead_letters scripts.test_edge_preflight_check scripts.test_ops_runtime` | **PASS** — Ran 165 tests in 25.340s — OK (7 module) |
 
 ## 8. Kiểm kê tài liệu & độ tươi
 
 | Tài liệu | KB | Cập nhật | Tuổi (ngày) | Trạng thái |
 | :--- | ---: | :--- | ---: | :--- |
 | `AGENTS.md` | 24.3 | 2026-12-22 | 0 | OK |
-| `ARCHITECTURE.md` | 54 | 2026-12-22 | 0 | OK |
-| `PROJECT_STATUS.md` | 10.9 | 2026-12-22 | 0 | OK |
-| `PROJECT_CHARTER.md` | 15 | 2026-12-22 | 0 | OK |
-| `GLOSSARY.md` | 7.2 | 2026-12-11 | 11 | OK |
+| `ARCHITECTURE.md` | 54.2 | 2026-12-22 | 0 | OK |
+| `PROJECT_STATUS.md` | 11.7 | 2026-12-22 | 0 | OK |
+| `PROJECT_CHARTER.md` | 15.1 | 2026-12-22 | 0 | OK |
+| `GLOSSARY.md` | 7.4 | 2026-12-22 | 0 | OK |
 | `README.md` | 19.1 | 2026-12-22 | 0 | OK |
 | `docs\AI_SERVICE_EVAL.md` | 16.7 | 2026-12-22 | 0 | OK |
 | `docs\04_API_Contract.md` | 19.1 | 2026-12-22 | 0 | OK |
 | `docs\05_UI_Design_Guidelines.md` | 3.2 | 2026-12-22 | 0 | OK |
 | `docs\06_Coding_Conventions.md` | 2.4 | 2026-12-22 | 0 | OK |
+| `docs\superpowers\reports\2026-12-22-phase3-delivery.md` | 11.7 | 2026-12-22 | 0 | OK |
 | `.agents\skills\bxh-alpr-vision\SKILL.md` | 3.6 | 2026-12-22 | 0 | OK |
 | `.agents\skills\bxh-alpr-vision\references\codebase-map.md` | 10.7 | 2026-12-08 | 14 | OK |
 | `.agents\skills\bxh-alpr-vision\references\known-pitfalls.md` | 2.5 | 2026-12-14 | 8 | OK |
 | `.agents\skills\bxh-architect-domain\SKILL.md` | 4.7 | 2026-12-22 | 0 | OK |
-| `.agents\skills\bxh-architect-domain\references\codebase-map.md` | 8.1 | 2026-12-12 | 10 | OK |
+| `.agents\skills\bxh-architect-domain\references\codebase-map.md` | 8.2 | 2026-12-22 | 0 | OK |
 | `.agents\skills\bxh-architect-domain\references\known-pitfalls.md` | 2.5 | 2026-12-12 | 10 | OK |
 | `.agents\skills\bxh-backend-fintech\SKILL.md` | 3.2 | 2026-12-08 | 14 | OK |
-| `.agents\skills\bxh-backend-fintech\references\codebase-map.md` | 17.6 | 2026-12-22 | 0 | OK |
+| `.agents\skills\bxh-backend-fintech\references\codebase-map.md` | 17.6 | 2026-12-22 | 1 | OK |
 | `.agents\skills\bxh-backend-fintech\references\known-pitfalls.md` | 2.2 | 2026-12-08 | 14 | OK |
-| `.agents\skills\bxh-edge-iot\SKILL.md` | 8.7 | 2026-12-14 | 8 | OK |
-| `.agents\skills\bxh-edge-iot\references\codebase-map.md` | 11.5 | 2026-12-14 | 8 | OK |
+| `.agents\skills\bxh-edge-iot\SKILL.md` | 8.8 | 2026-12-22 | 0 | OK |
+| `.agents\skills\bxh-edge-iot\references\codebase-map.md` | 11.8 | 2026-12-22 | 0 | OK |
 | `.agents\skills\bxh-edge-iot\references\known-pitfalls.md` | 12.9 | 2026-12-14 | 8 | OK |
 | `.agents\skills\bxh-expert-council\SKILL.md` | 5.2 | 2026-12-22 | 0 | OK |
 | `.agents\skills\bxh-mobile-flutter\SKILL.md` | 5.3 | 2026-12-22 | 0 | OK |
@@ -260,4 +271,4 @@ Test bị skipped: **0** (không có test nào bị skipped trong 4 bộ đã ch
 
 ---
 
-_Sinh bởi `scripts/generate_report.ps1` — thời điểm ghi (cuối script): 2026-12-22 17:37:01; thời lượng: 188 giây._
+_Sinh bởi `scripts/generate_report.ps1` — thời điểm ghi (cuối script): 2026-12-22 22:52:48; thời lượng: 230 giây._

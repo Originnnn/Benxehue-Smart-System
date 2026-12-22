@@ -1,6 +1,6 @@
 # 00 — LUỒNG XUYÊN SERVICE: Mobile → Laravel → RTSP → AI Service → Relay → Barie
 
-> ⚠️ **Cập nhật 19–22/12/2026:** phần mô tả relay 2 cổng COM và HMAC cũ bên dưới là ảnh chụp 11/12; hiện trạng relay = LCUS-2 **COM13**, CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA); HMAC nonce theo [ARCHITECTURE.md](../../ARCHITECTURE.md) §3. Nguồn hiện hành: ARCHITECTURE.md.
+> ⚠️ **Cập nhật 19–22/12/2026:** phần mô tả relay 2 cổng COM và HMAC cũ bên dưới là ảnh chụp 11/12; hiện trạng relay = LCUS-2 **COM13**, CH1 mở làn RA, CH2 đóng làn RA (chỉ làn RA) — bảng đấu dây duy nhất: [docs/WIRING.md](../WIRING.md); HMAC nonce theo [ARCHITECTURE.md](../../ARCHITECTURE.md) §3. Nguồn hiện hành: ARCHITECTURE.md.
 
 > **Trạng thái:** nháp · **Ngày:** 2026-12-11 · **Commit:** `d312bf7`
 > **Phương pháp:** **ĐỌC TAY** toàn bộ chuỗi. Không dùng CodeGraph để suy ra luồng — xem mục [Vì sao phải đọc tay](#vì-sao-phải-đọc-tay).
@@ -135,6 +135,8 @@ Trích từ `known-pitfalls.md` (3 sổ tay) và `PROJECT_STATUS.md`:
 ---
 
 ## 6. Dẫn chứng — số đo
+
+> ⚠️ **Số liệu dưới đây là ảnh chụp 11/12 (lịch sử, trước Phase 1–6) — không dùng làm số hiện hành.** Số hiện hành chỉ lấy từ [docs/reports/PROJECT_FACTS.md](../reports/PROJECT_FACTS.md) (máy sinh, kèm thời điểm + HEAD + working tree) và [PROJECT_STATUS.md](../../PROJECT_STATUS.md) §2.
 
 | Số đo | Giá trị | Nguồn |
 | :--- | :--- | :--- |
