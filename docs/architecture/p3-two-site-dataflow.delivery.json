@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "e2a89cf7-ff28-461f-916b-4fe0c1d47a95",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p3-two-site-dataflow\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p3-two-site-dataflow.html",
+  "specification": {
+    "sha256": "1571b809d45c8273eb97bdf5f302c9fcb6fcb9fcf225b19ef9525263df798bd8",
+    "bytes": 5940
+  },
+  "artifact": {
+    "sha256": "9f9571f56d205fbd4d668b5aea5b5618fc618df95617f807e06bdcb31de89f73",
+    "bytes": 946357
+  }
+}

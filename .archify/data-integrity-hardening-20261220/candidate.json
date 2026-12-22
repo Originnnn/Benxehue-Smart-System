@@ -1,0 +1,566 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "CSDL sau hardening — kiểm soát toàn vẹn 20/12/2026",
+    "subtitle": "Unique guard · FK · CHECK · ledger backfill · index báo cáo (95 migration, 43 bảng, 16 CHECK)",
+    "output": "docs/architecture/data-integrity-hardening-erd.html",
+    "quality_profile": "standard",
+    "views": [
+      {
+        "id": "finance",
+        "label": "Tài chính & ví",
+        "focus": [
+          "contracts",
+          "contract_payment_schedules",
+          "payment_transactions",
+          "fleet_wallets",
+          "wallet_transactions"
+        ],
+        "note": "Mỗi kỳ actual_amount > 0 có PaymentTransaction; 112/112 ví khớp ledger sau opening_balance/adjustment; chỉ 1 hợp đồng active/kiosk."
+      },
+      {
+        "id": "gate",
+        "label": "Cổng bãi",
+        "focus": [
+          "vehicle_entries_exits",
+          "parking_slots",
+          "vehicles",
+          "wallet_transactions"
+        ],
+        "note": "1 phiên mở/biển; 1 slot/session; phiên vetc_wallet paid có ledger passage_id; slot occupied không trỏ phiên đã đóng."
+      },
+      {
+        "id": "constraints",
+        "label": "Ràng buộc mới",
+        "focus": [
+          "contracts",
+          "contract_payment_schedules",
+          "wallet_transactions",
+          "vehicle_entries_exits",
+          "parking_slots"
+        ],
+        "note": "16 CHECK + 3 unique generated + 1 FK passage_id; đã kiểm chứng reject ghi sai bằng transaction rollback."
+      }
+    ]
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 52,
+    "gapY": 36
+  },
+  "entities": [
+    {
+      "id": "contracts",
+      "label": "contracts",
+      "sublabel": "UNIQUE active_kiosk_id (generated)",
+      "tag": "finance",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "reference_code",
+          "type": "VARCHAR(255)",
+          "key": "uk"
+        },
+        {
+          "name": "kiosk_id",
+          "type": "BIGINT UNSIGNED",
+          "key": "fk",
+          "references": "kiosks.id"
+        },
+        {
+          "name": "customer_id",
+          "type": "BIGINT UNSIGNED"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(255)"
+        },
+        {
+          "name": "total_amount",
+          "type": "DECIMAL(15,2)"
+        },
+        {
+          "name": "start_date",
+          "type": "DATE"
+        },
+        {
+          "name": "end_date",
+          "type": "DATE"
+        },
+        {
+          "name": "active_kiosk_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "uk"
+        },
+        {
+          "name": "payment_cycle",
+          "type": "TINYINT UNSIGNED"
+        }
+      ]
+    },
+    {
+      "id": "kiosks",
+      "label": "kiosks",
+      "sublabel": "trạng thái rented ↔ hợp đồng active",
+      "tag": "finance",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "code",
+          "type": "VARCHAR(255)",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(255)"
+        },
+        {
+          "name": "is_rent_paused",
+          "type": "TINYINT(1)"
+        },
+        {
+          "name": "price",
+          "type": "DECIMAL(15,2)"
+        }
+      ]
+    },
+    {
+      "id": "contract_payment_schedules",
+      "label": "contract_payment_schedules",
+      "sublabel": "CHECK amount/actual/debt · status paid ↔ ledger",
+      "tag": "finance",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "contract_id",
+          "type": "BIGINT UNSIGNED",
+          "key": "fk",
+          "references": "contracts.id"
+        },
+        {
+          "name": "due_date",
+          "type": "DATE"
+        },
+        {
+          "name": "amount",
+          "type": "DECIMAL(15,2)"
+        },
+        {
+          "name": "actual_amount",
+          "type": "DECIMAL(15,2) NULL"
+        },
+        {
+          "name": "remaining_debt",
+          "type": "DECIMAL(15,2)"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(255)"
+        },
+        {
+          "name": "paid_at",
+          "type": "TIMESTAMP NULL"
+        },
+        {
+          "name": "received_by",
+          "type": "BIGINT UNSIGNED NULL"
+        }
+      ]
+    },
+    {
+      "id": "payment_transactions",
+      "label": "payment_transactions",
+      "sublabel": "receipt_code UK · idempotency_key UK · amount > 0",
+      "tag": "finance",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "contract_payment_schedule_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "fk",
+          "references": "contract_payment_schedules.id"
+        },
+        {
+          "name": "receipt_code",
+          "type": "VARCHAR(40)",
+          "key": "uk"
+        },
+        {
+          "name": "idempotency_key",
+          "type": "VARCHAR(100)",
+          "key": "uk"
+        },
+        {
+          "name": "amount",
+          "type": "DECIMAL(15,2)"
+        },
+        {
+          "name": "payment_method",
+          "type": "VARCHAR(255)"
+        },
+        {
+          "name": "paid_at",
+          "type": "DATETIME"
+        },
+        {
+          "name": "received_by",
+          "type": "BIGINT UNSIGNED NULL"
+        }
+      ]
+    },
+    {
+      "id": "vehicles",
+      "label": "vehicles",
+      "sublabel": "plate_normalized UK · gắn ví trực tiếp/operator",
+      "tag": "gate",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "plate_number",
+          "type": "VARCHAR(15)",
+          "key": "uk"
+        },
+        {
+          "name": "plate_normalized",
+          "type": "VARCHAR(20)",
+          "key": "uk"
+        },
+        {
+          "name": "fleet_wallet_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "fk",
+          "references": "fleet_wallets.id"
+        },
+        {
+          "name": "operator_name",
+          "type": "VARCHAR(100) NULL"
+        },
+        {
+          "name": "vehicle_type",
+          "type": "ENUM(minibus_16,…,truck)"
+        },
+        {
+          "name": "service_fee_mode",
+          "type": "VARCHAR(20) DEFAULT 'contract'"
+        }
+      ]
+    },
+    {
+      "id": "fleet_wallets",
+      "label": "fleet_wallets",
+      "sublabel": "balance = opening_balance + signed ledger (sau backfill)",
+      "tag": "gate",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "operator_name",
+          "type": "VARCHAR(100)",
+          "key": "uk"
+        },
+        {
+          "name": "wallet_code",
+          "type": "VARCHAR(30)",
+          "key": "uk"
+        },
+        {
+          "name": "wallet_type",
+          "type": "ENUM(enterprise,personal)"
+        },
+        {
+          "name": "billing_type",
+          "type": "ENUM(prepaid,postpaid)"
+        },
+        {
+          "name": "balance",
+          "type": "DECIMAL(14,2)"
+        },
+        {
+          "name": "credit_limit",
+          "type": "DECIMAL(14,2)"
+        },
+        {
+          "name": "status",
+          "type": "ENUM(active,suspended,locked)"
+        }
+      ]
+    },
+    {
+      "id": "wallet_transactions",
+      "label": "wallet_transactions",
+      "sublabel": "FK passage_id MỚI · opening_balance/adjustment · CHECK amount <> 0",
+      "tag": "gate",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "fleet_wallet_id",
+          "type": "BIGINT UNSIGNED",
+          "key": "fk",
+          "references": "fleet_wallets.id"
+        },
+        {
+          "name": "transaction_code",
+          "type": "VARCHAR(50)",
+          "key": "uk"
+        },
+        {
+          "name": "reference_code",
+          "type": "VARCHAR(100) NULL"
+        },
+        {
+          "name": "passage_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "fk",
+          "references": "vehicle_entries_exits.id"
+        },
+        {
+          "name": "type",
+          "type": "VARCHAR(30)"
+        },
+        {
+          "name": "amount",
+          "type": "DECIMAL(14,2)"
+        },
+        {
+          "name": "balance_before",
+          "type": "DECIMAL(14,2)"
+        },
+        {
+          "name": "balance_after",
+          "type": "DECIMAL(14,2)"
+        }
+      ]
+    },
+    {
+      "id": "vehicle_entries_exits",
+      "label": "vehicle_entries_exits",
+      "sublabel": "UNIQUE open_plate_normalized (generated) · CHECK fee/duration",
+      "tag": "gate",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "session_uuid",
+          "type": "CHAR(36)",
+          "key": "uk"
+        },
+        {
+          "name": "vehicle_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "fk",
+          "references": "vehicles.id"
+        },
+        {
+          "name": "plate_normalized",
+          "type": "VARCHAR(20) NULL"
+        },
+        {
+          "name": "open_plate_normalized",
+          "type": "VARCHAR(20) NULL",
+          "key": "uk"
+        },
+        {
+          "name": "exit_time",
+          "type": "DATETIME(3) NULL"
+        },
+        {
+          "name": "duration_minutes",
+          "type": "INT UNSIGNED NULL"
+        },
+        {
+          "name": "parking_fee",
+          "type": "DECIMAL(12,2)"
+        },
+        {
+          "name": "payment_status",
+          "type": "ENUM(pending,paid,exempted)"
+        },
+        {
+          "name": "transaction_ref",
+          "type": "VARCHAR(100) NULL",
+          "key": "uk"
+        }
+      ]
+    },
+    {
+      "id": "parking_slots",
+      "label": "parking_slots",
+      "sublabel": "UNIQUE current_session_id (nullable) · 1 slot/session",
+      "row": 2,
+      "col": 3,
+      "attributes": [
+        {
+          "name": "id",
+          "type": "BIGINT UNSIGNED",
+          "key": "pk"
+        },
+        {
+          "name": "slot_code",
+          "type": "VARCHAR(20)",
+          "key": "uk"
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR(20)"
+        },
+        {
+          "name": "current_session_id",
+          "type": "BIGINT UNSIGNED NULL",
+          "key": "fk",
+          "references": "vehicle_entries_exits.id"
+        },
+        {
+          "name": "assigned_operator",
+          "type": "VARCHAR(150) NULL"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "contract_kiosk",
+      "from": "contracts",
+      "to": "kiosks",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thuê kiosk (§1 active)"
+    },
+    {
+      "id": "schedule_contract",
+      "from": "contract_payment_schedules",
+      "to": "contracts",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "kỳ thuê"
+    },
+    {
+      "id": "payment_schedule",
+      "from": "payment_transactions",
+      "to": "contract_payment_schedules",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "sổ cái thanh toán"
+    },
+    {
+      "id": "vehicle_wallet",
+      "from": "vehicles",
+      "to": "fleet_wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "ví mặc định"
+    },
+    {
+      "id": "wallet_tx_wallet",
+      "from": "wallet_transactions",
+      "to": "fleet_wallets",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "biến động ví"
+    },
+    {
+      "id": "wallet_tx_session",
+      "from": "wallet_transactions",
+      "to": "vehicle_entries_exits",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "passage_id (FK mới)"
+    },
+    {
+      "id": "entry_vehicle",
+      "from": "vehicle_entries_exits",
+      "to": "vehicles",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "xe"
+    },
+    {
+      "id": "slot_session",
+      "from": "parking_slots",
+      "to": "vehicle_entries_exits",
+      "fromCardinality": "one",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "current_session_id (UNIQUE)"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Đã chạy trên MySQL — 95 migration / 43 bảng",
+      "items": [
+        "Migration 2026_12_20_000004..000008: 13 index báo cáo, bỏ 10 index dư, 16 CHECK, 1 FK passage_id, 3 unique generated; backfill 8 duration.",
+        "Backup trước thay đổi: kiosk_mysql_20261220_112542.sql; restore thử vào DB nháp 38 bảng / 87 migration — PASS.",
+        "Backend test 653 passed / 5.028 assertions; constraint probe 5/5 reject ghi sai; reconcile critical=0."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Bất biến được CSDL cưỡng chế",
+      "items": [
+        "1 hợp đồng active/kiosk (contracts.active_kiosk_id UNIQUE); 1 phiên mở/biển (vehicle_entries_exits.open_plate_normalized UNIQUE); 1 slot/session (parking_slots.current_session_id UNIQUE).",
+        "CHECK số tiền ≥ 0, actual_amount ≤ amount + 0.01, remaining_debt ≥ 0, duration ≥ 0, ngày bắt đầu ≤ kết thúc, rate hiệu lực…",
+        "wallet_transactions.passage_id → vehicle_entries_exits.id (nullOnDelete); no orphan; index passage_id."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Cảnh báo còn lại — cần quyết định nghiệp vụ",
+      "items": [
+        "2 hợp đồng HD5/6 tổng lịch vượt total_amount 12.9M; 9 kỳ HD1 ngoài hạn (39.2M) — không tự sửa.",
+        "29 kỳ paid thiếu received_by/receipt_file (legacy demo); 66 phiên mở >24h; 23 phiên chưa gán slot; 1 ví prepaid âm do demo scenario.",
+        "kiosk:reconcile-data: critical=0, warnings=131; kiosk:backfill-legacy-ledger idempotent (chạy lại 0 dòng)."
+      ]
+    }
+  ]
+}

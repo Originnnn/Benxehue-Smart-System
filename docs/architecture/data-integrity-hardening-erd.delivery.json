@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "fd58ebae-4f6d-4c98-a40a-0e55d7bbd45d",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\data-integrity-hardening-20261220\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\data-integrity-hardening-erd.html",
+  "specification": {
+    "sha256": "330717d2fa5185eeafd4ee595fa22a1e5476c80222bc703d3bea178aca7e6df3",
+    "bytes": 14738
+  },
+  "artifact": {
+    "sha256": "cc043a40111fac2dede4d9a7b9f5467ae3ae60b7d06c50fd573885fa7c866f3f",
+    "bytes": 998527
+  }
+}

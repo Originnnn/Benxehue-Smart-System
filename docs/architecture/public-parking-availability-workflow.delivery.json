@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f489ba46-a7b7-4ba2-bfa1-ae6244be78fb",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\public-parking-availability-20261222\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\public-parking-availability-workflow.html",
+  "specification": {
+    "sha256": "c701e85fb01d1a10866b62d691e42c1dd0fc24bbe740712d595a220450aaa9d8",
+    "bytes": 6825
+  },
+  "artifact": {
+    "sha256": "d32a727d853914069c4cb0443a9ae21ca8dd66265f4ffaa93018b20e36654ad8",
+    "bytes": 955860
+  }
+}

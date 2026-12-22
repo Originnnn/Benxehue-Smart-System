@@ -1,0 +1,1876 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "workflow",
+  "quality": "standard",
+  "startedAt": "2026-12-19T10:49:52.635Z",
+  "specification": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\candidate.json",
+    "sha256": "2ed6a78be4fdac3d3bf33570435a5cf68186e05774ccee191f483fd90c8a9951",
+    "bytes": 10833
+  },
+  "artifact": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+    "sha256": "57dc11a2fec845287294ccb7e116f2a25d3e2e71875b87a2c8c33355c0bd79df",
+    "bytes": 965676
+  },
+  "stages": {
+    "validate": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": null,
+      "execution": "embedded-in-deliver",
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "workflow",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\candidate.json",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "--quality",
+        "standard",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": true,
+        "command": "validate",
+        "specification": {
+          "sha256": "2ed6a78be4fdac3d3bf33570435a5cf68186e05774ccee191f483fd90c8a9951",
+          "bytes": 10833
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "standard",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 1,
+          "compositionIssues": [
+            {
+              "severity": "warning",
+              "code": "composition/desktop-readability",
+              "nodeId": "admin_list",
+              "owner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "viewportWidth": 1440,
+              "viewportHeight": 900,
+              "availableDiagramWidth": 930,
+              "budgetBasis": "legacy-930",
+              "readerContract": "declared-wide-v1",
+              "requestedTargetPx": null,
+              "requestedTargetMet": null,
+              "budgetLimit": "legacy",
+              "viewBoxWidth": 1615,
+              "scale": 0.5758513931888545,
+              "text": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "detail": "context",
+              "sourceFontPx": 7.1,
+              "projectedFontPx": 4.088544891640867,
+              "minimumProjectedFontPx": 6
+            }
+          ]
+        }
+      }
+    },
+    "deliver": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 1150,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
+        "deliver",
+        "workflow",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\candidate.json",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "--quality",
+        "standard",
+        "--json"
+      ],
+      "receipt": {
+        "schemaVersion": 1,
+        "receiptId": "27b8d305-7c27-47db-9d7a-79423d74730a",
+        "ok": true,
+        "command": "deliver",
+        "type": "workflow",
+        "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\candidate.json",
+        "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "specification": {
+          "sha256": "2ed6a78be4fdac3d3bf33570435a5cf68186e05774ccee191f483fd90c8a9951",
+          "bytes": 10833
+        },
+        "artifact": {
+          "sha256": "57dc11a2fec845287294ccb7e116f2a25d3e2e71875b87a2c8c33355c0bd79df",
+          "bytes": 965676
+        },
+        "validation": {
+          "checksPassed": 9,
+          "checkCount": 9,
+          "compositionProfile": "standard",
+          "compositionStatus": "pass",
+          "errors": 0,
+          "warnings": 1,
+          "compositionIssues": [
+            {
+              "severity": "warning",
+              "code": "composition/desktop-readability",
+              "nodeId": "admin_list",
+              "owner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "viewportWidth": 1440,
+              "viewportHeight": 900,
+              "availableDiagramWidth": 930,
+              "budgetBasis": "legacy-930",
+              "readerContract": "declared-wide-v1",
+              "requestedTargetPx": null,
+              "requestedTargetMet": null,
+              "budgetLimit": "legacy",
+              "viewBoxWidth": 1615,
+              "scale": 0.5758513931888545,
+              "text": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "detail": "context",
+              "sourceFontPx": 7.1,
+              "projectedFontPx": 4.088544891640867,
+              "minimumProjectedFontPx": 6
+            }
+          ]
+        },
+        "updateNotice": {
+          "embedded": true,
+          "installedVersion": "3.3.5",
+          "availableVersion": "3.4.0"
+        },
+        "update": {
+          "status": "unavailable",
+          "installedVersion": null,
+          "availableVersion": null,
+          "releaseNotes": null,
+          "checkedAt": null,
+          "source": null,
+          "noticeRequired": false,
+          "noticeText": null,
+          "reason": "disabled"
+        }
+      }
+    },
+    "check": {
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 397,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
+        "check",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "--require-provenance"
+      ],
+      "receipt": {
+        "ok": true,
+        "file": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "artifact": {
+          "sha256": "57dc11a2fec845287294ccb7e116f2a25d3e2e71875b87a2c8c33355c0bd79df",
+          "bytes": 965676
+        },
+        "checks": [
+          {
+            "name": "single_svg",
+            "ok": true,
+            "details": [
+              "found 1 <svg> block(s)"
+            ]
+          },
+          {
+            "name": "finite_svg",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "orthogonal_arrows",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "label_route_clearance",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_crossings",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "relationship_corridors",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "container_border_runs",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "route_rhythm",
+            "ok": true,
+            "details": []
+          },
+          {
+            "name": "legend_clearance",
+            "ok": true,
+            "details": []
+          }
+        ],
+        "composition": {
+          "schemaVersion": 1,
+          "profile": "standard",
+          "status": "pass",
+          "summary": {
+            "errors": 0,
+            "warnings": 1
+          },
+          "metrics": {
+            "properCrossings": 0,
+            "resolvedCrossovers": 0,
+            "ambiguousCorridors": 0,
+            "arrowheadCollisions": 0,
+            "containerBorderRuns": 0,
+            "labelRouteClearanceIssues": 0,
+            "labelCanvasOverflowIssues": 0,
+            "minLabelRouteClearance": 9,
+            "desktopReadabilityIssues": 1,
+            "viewportHeightIssues": 0,
+            "minProjectedNodeTextPx": 4.088544891640867,
+            "maxBends": 0,
+            "routesOverSuggestedBends": 0,
+            "maxStretch": 1,
+            "routesOverSuggestedStretch": 0,
+            "minSegmentPx": 8,
+            "minInteriorSegmentPx": null,
+            "shortSegmentCount": 3,
+            "shortEndpointSegmentCount": 3,
+            "shortInteriorSegmentCount": 0,
+            "microSegmentCount": 0
+          },
+          "suggestedLimits": {
+            "bendsPerRelationship": 2,
+            "stretch": 1.35,
+            "segmentPx": 16,
+            "microSegmentPx": 8
+          },
+          "routeReview": {
+            "crossings": [],
+            "detours": []
+          },
+          "leadingSpace": {
+            "measured": false,
+            "reviewSuggested": false
+          },
+          "desktopReadability": {
+            "budgetBasis": "legacy-930",
+            "readerContract": "declared-wide-v1",
+            "availableDiagramWidth": 930,
+            "actualBudgetPx": 930,
+            "limit": "legacy",
+            "requestedTargetPx": null,
+            "requestedTargetMet": null,
+            "hardFloorPx": 6,
+            "hardFloorMet": false,
+            "minimumOwner": {
+              "kind": "node",
+              "id": "admin_list"
+            },
+            "minimumSourceTextPx": 7.1,
+            "minimumProjectedTextPx": 4.088544891640867,
+            "semanticTextCount": 33
+          },
+          "issues": [
+            {
+              "severity": "warning",
+              "code": "composition/desktop-readability",
+              "nodeId": "admin_list",
+              "owner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "viewportWidth": 1440,
+              "viewportHeight": 900,
+              "availableDiagramWidth": 930,
+              "budgetBasis": "legacy-930",
+              "readerContract": "declared-wide-v1",
+              "requestedTargetPx": null,
+              "requestedTargetMet": null,
+              "budgetLimit": "legacy",
+              "viewBoxWidth": 1615,
+              "scale": 0.5758513931888545,
+              "text": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "detail": "context",
+              "sourceFontPx": 7.1,
+              "projectedFontPx": 4.088544891640867,
+              "minimumProjectedFontPx": 6
+            }
+          ]
+        },
+        "provenance": "current",
+        "deliveryReceiptId": "27b8d305-7c27-47db-9d7a-79423d74730a"
+      }
+    },
+    "browser-check": {
+      "status": "fail",
+      "exitCode": 1,
+      "durationMs": 3148,
+      "command": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
+        "browser-check",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "--json",
+        "--require-provenance",
+        "--out-dir",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\review-2"
+      ],
+      "execution": "in-process",
+      "receipt": {
+        "schemaVersion": 1,
+        "ok": false,
+        "command": "browser-check",
+        "evidenceKind": "automated-browser",
+        "status": "fail",
+        "visualReview": "not-requested",
+        "provenance": "current",
+        "deliveryReceiptId": "27b8d305-7c27-47db-9d7a-79423d74730a",
+        "artifact": {
+          "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+          "sha256": "57dc11a2fec845287294ccb7e116f2a25d3e2e71875b87a2c8c33355c0bd79df",
+          "bytes": 965676
+        },
+        "state": {
+          "detail": "read",
+          "motion": "still"
+        },
+        "chrome": {
+          "status": "available",
+          "executable": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+        },
+        "diagnostics": [
+          {
+            "code": "viewer/projected-text-readability",
+            "severity": "error",
+            "message": "Projected context text is below the readability floor at 1440x900.",
+            "subject": {
+              "artifact": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+              "viewport": {
+                "width": 1440,
+                "height": 900,
+                "theme": "light"
+              }
+            },
+            "evidence": {
+              "text": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "detail": "context",
+              "owner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumProjectedNodeTextPx": 5.917399380804953,
+              "minimumRequiredNodeTextPx": 6
+            },
+            "supportedFixes": [
+              "increase projected node text to at least 6px at 1440x900, then rerun browser-check"
+            ]
+          }
+        ],
+        "containment": {
+          "status": "pass",
+          "policy": "fit-or-reader-declared-readable-vertical-scroll",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 900,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 78,
+                "diagramChromePx": 78,
+                "svgPx": 655,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 88,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 88,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 88,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                }
+              ],
+              "minimumProjectedNodeTextPx": 5.917399380804953,
+              "minimumProjectedNonEdgeTextPx": 5.917399380804953,
+              "minimumProjectedEdgeTextPx": 6.66749226006192,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": false,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1000,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 733,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 99,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 99,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 99,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 6.620804953560371,
+              "minimumProjectedNonEdgeTextPx": 6.620804953560371,
+              "minimumProjectedEdgeTextPx": 7.460061919504644,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1080,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1744,
+              "diagramWidth": 1714,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 834,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 112,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 112,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 112,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1320,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 94,
+                "diagramChromePx": 94,
+                "svgPx": 910,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 123,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 123,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 123,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "themeStates": {
+          "status": "pass",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "requestedTheme": "light",
+              "resolvedTheme": "light",
+              "ok": true
+            },
+            {
+              "width": 1440,
+              "height": 900,
+              "requestedTheme": "dark",
+              "resolvedTheme": "dark",
+              "ok": true
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "requestedTheme": "dark",
+              "resolvedTheme": "dark",
+              "ok": true
+            }
+          ]
+        },
+        "readability": {
+          "status": "fail",
+          "minimumProjectedNodeTextPx": 6,
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 900,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 78,
+                "diagramChromePx": 78,
+                "svgPx": 655,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 88,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 88,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 88,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                }
+              ],
+              "minimumProjectedNodeTextPx": 5.917399380804953,
+              "minimumProjectedNonEdgeTextPx": 5.917399380804953,
+              "minimumProjectedEdgeTextPx": 6.66749226006192,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": false,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1000,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 733,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 99,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 99,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 99,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 6.620804953560371,
+              "minimumProjectedNonEdgeTextPx": 6.620804953560371,
+              "minimumProjectedEdgeTextPx": 7.460061919504644,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1080,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1744,
+              "diagramWidth": 1714,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 834,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 112,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 112,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 112,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1320,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 94,
+                "diagramChromePx": 94,
+                "svgPx": 910,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 123,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 123,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 123,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "viewerChrome": {
+          "status": "pass",
+          "viewports": [
+            {
+              "width": 1440,
+              "height": 900,
+              "theme": "light",
+              "innerWidth": 1440,
+              "innerHeight": 900,
+              "scrollWidth": 1440,
+              "scrollHeight": 900,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1376,
+              "diagramWidth": 1346,
+              "pageComposition": {
+                "bodyPaddingPx": 12,
+                "headerPx": 78,
+                "diagramChromePx": 78,
+                "svgPx": 655,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 88,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 88,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 88,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 88,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 57,
+                  "spaceAboveNodesPx": 28,
+                  "spaceBelowNodesPx": 3
+                }
+              ],
+              "minimumProjectedNodeTextPx": 5.917399380804953,
+              "minimumProjectedNonEdgeTextPx": 5.917399380804953,
+              "minimumProjectedEdgeTextPx": 6.66749226006192,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": false,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1600,
+              "height": 1000,
+              "theme": "light",
+              "innerWidth": 1600,
+              "innerHeight": 1000,
+              "scrollWidth": 1600,
+              "scrollHeight": 1000,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1536,
+              "diagramWidth": 1506,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 733,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 99,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 99,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 99,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 99,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 63,
+                  "spaceAboveNodesPx": 32,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 6.620804953560371,
+              "minimumProjectedNonEdgeTextPx": 6.620804953560371,
+              "minimumProjectedEdgeTextPx": 7.460061919504644,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 1920,
+              "height": 1080,
+              "theme": "light",
+              "innerWidth": 1920,
+              "innerHeight": 1080,
+              "scrollWidth": 1920,
+              "scrollHeight": 1080,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1744,
+              "diagramWidth": 1714,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 86,
+                "diagramChromePx": 84,
+                "svgPx": 834,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 112,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 112,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 112,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 112,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 72,
+                  "spaceAboveNodesPx": 36,
+                  "spaceBelowNodesPx": 4
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 54,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            },
+            {
+              "width": 2048,
+              "height": 1320,
+              "theme": "light",
+              "innerWidth": 2048,
+              "innerHeight": 1320,
+              "scrollWidth": 2048,
+              "scrollHeight": 1320,
+              "overflowX": false,
+              "overflowY": false,
+              "verticalScrollAccepted": false,
+              "overflowDisposition": "contained",
+              "readerLayout": "adaptive",
+              "readerOverflow": null,
+              "readerFit": null,
+              "ok": true,
+              "readerWidth": 1920,
+              "diagramWidth": 1870,
+              "pageComposition": {
+                "bodyPaddingPx": 64,
+                "headerPx": 94,
+                "diagramChromePx": 94,
+                "svgPx": 910,
+                "cardsPx": 0,
+                "viewBoxHeight": 786
+              },
+              "viewBoxWidth": 1615,
+              "workflowLanes": [
+                {
+                  "frameId": "lane-0",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "ipn"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-1",
+                  "heightPx": 123,
+                  "nodeCount": 4,
+                  "nodeIds": [
+                    "auth",
+                    "lookup",
+                    "guards",
+                    "pay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-2",
+                  "heightPx": 123,
+                  "nodeCount": 3,
+                  "nodeIds": [
+                    "idem",
+                    "dup",
+                    "overpay"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-3",
+                  "heightPx": 123,
+                  "nodeCount": 2,
+                  "nodeIds": [
+                    "admin_list",
+                    "admin_resolve"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                },
+                {
+                  "frameId": "lane-4",
+                  "heightPx": 123,
+                  "nodeCount": 1,
+                  "nodeIds": [
+                    "audit"
+                  ],
+                  "nodeSpanPx": 79,
+                  "spaceAboveNodesPx": 39,
+                  "spaceBelowNodesPx": 5
+                }
+              ],
+              "minimumProjectedNodeTextPx": 7.1,
+              "minimumProjectedNonEdgeTextPx": 7.1,
+              "minimumProjectedEdgeTextPx": 8,
+              "minimumProjectedNodeText": "GET /payment-exceptions?status=open|resolved|dismissed",
+              "minimumProjectedNodeTextDetail": "context",
+              "minimumProjectedNodeTextOwner": {
+                "kind": "node",
+                "id": "admin_list"
+              },
+              "minimumRequiredNodeTextPx": 6,
+              "readabilityOk": true,
+              "hasLegend": true,
+              "hasNavigationDock": true,
+              "legendDockIntersectionArea": 0,
+              "dockStageIntersectionArea": 0,
+              "dockStageGap": 10,
+              "requiredDockStageGap": 10,
+              "viewerChromeStageOk": true,
+              "viewerChromeReserve": 44,
+              "viewerChromeActive": true,
+              "viewerChromeOk": true,
+              "resolvedTheme": "light"
+            }
+          ]
+        },
+        "captures": {
+          "status": "not-requested",
+          "screenshots": [],
+          "contactSheet": null
+        },
+        "sidecars": {
+          "directory": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\review-2",
+          "receipt": "p1-payment-exception-workflow.browser-check.json",
+          "files": []
+        }
+      }
+    }
+  },
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "diagnostics": [
+    {
+      "code": "viewer/projected-text-readability",
+      "severity": "error",
+      "message": "Projected context text is below the readability floor at 1440x900.",
+      "subject": {
+        "artifact": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p1-payment-exception-workflow.html",
+        "viewport": {
+          "width": 1440,
+          "height": 900,
+          "theme": "light"
+        }
+      },
+      "evidence": {
+        "text": "GET /payment-exceptions?status=open|resolved|dismissed",
+        "detail": "context",
+        "owner": {
+          "kind": "node",
+          "id": "admin_list"
+        },
+        "minimumProjectedNodeTextPx": 5.917399380804953,
+        "minimumRequiredNodeTextPx": 6
+      },
+      "supportedFixes": [
+        "increase projected node text to at least 6px at 1440x900, then rerun browser-check"
+      ]
+    }
+  ],
+  "evidence": {
+    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\review-2\\p1-payment-exception-workflow.finalize.json",
+    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\review-2\\p1-payment-exception-workflow.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p1-payment-exception-workflow\\review-2\\p1-payment-exception-workflow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "failedStage": "browser-check",
+  "finishedAt": "2026-12-19T10:49:58.406Z",
+  "durationMs": 5771,
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-19T08:29:43.976Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-19T08:29:43.976Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  }
+}

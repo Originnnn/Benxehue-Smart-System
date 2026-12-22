@@ -1,0 +1,242 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Sơ đồ điều độ chờ tài xuất bến — thời gian thực Camera/RFID + lịch 99 vị trí",
+    "subtitle": "Excel 132 lịch → parking_slot_schedules → plan-aware allocator → parking-map; kế hoạch khác thực tế, không tự chiếm/giải phóng ô",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/parking-dispatch-realtime-workflow.html"
+  },
+  "lanes": [
+    {
+      "id": "sensors",
+      "label": "Camera AI · RFID UHF tại cổng"
+    },
+    {
+      "id": "fusion",
+      "label": "Dedup · Fusion ±5s · VehicleEntryExit"
+    },
+    {
+      "id": "plan",
+      "label": "Lịch điều độ 99 vị trí"
+    },
+    {
+      "id": "alloc",
+      "label": "Plan-aware Allocator · lockForUpdate"
+    },
+    {
+      "id": "ui",
+      "label": "parking-map · cảnh báo"
+    }
+  ],
+  "phases": [
+    {
+      "id": "ingest",
+      "label": "1 · Nhận diện & fusion cổng",
+      "fromCol": 0,
+      "toCol": 0,
+      "variant": "emphasis"
+    },
+    {
+      "id": "decide",
+      "label": "2 · Tra lịch&nbsp;·&nbsp;gán ô",
+      "fromCol": 1,
+      "toCol": 2
+    },
+    {
+      "id": "render",
+      "label": "3 · Payload realtime · UI",
+      "fromCol": 3,
+      "toCol": 4,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "sensors",
+    "fusion",
+    "session",
+    "plansvc",
+    "alloc",
+    "payload",
+    "ui"
+  ],
+  "nodes": [
+    {
+      "id": "sensors",
+      "lane": "sensors",
+      "col": 0,
+      "type": "frontend",
+      "label": "Camera AI + RFID UHF",
+      "sublabel": "biển · EPC · RSSI · tailgating",
+      "tag": "dedup cam 8s / rfid 10s · RSSI < −80 lọc",
+      "width": 195
+    },
+    {
+      "id": "fusion",
+      "lane": "fusion",
+      "col": 1,
+      "type": "security",
+      "label": "Fusion ±5s",
+      "sublabel": "verified · optical fuzzy · mismatch",
+      "tag": "mismatch/tailgating → HOLD, không gán ô",
+      "width": 210
+    },
+    {
+      "id": "session",
+      "lane": "fusion",
+      "col": 2,
+      "type": "database",
+      "label": "VehicleEntryExit",
+      "sublabel": "entry → open → exit → release",
+      "tag": "fusion_status · parking_slot_id · allocation_source",
+      "width": 195
+    },
+    {
+      "id": "schedules",
+      "lane": "plan",
+      "col": 1,
+      "type": "database",
+      "label": "parking_slot_schedules",
+      "sublabel": "132 lịch · 109 ô · 23 nhóm ô",
+      "tag": "window [start,end) · overnight · all_day",
+      "width": 195
+    },
+    {
+      "id": "plansvc",
+      "lane": "plan",
+      "col": 2,
+      "type": "backend",
+      "label": "ParkingScheduleService",
+      "sublabel": "isActiveAt · plan_state · candidateSvgIds",
+      "tag": "khớp biển → operator → nhóm → fallback",
+      "width": 210
+    },
+    {
+      "id": "alloc",
+      "lane": "alloc",
+      "col": 3,
+      "type": "security",
+      "label": "Assign ưu tiên kế hoạch",
+      "sublabel": "ô trống · tương thích cỡ · nhóm ô",
+      "tag": "DB::transaction + lockForUpdate · không cướp ô",
+      "width": 195
+    },
+    {
+      "id": "payload",
+      "lane": "alloc",
+      "col": 4,
+      "type": "backend",
+      "label": "getMapPayload()",
+      "sublabel": "99 slot · plan.current/next",
+      "tag": "plan_state: on_track · off_plan · overdue…",
+      "width": 195
+    },
+    {
+      "id": "ui",
+      "lane": "ui",
+      "col": 4,
+      "type": "frontend",
+      "label": "parking-map UI",
+      "sublabel": "SVG 01–93 · kế hoạch · badge",
+      "tag": "chỉ định — không nói đang đỗ thực tế",
+      "width": 210
+    }
+  ],
+  "edges": [
+    {
+      "id": "sensors-fusion",
+      "from": "sensors",
+      "to": "fusion",
+      "label": "sự kiện cổng vào/ra",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "fusion-session",
+      "from": "fusion",
+      "to": "session",
+      "label": "verified / camera_only / rfid_only",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "schedules-plansvc",
+      "from": "schedules",
+      "to": "plansvc",
+      "label": "lịch đang hiệu lực",
+      "variant": "dashed"
+    },
+    {
+      "id": "session-plansvc",
+      "from": "session",
+      "to": "plansvc",
+      "label": "entry_time + biển/operator",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "plansvc-alloc",
+      "from": "plansvc",
+      "to": "alloc",
+      "label": "lịch khớp + ô trống",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "alloc-payload",
+      "from": "alloc",
+      "to": "payload",
+      "label": "current_session_id/status",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "payload-ui",
+      "from": "payload",
+      "to": "ui",
+      "label": "live-data 2–3s / SSE",
+      "variant": "emphasis",
+      "role": "main"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Nguồn & phạm vi",
+      "items": [
+        "File 1: 136 dòng nguồn → 132 lịch hợp lệ; loại 5 dòng (122h45, 7h300, 7hh30, 5h thiếu đuôi, dòng TT rỗng)",
+        "109 lịch gắn ô cụ thể · 23 lịch nhóm (15–20, 42–45, 59–60, 94–97…) · 99 vị trí · 15 ô không lịch",
+        "File 2 chưa trộn vì lệch lịch sử; DB demo có 0/39 biển trong file 2 → cần đăng ký xe/thẻ"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Quy tắc thời gian",
+      "items": [
+        "Khoảng [window_start, window_end); end < start = qua đêm; 24/7 và 5h–5h = all_day",
+        "plan_state suy diễn tại now(): waiting_vehicle · upcoming (≤30′) · on_track · off_plan · overdue · maintenance · empty",
+        "Quá departure_time/window_end mà phiên chưa ra → overdue, KHÔNG tự giải phóng ô"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Gán ô an toàn",
+      "items": [
+        "Ưu tiên: khớp biển normalized → operator → ô trống trong nhóm → logic fallback hiện có",
+        "Ô phải available, không bảo trì, isPhysicallyCompatible(vehicle_type, slot_type) → nếu không, thử lịch kế tiếp",
+        "allocation_source = plan | fallback | manual; parking_schedule_id lưu trên phiên để đối chiếu"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Realtime & giới hạn",
+      "items": [
+        "Cache marker gate_monitor_last_update được bump sau mỗi thao tác gán/chuyển/giải phóng; map poll 2–3s",
+        "SSE tuỳ chọn /admin/parking-map/stream (chạy thật trên nginx/FPM; cli-server chỉ nhận initial)",
+        "Chưa có cảm biến từng ô — chỉ nói “ô được chỉ định”; 94–99 chưa có hình học (has_map_geometry=false)"
+      ]
+    }
+  ]
+}

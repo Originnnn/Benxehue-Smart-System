@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "91e6cd02-74b3-425d-b3a7-1413aeb430a4",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p3-multisite-target-erd\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p3-multisite-target-erd.html",
+  "specification": {
+    "sha256": "17c262203316df4ffede021398bdca543508f58be409f23c4be84ab6383e33fd",
+    "bytes": 14337
+  },
+  "artifact": {
+    "sha256": "8880b2f1295eb6b63a2f53eb56bb358fd56f315704834cf60905db7bd74086ef",
+    "bytes": 1007503
+  }
+}

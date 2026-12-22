@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "47608c0b-6460-42fc-b889-6f77c0cef226",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\parking-dispatch-realtime-20261220\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\parking-dispatch-realtime-workflow.html",
+  "specification": {
+    "sha256": "fbb519bb30b016e644315178c3ea7e53e323a047f2086dfa7324a88d5b2cb582",
+    "bytes": 7017
+  },
+  "artifact": {
+    "sha256": "f811ca9b84abc57eea1142d96f6b8c38c581538a2b4f04115af7c41bbdbb2bc7",
+    "bytes": 955863
+  }
+}

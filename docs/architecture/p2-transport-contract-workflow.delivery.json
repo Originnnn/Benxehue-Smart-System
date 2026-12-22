@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "4dcbe82e-4b74-439a-bac5-f48ba66b41c7",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p2-transport-contract-workflow\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p2-transport-contract-workflow.html",
+  "specification": {
+    "sha256": "d439e7e5de7ca662e5601be82b081031330b6567946decee699dce94599656ca",
+    "bytes": 7710
+  },
+  "artifact": {
+    "sha256": "3efa30051a02e79c841d5c168f4545734e86ecefebde5ccc56970ab1211c8a66",
+    "bytes": 954506
+  }
+}

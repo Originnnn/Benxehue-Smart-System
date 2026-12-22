@@ -1,0 +1,241 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Tình trạng chỗ đỗ công khai trên sitemap & vị trí điều độ cho nhà xe",
+    "subtitle": "Guest: /api/parking-availability → Cache 60s → 7 khu / 99 ô (không PII) · Fleet: phiên đỗ → slot_code + zone_name",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/public-parking-availability-workflow.html"
+  },
+  "lanes": [
+    {
+      "id": "public",
+      "label": "Sitemap công khai (guest)"
+    },
+    {
+      "id": "api",
+      "label": "API công khai · controller"
+    },
+    {
+      "id": "agg",
+      "label": "ParkingSlotService · Cache 60s"
+    },
+    {
+      "id": "fleet",
+      "label": "Fleet mobile · Sanctum · ownership"
+    }
+  ],
+  "phases": [
+    {
+      "id": "public-layer",
+      "label": "1 · Sitemap → API công khai",
+      "fromCol": 0,
+      "toCol": 1,
+      "variant": "emphasis"
+    },
+    {
+      "id": "aggregate",
+      "label": "2 · Tổng hợp theo khu · cache 60s",
+      "fromCol": 2,
+      "toCol": 2
+    },
+    {
+      "id": "fleet",
+      "label": "3 · Panel công khai + vị trí điều độ fleet",
+      "fromCol": 3,
+      "toCol": 3,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "layer",
+    "route",
+    "controller",
+    "service",
+    "cache"
+  ],
+  "nodes": [
+    {
+      "id": "layer",
+      "lane": "public",
+      "col": 0,
+      "type": "frontend",
+      "label": "Nút “Tình trạng chỗ đỗ”",
+      "sublabel": "public/kiosks/index + partial Alpine",
+      "tag": "7 khu · Trống / Đang sử dụng / Bảo trì · auto 60s khi tab hiển thị",
+      "width": 270
+    },
+    {
+      "id": "route",
+      "lane": "api",
+      "col": 1,
+      "type": "security",
+      "label": "GET /api/parking-availability",
+      "sublabel": "guest · throttle:60,1",
+      "tag": "không auth · chỉ đọc · không ghi DB",
+      "width": 205
+    },
+    {
+      "id": "controller",
+      "lane": "api",
+      "col": 2,
+      "type": "backend",
+      "label": "PublicParkingAvailabilityController",
+      "sublabel": "respondSuccess(service->getPublicAvailability())",
+      "tag": "whitelist DTO: summary + zones",
+      "width": 270
+    },
+    {
+      "id": "service",
+      "lane": "agg",
+      "col": 2,
+      "type": "backend",
+      "label": "getPublicAvailability()",
+      "sublabel": "groupBy(zone_code) → 4 chỉ số",
+      "tag": "99 dòng parking_slots · 7 khu",
+      "width": 270
+    },
+    {
+      "id": "cache",
+      "lane": "agg",
+      "col": 3,
+      "type": "database",
+      "label": "Cache::remember 60s",
+      "sublabel": "key public_parking_availability:v1",
+      "tag": "TTL 60s · không PII",
+      "width": 195
+    },
+    {
+      "id": "fleetapi",
+      "lane": "fleet",
+      "col": 1,
+      "type": "security",
+      "label": "FleetMobileController · /fleet/sessions",
+      "sublabel": "Sanctum · ownership scope hiện có",
+      "tag": "+ parking_slot_code · parking_zone_name",
+      "width": 295
+    },
+    {
+      "id": "session",
+      "lane": "fleet",
+      "col": 2,
+      "type": "database",
+      "label": "VehicleEntryExit → parkingSlot()",
+      "sublabel": "belongsTo ParkingSlot",
+      "tag": "null nếu chưa gán ô",
+      "width": 215
+    },
+    {
+      "id": "mobile",
+      "lane": "fleet",
+      "col": 3,
+      "type": "frontend",
+      "label": "ParkingSessionDetailScreen",
+      "sublabel": "“Vị trí được điều độ: P-45 · Khu C”",
+      "tag": "FleetSession.parkingSlotCode / parkingZoneName",
+      "width": 215
+    }
+  ],
+  "edges": [
+    {
+      "id": "layer-route",
+      "from": "layer",
+      "to": "route",
+      "label": "bật lớp → fetch 60s · Accept JSON",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "route-controller",
+      "from": "route",
+      "to": "controller",
+      "label": "throttle:60,1 (guest)",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "controller-service",
+      "from": "controller",
+      "to": "service",
+      "label": "gọi tổng hợp theo khu",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "service-cache",
+      "from": "service",
+      "to": "cache",
+      "label": "Cache::remember 60s",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "cache-layer",
+      "from": "cache",
+      "to": "layer",
+      "label": "summary + zones + updated_at + note",
+      "variant": "dashed"
+    },
+    {
+      "id": "fleetapi-session",
+      "from": "fleetapi",
+      "to": "session",
+      "label": "with('parkingSlot')",
+      "variant": "emphasis"
+    },
+    {
+      "id": "session-mobile",
+      "from": "session",
+      "to": "mobile",
+      "label": "slot_code + zone_name",
+      "variant": "emphasis"
+    },
+    {
+      "id": "fleetapi-mobile",
+      "from": "fleetapi",
+      "to": "mobile",
+      "label": "GET /api/v1/fleet/sessions/{id}",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Bảo mật & riêng tư",
+      "items": [
+        "Whitelist DTO: summary 4 khoá + zones 6 khoá/zone + updated_at/source/note — không biển số, tài xế, SĐT, ảnh, phí, lịch",
+        "/admin/parking-map/* vẫn role:admin,staff — test customer nhận 302 (page) / 403 (JSON)",
+        "Không dùng getMapPayload() (chứa PII + toàn bộ điều độ + nặng)"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Tổng hợp & cache",
+      "items": [
+        "7 khu / 99 vị trí gồm ZONE_WAIT_EXT (94–99, chưa có hình học)",
+        "Cache 60s phía máy chủ; tab ẩn không gọi; mở lại sau 60s → fetch ngay",
+        "occupied = phiên mở + ô được điều độ (không phải cảm biến tại ô) — note luôn hiển thị"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Sitemap công khai",
+      "items": [
+        "Bộ lọc cũ đổi nhãn “Vị trí đậu xe” → “Vị trí cho thuê” để tách khỏi bãi đỗ vận hành",
+        "Panel có loading / error / empty + nút làm mới tay; Esc để đóng; vùng chạm 44px, focus ring",
+        "Màu token Emerald #006C53; không tô từng ô, không hiển thị slot_code"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Fleet mobile",
+      "items": [
+        "FleetSession thêm parkingSlotCode / parkingZoneName (nullable, parse an toàn)",
+        "Chi tiết phiên đỗ hiển thị “Vị trí được điều độ: P-xx · Khu …” hoặc “Chưa được điều độ”",
+        "Chỉ phiên xe của nhà xe đang đăng nhập (ownership scoping hiện có)"
+      ]
+    }
+  ]
+}

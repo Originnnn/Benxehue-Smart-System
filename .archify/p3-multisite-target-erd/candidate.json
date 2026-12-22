@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "P3 — Mô hình mục tiêu đa bến / đa làn (TARGET ONLY – NOT IMPLEMENTED)",
+    "subtitle": "Thiết kế mục tiêu — KHÔNG phản ánh schema hiện tại; 10 bảng trọng yếu, cột cũ không đổi được lược bỏ",
+    "output": "docs/architecture/p3-multisite-target-erd.html",
+    "quality_profile": "standard",
+    "views": [
+      {
+        "id": "tenancy",
+        "label": "Bến, làn & RBAC",
+        "focus": ["sites", "lanes", "users", "user_site_roles"],
+        "note": "Một bến có nhiều làn; người dùng được cấp vai trò admin/staff theo từng bến qua user_site_roles."
+      },
+      {
+        "id": "gate-ledger",
+        "label": "Thiết bị & sổ cổng",
+        "focus": ["gate_cameras", "gate_readers", "vehicle_events", "vehicle_entries_exits", "lanes"],
+        "note": "Thiết bị, sự kiện và phiên đều mang site_id + lane_id; fusion/dedup và state barie khóa theo lane, không theo gate_type."
+      },
+      {
+        "id": "revenue",
+        "label": "Gán bến cho doanh thu",
+        "focus": ["sites", "kiosks", "parking_slots", "vehicle_entries_exits"],
+        "note": "Doanh thu cổng lọc trực tiếp vehicle_entries_exits.site_id; thuê/điện nước/phạt lọc qua kiosks.site_id; zone chỉ còn là bộ lọc con."
+      }
+    ]
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 56,
+    "gapY": 36
+  },
+  "entities": [
+    {
+      "id": "users",
+      "label": "users",
+      "sublabel": "hiện có — thêm membership",
+      "tag": "tenancy",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "email", "type": "VARCHAR(255)", "key": "uk" },
+        { "name": "role", "type": "ENUM(admin,staff,customer,fleet)" },
+        { "name": "status", "type": "TINYINT" }
+      ]
+    },
+    {
+      "id": "user_site_roles",
+      "label": "user_site_roles",
+      "sublabel": "MỚI — RBAC theo bến",
+      "tag": "tenancy",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "user_id", "type": "BIGINT UNSIGNED", "key": ["fk", "uk"], "references": "users.id" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": ["fk", "uk"], "references": "sites.id" },
+        { "name": "role", "type": "ENUM(admin,staff)" },
+        { "name": "is_active", "type": "BOOLEAN" },
+        { "name": "granted_by", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "users.id" }
+      ]
+    },
+    {
+      "id": "lanes",
+      "label": "lanes",
+      "sublabel": "MỚI — đơn vị điều khiển",
+      "tag": "tenancy",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": ["pk", "uk"] },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": ["fk", "uk"], "references": "sites.id" },
+        { "name": "code", "type": "VARCHAR(32)", "key": "uk" },
+        { "name": "name", "type": "VARCHAR(120)" },
+        { "name": "gate_type", "type": "ENUM(in,out)" },
+        { "name": "sort_order", "type": "SMALLINT UNSIGNED" },
+        { "name": "is_active", "type": "BOOLEAN" }
+      ]
+    },
+    {
+      "id": "sites",
+      "label": "sites",
+      "sublabel": "MỚI — ranh giới dữ liệu & quyền",
+      "tag": "tenancy",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "code", "type": "VARCHAR(32)", "key": "uk" },
+        { "name": "name", "type": "VARCHAR(160)" },
+        { "name": "address", "type": "VARCHAR(255) NULL" },
+        { "name": "is_active", "type": "BOOLEAN" },
+        { "name": "timezone", "type": "VARCHAR(64)" }
+      ]
+    },
+    {
+      "id": "gate_cameras",
+      "label": "gate_cameras",
+      "sublabel": "hiện có + site_id, lane_id",
+      "tag": "gate-hw",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": ["fk", "uk"], "references": "sites.id" },
+        { "name": "lane_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "lanes.id" },
+        { "name": "camera_code", "type": "VARCHAR(50)", "key": "uk" },
+        { "name": "gate_type", "type": "ENUM(in,out)" },
+        { "name": "ip_address", "type": "VARCHAR(45) NULL" },
+        { "name": "rtsp_url", "type": "VARCHAR(255) NULL" },
+        { "name": "is_online", "type": "BOOLEAN" },
+        { "name": "last_ping_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "gate_readers",
+      "label": "gate_readers",
+      "sublabel": "hiện có + site_id, lane_id",
+      "tag": "gate-hw",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": ["fk", "uk"], "references": "sites.id" },
+        { "name": "lane_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "lanes.id" },
+        { "name": "reader_code", "type": "VARCHAR(50)", "key": "uk" },
+        { "name": "gate_type", "type": "ENUM(in,out)" },
+        { "name": "ip_address", "type": "VARCHAR(45) NULL" },
+        { "name": "port", "type": "INT UNSIGNED" },
+        { "name": "is_online", "type": "BOOLEAN" },
+        { "name": "last_ping_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "vehicle_events",
+      "label": "vehicle_events",
+      "sublabel": "hiện có + site_id, lane_id",
+      "tag": "gate-ledger",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "event_uuid", "type": "CHAR(36)", "key": "uk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "sites.id" },
+        { "name": "lane_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "lanes.id" },
+        { "name": "source_type", "type": "ENUM(rfid,camera)" },
+        { "name": "gate_type", "type": "ENUM(in,out)" },
+        { "name": "device_code", "type": "VARCHAR(50)" },
+        { "name": "detected_plate", "type": "VARCHAR(15) NULL" },
+        { "name": "epc_code", "type": "VARCHAR(64) NULL" },
+        { "name": "event_time", "type": "DATETIME(3)" },
+        { "name": "processed_status", "type": "ENUM(pending,fused,ignored)" }
+      ]
+    },
+    {
+      "id": "vehicle_entries_exits",
+      "label": "vehicle_entries_exits",
+      "sublabel": "hiện có + site_id, entry/exit_lane_id",
+      "tag": "gate-ledger",
+      "row": 1,
+      "col": 3,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "session_uuid", "type": "CHAR(36)", "key": "uk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "sites.id" },
+        { "name": "entry_lane_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "lanes.id" },
+        { "name": "exit_lane_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "lanes.id" },
+        { "name": "entry_event_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "vehicle_events.id" },
+        { "name": "exit_event_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "vehicle_events.id" },
+        { "name": "parking_slot_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "parking_slots.id" },
+        { "name": "plate_number", "type": "VARCHAR(15)" },
+        { "name": "entry_time", "type": "DATETIME(3)" },
+        { "name": "exit_time", "type": "DATETIME(3) NULL" },
+        { "name": "parking_fee", "type": "DECIMAL(12,2)" },
+        { "name": "payment_status", "type": "ENUM(pending,paid,exempted)" },
+        { "name": "paid_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "kiosks",
+      "label": "kiosks",
+      "sublabel": "hiện có + site_id",
+      "tag": "revenue",
+      "row": 2,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "sites.id" },
+        { "name": "code", "type": "VARCHAR(50)", "key": "uk" },
+        { "name": "status", "type": "ENUM(available,rented,maintenance)" }
+      ]
+    },
+    {
+      "id": "parking_slots",
+      "label": "parking_slots",
+      "sublabel": "hiện có + site_id",
+      "tag": "revenue",
+      "row": 2,
+      "col": 2,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "site_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "sites.id" },
+        { "name": "slot_code", "type": "VARCHAR(20)", "key": "uk" },
+        { "name": "zone_name", "type": "VARCHAR(100) NULL" }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "user_role_user",
+      "from": "user_site_roles",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "user"
+    },
+    {
+      "id": "user_role_site",
+      "from": "user_site_roles",
+      "to": "sites",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "site"
+    },
+    {
+      "id": "lane_site",
+      "from": "lanes",
+      "to": "sites",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thuộc bến"
+    },
+    {
+      "id": "camera_lane",
+      "from": "gate_cameras",
+      "to": "lanes",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "gắn làn"
+    },
+    {
+      "id": "reader_lane",
+      "from": "gate_readers",
+      "to": "lanes",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "gắn làn"
+    },
+    {
+      "id": "event_lane",
+      "from": "vehicle_events",
+      "to": "lanes",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "phát sinh tại làn"
+    },
+    {
+      "id": "session_entry_lane",
+      "from": "vehicle_entries_exits",
+      "to": "lanes",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "làn vào"
+    },
+    {
+      "id": "session_exit_lane",
+      "from": "vehicle_entries_exits",
+      "to": "lanes",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "làn ra"
+    },
+    {
+      "id": "session_entry_event",
+      "from": "vehicle_entries_exits",
+      "to": "vehicle_events",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "entry event"
+    },
+    {
+      "id": "session_exit_event",
+      "from": "vehicle_entries_exits",
+      "to": "vehicle_events",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "exit event"
+    },
+    {
+      "id": "session_slot",
+      "from": "vehicle_entries_exits",
+      "to": "parking_slots",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "gán ô đỗ (tuỳ chọn)"
+    },
+    {
+      "id": "slot_site",
+      "from": "parking_slots",
+      "to": "sites",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thuộc bến"
+    },
+    {
+      "id": "kiosk_site",
+      "from": "kiosks",
+      "to": "sites",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thuộc bến"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "TARGET ONLY – NOT IMPLEMENTED",
+      "items": [
+        "Đây là mô hình mục tiêu P3; chưa có bảng/cột nào được tạo. Schema hiện tại không có sites/lanes/site_id.",
+        "Cột cũ không đổi (snapshot_path, raw_payload, rssi, service_fee…, created_at/updated_at) được lược bỏ để sơ đồ đọc được; đặc tả đầy đủ ở p3-multisite-target-design.md.",
+        "Mọi thay đổi phải qua expand→backfill→contract; giữ tương thích ngược bến mặc định BXH-HUE-01."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Site isolation & RBAC",
+      "items": [
+        "sites là ranh giới dữ liệu/quyền; site_id có trực tiếp trên gate_cameras, gate_readers, vehicle_events, vehicle_entries_exits, kiosks, parking_slots.",
+        "gate_cameras/gate_readers dùng composite FK (lane_id, site_id) → lanes(id, site_id) để không gán chéo bến; mọi bảng có site_id là FK thật tới sites.id (các cạnh site trực tiếp được lược bớt cho gọn).",
+        "user_site_roles là nguồn quyền admin/staff theo bến; quyền hiệu lực = users.role AND membership active; không có quyền toàn hệ mặc định."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Lane identity & gate ledger",
+      "items": [
+        "gate_type vẫn in/out; lane là đơn vị điều khiển. Nhiều làn có thể cùng gate_type trong một bến.",
+        "unique(site_id, camera_code) / unique(site_id, reader_code); bỏ unique toàn cục cũ; event_uuid vẫn unique toàn cục.",
+        "Fusion/dedup và state barie khóa theo site_id + lane_id (hiện chỉ theo gate_type ở CameraEventProcessor/BarrierService); phiên mở tối đa 1 theo (site_id, plate_normalized)."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Revenue attribution theo bến",
+      "items": [
+        "Cổng: vehicle_entries_exits.site_id + paid_at (thay vì suy bến qua parking_slots.zone).",
+        "Thuê/điện nước/phạt: neo kiosk → kiosks.site_id; parking_slots.site_id cho ô đỗ; zone chỉ còn là bộ lọc con.",
+        "Báo cáo/công nợ thêm tham số site; site_code=all chỉ với quyền tổng hợp tường minh."
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Quyết định có chủ ý",
+      "items": [
+        "rfid_tags giữ unique toàn cục (gắn với xe, dùng được nhiều bến); nếu cần thẻ theo bến cấp thì thêm bảng riêng ở thiết kế sau.",
+        "An toàn barie theo làn (P3-3): lane_safety_states + barrier_audit_events; camera/RFID không phải cảm biến an toàn.",
+        "Không dùng gate_type làm khóa cache/state/idempotent; audit gắn site_id + lane_id."
+      ]
+    }
+  ]
+}

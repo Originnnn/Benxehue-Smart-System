@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-user-provisioning-20261218\\candidate.json",
+    "sha256": "229f4db79ed316c4a705d33bd8b53077b3339727f304a0a8f435f0b8b298aa76",
+    "bytes": 5300
+  },
+  "artifact": {
+    "path": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\user-provisioning-architecture.html",
+    "sha256": "d973e21163ea9568c5c8015e0a532434df39fc391da47c720f0f275c9f17d144",
+    "bytes": 950888
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\user-provisioning-architecture.finalize.json",
+    "summaryReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\user-provisioning-architecture.finalize-summary.json",
+    "browserCheckReceipt": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\user-provisioning-architecture.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "not-declared",
+    "count": 0,
+    "guidance": "For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize."
+  },
+  "codeAnalysisOffer": {
+    "action": "offer-code-analysis",
+    "reason": "Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.",
+    "instruction": "Use the referenced pitch once per repository and wait for consent before starting.",
+    "dependencies": "installed",
+    "diagramButton": false,
+    "quality": "showcase",
+    "start": {
+      "argv": [
+        "C:\\Program Files\\nodejs\\node.exe",
+        "C:\\Users\\vohun\\.gemini\\config\\skills\\archify\\bin\\archify.mjs",
+        "start",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System",
+        "--ir",
+        "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\architecture-user-provisioning-20261218\\candidate.json",
+        "--quality",
+        "showcase"
+      ]
+    },
+    "reference": "references/delivery-contract.md#architecture-diagnosis-offer"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-18T05:10:23.259Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 12706,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 2,
+      "routesOverSuggestedBends": 1,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "api-to-user",
+            "from": "api_user_controller",
+            "to": "web_user_controller",
+            "label": "Delegate store/update/toggleStatus",
+            "collectionIndex": 1,
+            "artifactIndex": 2
+          },
+          "right": {
+            "id": "admin-to-mobile",
+            "from": "admin_web",
+            "to": "mobile_app",
+            "label": "Bàn giao temp_password (1 lần)",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            273.5,
+            254
+          ]
+        },
+        {
+          "left": {
+            "id": "gate-to-caps",
+            "from": "sanctum_gate",
+            "to": "auth_capabilities",
+            "label": "status=1 · must_change_password",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "right": {
+            "id": "admin-to-mobile",
+            "from": "admin_web",
+            "to": "mobile_app",
+            "label": "Bàn giao temp_password (1 lần)",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "point": [
+            345.5,
+            428
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "admin-to-mobile",
+            "from": "admin_web",
+            "to": "mobile_app",
+            "label": "Bàn giao temp_password (1 lần)",
+            "collectionIndex": 7,
+            "artifactIndex": 8
+          },
+          "bends": 6,
+          "stretch": 1.474
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "api_user_controller → web_user_controller crosses admin_web → mobile_app: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "sanctum_gate → auth_capabilities crosses admin_web → mobile_app: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "admin_web → mobile_app needs 6 bends: move node admin_web or mobile_app so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

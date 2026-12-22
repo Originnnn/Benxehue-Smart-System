@@ -1,0 +1,204 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "P2 — Xe ra cổng với hợp đồng vận tải định kỳ (đã triển khai)",
+    "subtitle": "contract_covered → exempted/contract, không ví/không QR, mở barie · contract_manual → giữ pending, không mở",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "standard",
+    "output": "docs/architecture/p2-transport-contract-workflow.html"
+  },
+  "lanes": [
+    { "id": "gate", "label": "Cổng & phiên" },
+    { "id": "data", "label": "HĐ · kỳ · xe" },
+    { "id": "calc", "label": "ServiceFeeCalculator · coverage" },
+    { "id": "settle", "label": "Ghi nhận phiên & barie" }
+  ],
+  "phases": [
+    { "id": "read", "label": "1 · Xe ra cổng", "fromCol": 0, "toCol": 1, "variant": "emphasis" },
+    { "id": "quote", "label": "2 · Chốt coverage + snapshot", "fromCol": 2, "toCol": 3 },
+    { "id": "result", "label": "3 · Ghi nhận & barie", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["v_exit", "c_quote", "s_snapshot", "b_covered", "s_covered"],
+  "nodes": [
+    {
+      "id": "v_exit",
+      "lane": "gate",
+      "col": 0,
+      "type": "frontend",
+      "label": "Xe ra cổng",
+      "sublabel": "Camera ALPR / RFID / offline",
+      "tag": "out lane",
+      "width": 170
+    },
+    {
+      "id": "d_contract",
+      "lane": "data",
+      "col": 1,
+      "type": "database",
+      "label": "HĐ active + xe + kỳ",
+      "sublabel": "transport_contracts · vehicles · periods",
+      "tag": "resolveCoverage(vehicle, at)",
+      "width": 260
+    },
+    {
+      "id": "c_quote",
+      "lane": "calc",
+      "col": 2,
+      "type": "security",
+      "label": "ServiceFeeCalculator::quote()",
+      "sublabel": "mode=contract → resolveCoverage()",
+      "tag": "fail-closed",
+      "width": 270
+    },
+    {
+      "id": "s_snapshot",
+      "lane": "calc",
+      "col": 3,
+      "type": "backend",
+      "label": "applyQuoteToSession()",
+      "sublabel": "service_fee_status + snapshot HĐ/kỳ",
+      "tag": "service_fee_*",
+      "width": 260
+    },
+    {
+      "id": "b_covered",
+      "lane": "calc",
+      "col": 4,
+      "type": "backend",
+      "label": "contract_covered",
+      "sublabel": "active + kỳ paid đủ + đúng kỳ",
+      "tag": "reason=paid_period",
+      "width": 230
+    },
+    {
+      "id": "b_manual",
+      "lane": "calc",
+      "col": 5,
+      "type": "security",
+      "label": "contract_manual",
+      "sublabel": "chưa trả/thiếu kỳ/per_trip/chồng lấn",
+      "tag": "không fallback thu lượt",
+      "width": 250
+    },
+    {
+      "id": "s_covered",
+      "lane": "settle",
+      "col": 4,
+      "type": "backend",
+      "label": "exempted · contract",
+      "sublabel": "fee=0 · snapshot · mở barie RA",
+      "tag": "CONTRACT_COVERED",
+      "width": 250
+    },
+    {
+      "id": "s_manual",
+      "lane": "settle",
+      "col": 5,
+      "type": "security",
+      "label": "pending — giữ đóng",
+      "sublabel": "không ví · không VietQR · chờ trực ban",
+      "tag": "MANUAL_REVIEW",
+      "width": 250
+    }
+  ],
+  "edges": [
+    {
+      "id": "exit-quote",
+      "from": "v_exit",
+      "to": "c_quote",
+      "label": "lượt ra · biển số · thời điểm",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "contract-quote",
+      "from": "d_contract",
+      "to": "c_quote",
+      "label": "coverage input",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "quote-snapshot",
+      "from": "c_quote",
+      "to": "s_snapshot",
+      "label": "status + contract/period id",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "snapshot-covered",
+      "from": "s_snapshot",
+      "to": "b_covered",
+      "label": "đủ điều kiện covered",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "snapshot-manual",
+      "from": "s_snapshot",
+      "to": "b_manual",
+      "label": "không đủ / mơ hồ",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "covered-settle",
+      "from": "b_covered",
+      "to": "s_covered",
+      "label": "contract_covered",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "manual-settle",
+      "from": "b_manual",
+      "to": "s_manual",
+      "label": "contract_manual",
+      "variant": "security",
+      "role": "branch"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Đã triển khai thực tế (P2)",
+      "items": [
+        "Áp dụng cho CameraEventProcessor, RfidEventProcessor, OfflineGateSyncService và GateDeductionService::processExitDeduction — không phải thiết kế P3 target.",
+        "P2 test suite chạy lại 2026-12-19: 18 passed (289 assertions) — log logs/p2/archify-verification.md; full backend 605 pass theo báo cáo Lead.",
+        "Cách ly với contracts kiosk; auto-close/safety barie không thay đổi trong P2 — mở barie theo GateBarrierService hiện có (mặc định auto-close vẫn TẮT)."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Nhánh covered — không thu hai lần",
+      "items": [
+        "Điều kiện: HĐ active + liên kết xe còn hiệu lực + ngày ra trong period_start..period_end + kỳ status=paid + paid_amount ≥ amount − 0.009; ngày dương lịch.",
+        "Ghi phiên: parking_fee=0, service_fee_status=contract_covered, payment_status=exempted, payment_method=contract, paid_at=now(), snapshot transport_contract_id + transport_contract_period_id.",
+        "Không tạo VietQR (fee=0 + service_fee_status chặn QR), không trừ ví, không tạo khoản thu theo lượt; release slot; mở barie RA sau commit (idempotent barrier_opened:out:{session_uuid}).",
+        "GateDeductionService trả success=true, code=CONTRACT_COVERED (không rơi vào FREE_PASS/exempt)."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Nhánh contract_manual — chờ trực ban",
+      "items": [
+        "Lý do: kỳ pending/partial/overdue/waived, thiếu kỳ (contract_no_period), per_trip (contract_per_trip_manual), nhiều HĐ active chồng lấn (contract_ambiguous), hoặc không có HĐ (service_fee_mode_contract).",
+        "Giữ payment_status=pending; không tạo VietQR; không trừ ví; không tự mở barie; không tạo khoản thu mới; không fallback thu theo lượt.",
+        "GateDeductionService trả success=false, code=SERVICE_FEE_MANUAL_REVIEW; GateMonitor hiển thị contract_label 'Hợp đồng – chờ trực ban đối chiếu (mã HĐ)' và ẩn QR; confirmPayment P0 chặn 422.",
+        "Trực ban xử lý ngoại lệ bằng quy trình hiện có (barrier-override có audit) — không có auto-override trong P2."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Quản trị & giới hạn phạm vi",
+      "items": [
+        "API /api/v1/admin/transport-contracts: admin tạo/sửa/activate/terminate/gắn-tách xe/sinh kỳ/ghi nhận thanh toán; admin+staff xem danh sách/chi tiết/báo cáo công nợ & số lượt; customer/fleet 403.",
+        "recordPeriodPayment: reference unique idempotent (cùng kỳ trả bản ghi cũ; khác kỳ 422); partial→paid; trả thừa ghi note, không tự hoàn; kỳ waived/đã đủ → từ chối; mọi thao tác ghi có audit.",
+        "Chưa có màn hình Blade; chưa có ngân hàng tự thu, hóa đơn điện tử/thuế, POS; dữ liệu hợp đồng trong spec là mẫu mô phỏng, chưa có hợp đồng thật/thực địa; per_trip luôn manual."
+      ]
+    }
+  ]
+}

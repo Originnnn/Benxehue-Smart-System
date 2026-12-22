@@ -1,0 +1,277 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "P1 — IPN ngân hàng & ngoại lệ thanh toán cổng (đã triển khai)",
+    "subtitle": "handlePassagePayment: idempotent replay → duplicate/overpayment exception → mismatch/contract 409 → admin resolve + audit",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "standard",
+    "output": "docs/architecture/p1-payment-exception-workflow.html"
+  },
+  "lanes": [
+    { "id": "ipn", "label": "IPN ngân hàng" },
+    { "id": "hook", "label": "Webhook controller" },
+    { "id": "ledger", "label": "Phiên & ngoại lệ" },
+    { "id": "admin", "label": "Admin đối soát" },
+    { "id": "audit", "label": "Audit" }
+  ],
+  "phases": [
+    { "id": "ingest", "label": "1 · IPN & xác thực", "fromCol": 0, "toCol": 1, "variant": "emphasis" },
+    { "id": "decide", "label": "2 · Tra cứu & phân nhánh", "fromCol": 2, "toCol": 3 },
+    { "id": "settle", "label": "3 · Ghi nhận · ngoại lệ · resolve", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["ipn", "auth", "lookup", "pay", "overpay"],
+  "nodes": [
+    {
+      "id": "ipn",
+      "lane": "ipn",
+      "col": 0,
+      "type": "frontend",
+      "label": "IPN ngân hàng",
+      "sublabel": "POST /api/v1/payment/webhook",
+      "tag": "HMAC / secret header",
+      "width": 170
+    },
+    {
+      "id": "auth",
+      "lane": "hook",
+      "col": 1,
+      "type": "security",
+      "label": "Xác thực webhook",
+      "sublabel": "401 fail-closed · 422 thiếu dữ liệu",
+      "tag": "handle() · luồng BXH <biển> S<id>",
+      "width": 240
+    },
+    {
+      "id": "lookup",
+      "lane": "hook",
+      "col": 2,
+      "type": "security",
+      "label": "Tra cứu & khóa phiên",
+      "sublabel": "replay txn · S<id>+biển · phiên · 404",
+      "tag": "lockForUpdate",
+      "width": 230
+    },
+    {
+      "id": "idem",
+      "lane": "ledger",
+      "col": 3,
+      "type": "backend",
+      "label": "Idempotent replay — 200",
+      "sublabel": "txn = ref phiên paid · no-op · không mở barie",
+      "tag": "no new exception",
+      "width": 240
+    },
+    {
+      "id": "guards",
+      "lane": "hook",
+      "col": 3,
+      "type": "security",
+      "label": "Chặn 409 / 400",
+      "sublabel": "mismatch 409 · contract 409 · underpaid 400",
+      "tag": "fee≤0 409 · không đổi phiên",
+      "width": 240
+    },
+    {
+      "id": "pay",
+      "lane": "hook",
+      "col": 4,
+      "type": "backend",
+      "label": "Ghi phiên paid",
+      "sublabel": "paid · vietqr · ref · paid_at · mở barie sau commit",
+      "tag": "amount ≥ expected",
+      "width": 240
+    },
+    {
+      "id": "dup",
+      "lane": "ledger",
+      "col": 4,
+      "type": "database",
+      "label": "duplicate_payment (open)",
+      "sublabel": "phiên paid + txn khác · firstOrCreate",
+      "tag": "200 · giữ paid_at/ref · không mở",
+      "width": 240
+    },
+    {
+      "id": "overpay",
+      "lane": "ledger",
+      "col": 5,
+      "type": "database",
+      "label": "overpayment (open)",
+      "sublabel": "chênh > 0.009 · note không tự hoàn",
+      "tag": "phiên vẫn paid · barie 1 lần",
+      "width": 220
+    },
+    {
+      "id": "admin_list",
+      "lane": "admin",
+      "col": 4,
+      "type": "backend",
+      "label": "Admin xem ngoại lệ",
+      "sublabel": "GET /payment-exceptions?status=...",
+      "tag": "chỉ admin · staff 403",
+      "width": 220
+    },
+    {
+      "id": "admin_resolve",
+      "lane": "admin",
+      "col": 5,
+      "type": "security",
+      "label": "Admin resolve",
+      "sublabel": "resolved|dismissed · note ≥5 · đã đóng 409",
+      "tag": "không hoàn tiền · không mở barie",
+      "width": 240
+    },
+    {
+      "id": "audit",
+      "lane": "audit",
+      "col": 5,
+      "type": "database",
+      "label": "AuditLog",
+      "sublabel": "action + decision/note/type/txn/session/ip",
+      "tag": "gate_payment_exception_resolved",
+      "width": 220
+    }
+  ],
+  "edges": [
+    {
+      "id": "ipn-auth",
+      "from": "ipn",
+      "to": "auth",
+      "label": "IPN ký HMAC / secret",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "auth-lookup",
+      "from": "auth",
+      "to": "lookup",
+      "label": "luồng BXH <biển> S<id>",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "lookup-idem",
+      "from": "lookup",
+      "to": "idem",
+      "label": "txn đã paid (replay)",
+      "variant": "dashed",
+      "role": "return"
+    },
+    {
+      "id": "lookup-guards",
+      "from": "lookup",
+      "to": "guards",
+      "label": "mismatch · contract · underpaid",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "lookup-dup",
+      "from": "lookup",
+      "to": "dup",
+      "label": "phiên paid + txn khác",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "lookup-pay",
+      "from": "lookup",
+      "to": "pay",
+      "label": "pending + đủ tiền",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "pay-overpay",
+      "from": "pay",
+      "to": "overpay",
+      "label": "chênh > 0.009",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "dup-admin",
+      "from": "dup",
+      "to": "admin_list",
+      "label": "exception open",
+      "variant": "dashed",
+      "role": "async"
+    },
+    {
+      "id": "overpay-admin",
+      "from": "overpay",
+      "to": "admin_list",
+      "label": "exception open",
+      "variant": "dashed",
+      "role": "async"
+    },
+    {
+      "id": "admin-list-resolve",
+      "from": "admin_list",
+      "to": "admin_resolve",
+      "label": "chọn ngoại lệ",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "resolve-audit",
+      "from": "admin_resolve",
+      "to": "audit",
+      "label": "ghi audit cùng transaction",
+      "variant": "security",
+      "role": "main"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Đã triển khai thực tế (P1)",
+      "items": [
+        "Webhook: PaymentWebhookController::handlePassagePayment (routes /api/v1/payment/webhook & /webhook/banking-ipn) — xác thực HMAC/secret fail-closed 401; 422 nếu thiếu transaction_id/content/amount.",
+        "Migration 2026_12_20_000001 tạo gate_payment_exceptions: status open|resolved|dismissed; type overpayment|duplicate_payment; unique(type, transaction_id); FK phiên nullOnDelete; resolved_by/resolved_at.",
+        "Chạy lại 2026-12-19: GatePaymentExceptionTest + ServiceFeeStateConsistencyTest = 20 passed (246 assertions); VietQrPaymentTest underpaid = 1 passed — log logs/final/archify-p1-tests.log. Full backend 605 pass theo báo cáo Lead (chưa chạy lại toàn bộ)."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Thứ tự fail-closed trong handlePassagePayment",
+      "items": [
+        "1) Nếu transaction_id trùng transaction_ref của một phiên đã paid → 200 idempotent: trả session/paid_at cũ + payment_exception_id cũ; không đổi phiên, không mở barie, không tạo thêm exception.",
+        "2) Chọn phiên: S<id> + plate_normalized (hoặc pending fee>0 mới nhất → pending fee>0 → paid mới nhất); không có → 404.",
+        "3) Nếu phiên đã paid và txn khác → duplicate_payment exception (open) + 200 action=duplicate_payment_recorded; giữ nguyên paid_at/transaction_ref; không mở barie.",
+        "4) mismatch_reason → 409 mismatch_requires_manual_review; 5) service_fee_status contract_manual|contract_covered|error → 409 contract_requires_manual_review; 6) parking_fee ≤ 0 → 409; 7) amount < expected → 400 underpaid. Các nhánh 4–7 không đổi trạng thái phiên, không tạo exception."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Overpayment — paid + exception, không thu hai lần",
+      "items": [
+        "Khi amount ≥ expected: phiên → payment_status=paid, payment_method=vietqr, transaction_ref=txn, paid_at=now; afterCommit release slot + triggerAutoOpen('out') idempotent qua barrier_opened:out:{session_uuid}.",
+        "Nếu chênh > 0.009: firstOrCreate GatePaymentException(type=overpayment, transaction_id=txn, status=open, expected_amount, received_amount, note 'không tự hoàn tiền'); response có payment_exception_id + payment_exception_type; exception không chặn việc mở barie của phiên.",
+        "Không tự hoàn tiền; không tạo khoản thu thứ hai; replay cùng txn → firstOrCreate trả cùng exception, không mở barie lần nữa (test xác nhận manual_barrier:out không được set lại sau replay)."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Admin đối soát & audit",
+      "items": [
+        "GET /admin/gate-monitor/payment-exceptions?status=... — chỉ admin (staff 403); trả type, transaction_id, expected/received, status, plate, session_id, note, resolution_note, resolved_by/at.",
+        "POST /admin/gate-monitor/payment-exceptions/{exception}/resolve — decision resolved|dismissed; resolution_note required|min:5|max:1000; sai → 422; lockForUpdate; nếu status ≠ open → 409, không ghi audit.",
+        "Cập nhật status + resolution_note + resolved_by + resolved_at; AuditLog action gate_payment_exception_resolved (metadata exception_id, decision, note, type, transaction_id, session_id, ip) trong cùng transaction.",
+        "Resolve chỉ đóng hồ sơ đối soát: KHÔNG tự hoàn tiền, KHÔNG tự mở barie thêm lần nữa; trực ban/Admin xử lý hoàn tiền ngoài hệ thống."
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Phạm vi & giới hạn cần biết",
+      "items": [
+        "Workflow chỉ mô tả luồng thanh toán cước lượt qua cổng (BXH <biển> [S<id>]); nạp ví VETC (NAP) và hóa đơn/kỳ thuê/phạt (BXH DN) là luồng khác trong cùng webhook — không vẽ ở đây.",
+        "Mismatch/contract 409 và underpaid 400 được bảo đảm bởi code P0+P1; test minh họa nằm ở ServiceFeeStateConsistencyTest (mismatch) và VietQrPaymentTest (underpaid); contract 409 được kiểm ở TransportContractIntegrationTest (P2).",
+        "gate_payment_exceptions là sổ đối soát thủ công; không tự động hoàn tiền, không có UI riêng cho exception (dùng API admin), chưa có kết nối ngân hàng thật/thực địa.",
+        "Replay cùng transaction_id của duplicate: firstOrCreate(type, txn) trả cùng bản ghi — không nhân bản; replay txn của overpayment: nhánh idempotent đầu tiên trả lại exception cũ."
+      ]
+    }
+  ]
+}

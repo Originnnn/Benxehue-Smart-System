@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f854a2c1-bd87-4d1c-82f2-00a3c1b6bdcd",
+  "status": "current",
+  "command": "deliver",
+  "type": "erd",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\p2-transport-contract-erd\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\p2-transport-contract-erd.html",
+  "specification": {
+    "sha256": "ffe86f467acadecd5e979c67465f4c79e95a2f57ea83899e097ea5a954f5e9cc",
+    "bytes": 14370
+  },
+  "artifact": {
+    "sha256": "7da80cf4af0591fbe022bbb0125d6b4eb1d15dca6d2687763dcf970a86a77701",
+    "bytes": 997280
+  }
+}

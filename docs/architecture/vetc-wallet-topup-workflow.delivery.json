@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "46c148e4-b99b-4f12-9d72-15f8a1eb8f8e",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\vetc-wallet-topup-20261218\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\vetc-wallet-topup-workflow.html",
+  "specification": {
+    "sha256": "d26cd1fdd10b31f482210f157dd38a2ea04aca71991869e6193cfea8dd60f899",
+    "bytes": 6046
+  },
+  "artifact": {
+    "sha256": "3313977fe619270deb25aad329d895a844f46328f1b116c8aeab0c3839d35655",
+    "bytes": 957349
+  }
+}

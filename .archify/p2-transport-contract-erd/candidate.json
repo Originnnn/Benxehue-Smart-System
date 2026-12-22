@@ -1,0 +1,311 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "P2 — ERD hợp đồng vận tải định kỳ (đã triển khai)",
+    "subtitle": "4 bảng P2 + snapshot trên vehicle_entries_exits + quan hệ vehicles · migration 2026_12_20_000002/000003",
+    "output": "docs/architecture/p2-transport-contract-erd.html",
+    "quality_profile": "standard",
+    "views": [
+      {
+        "id": "contract",
+        "label": "Hợp đồng & xe",
+        "focus": ["transport_contracts", "transport_contract_vehicles", "vehicles"],
+        "note": "HĐ vận tải (khác contracts kiosk) gắn xe qua transport_contract_vehicles trong valid_from..valid_to; service + lock chặn chồng lấn."
+      },
+      {
+        "id": "billing",
+        "label": "Kỳ & thanh toán",
+        "focus": ["transport_contracts", "transport_contract_periods", "transport_contract_payments"],
+        "note": "Kỳ monthly/yearly sinh nối tiếp start_date..end_date; per_trip không tự sinh kỳ. Payment reference unique là khóa idempotent."
+      },
+      {
+        "id": "snapshot",
+        "label": "Snapshot cổng",
+        "focus": ["vehicle_entries_exits", "transport_contracts", "transport_contract_periods", "vehicles"],
+        "note": "Coverage resolve tại thời điểm ra; covered lưu snapshot contract/period, payment_status=exempted, payment_method=contract, parking_fee=0."
+      }
+    ]
+  },
+  "layout": {
+    "mode": "grid",
+    "gapX": 56,
+    "gapY": 36
+  },
+  "entities": [
+    {
+      "id": "transport_contract_vehicles",
+      "label": "transport_contract_vehicles",
+      "sublabel": "MỚI (P2) — unique(contract, vehicle, valid_from)",
+      "tag": "contract",
+      "row": 0,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "transport_contract_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "transport_contracts.id" },
+        { "name": "vehicle_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "vehicles.id" },
+        { "name": "valid_from", "type": "DATE" },
+        { "name": "valid_to", "type": "DATE NULL" },
+        { "name": "created_at", "type": "TIMESTAMP NULL" },
+        { "name": "updated_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "transport_contracts",
+      "label": "transport_contracts",
+      "sublabel": "MỚI (P2) — contract_code unique",
+      "tag": "contract",
+      "row": 0,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "contract_code", "type": "VARCHAR(60)", "key": "uk" },
+        { "name": "operator_name", "type": "VARCHAR(255)" },
+        { "name": "start_date", "type": "DATE" },
+        { "name": "end_date", "type": "DATE" },
+        { "name": "billing_cycle", "type": "VARCHAR(20) DEFAULT 'monthly'" },
+        { "name": "period_amount", "type": "DECIMAL(15,2) DEFAULT 0" },
+        { "name": "status", "type": "VARCHAR(20) DEFAULT 'draft'" },
+        { "name": "note", "type": "TEXT NULL" },
+        { "name": "created_by", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "users.id" },
+        { "name": "updated_by", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "users.id" },
+        { "name": "created_at", "type": "TIMESTAMP NULL" },
+        { "name": "updated_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "transport_contract_periods",
+      "label": "transport_contract_periods",
+      "sublabel": "MỚI (P2) — unique(contract, period_start)",
+      "tag": "billing",
+      "row": 0,
+      "col": 2,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "transport_contract_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "transport_contracts.id" },
+        { "name": "period_start", "type": "DATE" },
+        { "name": "period_end", "type": "DATE" },
+        { "name": "amount", "type": "DECIMAL(15,2)" },
+        { "name": "due_date", "type": "DATE" },
+        { "name": "paid_amount", "type": "DECIMAL(15,2) DEFAULT 0" },
+        { "name": "status", "type": "VARCHAR(20) DEFAULT 'pending'" },
+        { "name": "paid_at", "type": "TIMESTAMP NULL" },
+        { "name": "note", "type": "TEXT NULL" },
+        { "name": "created_at", "type": "TIMESTAMP NULL" },
+        { "name": "updated_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "transport_contract_payments",
+      "label": "transport_contract_payments",
+      "sublabel": "MỚI (P2) — reference unique (idempotent)",
+      "tag": "billing",
+      "row": 0,
+      "col": 3,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "transport_contract_period_id", "type": "BIGINT UNSIGNED", "key": "fk", "references": "transport_contract_periods.id" },
+        { "name": "amount", "type": "DECIMAL(15,2)" },
+        { "name": "method", "type": "VARCHAR(20) DEFAULT 'cash'" },
+        { "name": "reference", "type": "VARCHAR(100)", "key": "uk" },
+        { "name": "paid_at", "type": "TIMESTAMP" },
+        { "name": "recorded_by", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "users.id" },
+        { "name": "note", "type": "TEXT NULL" },
+        { "name": "created_at", "type": "TIMESTAMP NULL" },
+        { "name": "updated_at", "type": "TIMESTAMP NULL" }
+      ]
+    },
+    {
+      "id": "vehicles",
+      "label": "vehicles",
+      "sublabel": "hiện có — nguồn xe/coverage (cột P2 liên quan)",
+      "tag": "fleet",
+      "row": 1,
+      "col": 0,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "plate_number", "type": "VARCHAR(15)", "key": "uk" },
+        { "name": "plate_normalized", "type": "VARCHAR(20)", "key": "uk" },
+        { "name": "operator_name", "type": "VARCHAR(100) NULL" },
+        { "name": "service_fee_mode", "type": "VARCHAR(20) DEFAULT 'contract'" },
+        { "name": "is_active", "type": "BOOLEAN DEFAULT 1" }
+      ]
+    },
+    {
+      "id": "vehicle_entries_exits",
+      "label": "vehicle_entries_exits",
+      "sublabel": "hiện có + snapshot P2 (2 cột) — cột khác lược bỏ",
+      "tag": "gate-snapshot",
+      "row": 1,
+      "col": 1,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "session_uuid", "type": "CHAR(36)", "key": "uk" },
+        { "name": "vehicle_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "vehicles.id" },
+        { "name": "plate_number", "type": "VARCHAR(15)" },
+        { "name": "exit_time", "type": "DATETIME(3) NULL" },
+        { "name": "parking_fee", "type": "DECIMAL(12,2) DEFAULT 0" },
+        { "name": "payment_status", "type": "ENUM(pending,paid,exempted)" },
+        { "name": "payment_method", "type": "VARCHAR(20) DEFAULT 'vietqr'" },
+        { "name": "paid_at", "type": "TIMESTAMP NULL" },
+        { "name": "service_fee_status", "type": "VARCHAR(30) NULL" },
+        { "name": "transport_contract_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "transport_contracts.id" },
+        { "name": "transport_contract_period_id", "type": "BIGINT UNSIGNED NULL", "key": "fk", "references": "transport_contract_periods.id" }
+      ]
+    },
+    {
+      "id": "users",
+      "label": "users",
+      "sublabel": "hiện có — audit actor (cột liên quan, không vẽ đủ)",
+      "tag": "audit",
+      "row": 1,
+      "col": 2,
+      "attributes": [
+        { "name": "id", "type": "BIGINT UNSIGNED", "key": "pk" },
+        { "name": "name", "type": "VARCHAR(255)" },
+        { "name": "email", "type": "VARCHAR(255)", "key": "uk" },
+        { "name": "role", "type": "ENUM(admin,staff,customer)" },
+        { "name": "status", "type": "BOOLEAN DEFAULT 1" }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "tc_vehicle_contract",
+      "from": "transport_contract_vehicles",
+      "to": "transport_contracts",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thuộc HĐ"
+    },
+    {
+      "id": "tc_vehicle_vehicle",
+      "from": "transport_contract_vehicles",
+      "to": "vehicles",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "xe được gắn"
+    },
+    {
+      "id": "period_contract",
+      "from": "transport_contract_periods",
+      "to": "transport_contracts",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "kỳ của HĐ"
+    },
+    {
+      "id": "payment_period",
+      "from": "transport_contract_payments",
+      "to": "transport_contract_periods",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "label": "thanh toán kỳ"
+    },
+    {
+      "id": "entry_contract",
+      "from": "vehicle_entries_exits",
+      "to": "transport_contracts",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "snapshot HĐ"
+    },
+    {
+      "id": "entry_period",
+      "from": "vehicle_entries_exits",
+      "to": "transport_contract_periods",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "snapshot kỳ"
+    },
+    {
+      "id": "entry_vehicle",
+      "from": "vehicle_entries_exits",
+      "to": "vehicles",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "xe (nullable)"
+    },
+    {
+      "id": "contract_created_by",
+      "from": "transport_contracts",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "created_by"
+    },
+    {
+      "id": "contract_updated_by",
+      "from": "transport_contracts",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "updated_by"
+    },
+    {
+      "id": "payment_recorded_by",
+      "from": "transport_contract_payments",
+      "to": "users",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "label": "recorded_by"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Đã triển khai thực tế (P2)",
+      "items": [
+        "Migration 2026_12_20_000002 tạo 4 bảng transport_contract_*; 2026_12_20_000003 thêm transport_contract_id + transport_contract_period_id (nullable, nullOnDelete) vào vehicle_entries_exits.",
+        "Đây là schema ĐÃ CHẠY trên code hiện tại — không phải thiết kế P3 target; P2 tách khỏi contracts (hợp đồng thuê kiosk).",
+        "P2 test suite chạy lại 2026-12-19: 18 passed (289 assertions) — log logs/p2/archify-verification.md; full backend 605 pass theo báo cáo Lead."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Ràng buộc & toàn vẹn",
+      "items": [
+        "UNIQUE: transport_contracts.contract_code; tc_vehicles(contract_id, vehicle_id, valid_from); periods(contract_id, period_start); payments.reference; entries.session_uuid.",
+        "FK con → cha: tc_vehicles/periods cascade theo contract; payments cascade theo period; snapshot entries nullOnDelete; xe/người dùng nullOnDelete theo migration hiện có.",
+        "Không có exclusion constraint chống chồng lấn trong DB (MySQL/SQLite): TransportContractService dùng DB::transaction + lockForUpdate + kiểm tra overlap; bypass service có thể sinh chồng lấn.",
+        "Index: contracts(status,start_date,end_date) & operator_name; tc_vehicles(vehicle_id,valid_from,valid_to); periods(contract_id,status,period_start); payments.paid_at; entries.transport_contract_id / period_id."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Coverage & snapshot trên phiên",
+      "items": [
+        "resolveCoverage(vehicle, at): HĐ active + xe thuộc trong valid_from..valid_to + ngày ra trong period_start..period_end + kỳ status=paid và paid_amount ≥ amount − 0.009 → covered/paid_period.",
+        "Không covered: pending/partial/overdue/waived, thiếu kỳ, per_trip, nhiều HĐ active chồng lấn → not_covered/contract_manual (reason riêng); không HĐ → no_contract/service_fee_mode_contract; không fallback thu theo lượt.",
+        "Covered ghi lên phiên: parking_fee=0, service_fee_status=contract_covered, payment_status=exempted, payment_method=contract, paid_at=now(), snapshot contract_id + period_id.",
+        "contract_manual/error: giữ payment_status=pending, không tạo VietQR (fee=0), không trừ ví, không tự mở; snapshot HĐ/kỳ có thể ghi nếu xác định được."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Thanh toán kỳ — idempotent & fail-closed",
+      "items": [
+        "recordPeriodPayment(periodId, amount, method, reference): reference unique; cùng reference cùng kỳ → trả bản ghi cũ; khác kỳ → DomainException (422).",
+        "applied = min(amount, outstanding); paid_amount += applied; status paid khi đủ (paid_amount + 0.009 ≥ amount) else partial; phần vượt ghi note 'chuyển thừa', không tự hoàn.",
+        "Kỳ waived hoặc đã paid đủ → từ chối ghi nhận; kỳ paid_at giữ mốc đầu tiên; audit transport_contract_payment_recorded + các action lifecycle khác.",
+        "Quyền: admin ghi (tạo/sửa/activate/terminate/gắn-tách xe/sinh kỳ/ghi nhận thanh toán); admin+staff xem list/detail/report; customer/fleet 403. API-only, chưa có màn hình Blade."
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "Ghi chú đọc sơ đồ",
+      "items": [
+        "users chỉ vẽ cột liên quan (id/name/email/role/status); created_by/updated_by/recorded_by là FK thật tới users.id (audit actor).",
+        "vehicle_entries_exits: chỉ vẽ các cột liên quan P2 + khóa; các cột cũ khác (entry_time, fusion_status, snapshot_path, service_fee_rate_id…) lược bỏ — không phải schema đầy đủ.",
+        "vehicles: chỉ vẽ cột liên quan coverage (plate, operator, service_fee_mode, is_active…); cột khác lược bỏ.",
+        "Dữ liệu hợp đồng mẫu trong spec là mô phỏng; chưa có hợp đồng thật/thực địa; coverage theo ngày dương lịch; per_trip luôn chờ trực ban."
+      ]
+    }
+  ]
+}

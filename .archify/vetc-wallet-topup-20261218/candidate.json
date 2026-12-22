@@ -1,0 +1,90 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Ví VETC — Top-up order, IPN inbox & xác nhận theo trạng thái đơn",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/vetc-wallet-topup-workflow.html"
+  },
+  "lanes": [
+    { "id": "mobile", "label": "Mobile · Fleet (Flutter)" },
+    { "id": "api", "label": "Laravel · Wallet API" },
+    { "id": "data", "label": "Database · Ledger & inbox" },
+    { "id": "bank", "label": "Ngân hàng · VietQR" },
+    { "id": "review", "label": "Ngoại lệ · Đối soát", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "create", "label": "1 · Tạo đơn nạp", "fromCol": 0, "toCol": 1, "variant": "emphasis" },
+    { "id": "pay", "label": "2 · QR, thanh toán & IPN", "fromCol": 2, "toCol": 3 },
+    { "id": "confirm", "label": "3 · Tất toán & xác nhận", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "m_open",
+    "a_create",
+    "a_qr",
+    "b_bank",
+    "a_webhook",
+    "a_settle",
+    "d_wallet"
+  ],
+  "nodes": [
+    { "id": "m_open", "lane": "mobile", "col": 0, "type": "frontend", "label": "Mở sheet nạp", "sublabel": "chọn số tiền", "width": 148 },
+    { "id": "a_create", "lane": "api", "col": 1, "type": "backend", "label": "WalletTopupService", "sublabel": "createTopupOrder()", "tag": "không nhận plate_number", "width": 148 },
+    { "id": "a_qr", "lane": "api", "col": 2, "type": "backend", "label": "QR của đơn", "sublabel": "NAP TOPUP_<ULID>", "tag": "TTL 300 giây", "width": 148 },
+    { "id": "b_bank", "lane": "bank", "col": 3, "type": "cloud", "label": "Ngân hàng", "sublabel": "KH quét QR & chuyển tiền", "tag": "gửi IPN", "width": 148 },
+    { "id": "a_webhook", "lane": "api", "col": 3, "type": "backend", "label": "PaymentWebhook", "sublabel": "HMAC fail-closed", "tag": "ghi inbox trước", "width": 148 },
+    { "id": "a_settle", "lane": "api", "col": 4, "type": "security", "label": "Khóa & tất toán", "sublabel": "event → order → wallet", "tag": "transaction", "width": 148 },
+    { "id": "a_status", "lane": "api", "col": 5, "type": "backend", "label": "GET topup-orders", "sublabel": "owner/admin scope", "width": 148 },
+    { "id": "m_poll", "lane": "mobile", "col": 5, "type": "frontend", "label": "Poll & hiển thị kết quả", "sublabel": "paid · expired · review", "tag": "không đoán theo số dư", "width": 176 },
+    { "id": "d_order", "lane": "data", "col": 1, "type": "database", "label": "wallet_topup_orders", "sublabel": "topup_code UQ · amount", "tag": "pending → paid", "width": 148 },
+    { "id": "d_inbox", "lane": "data", "col": 3, "type": "database", "label": "bank_ipn_events", "sublabel": "external_transaction_id UQ", "tag": "khóa toàn cục", "width": 148 },
+    { "id": "d_wallet", "lane": "data", "col": 4, "type": "database", "label": "FleetWallet + Ledger", "sublabel": "topup theo ref đơn", "tag": "lockForUpdate", "width": 148 },
+    { "id": "x_review", "lane": "review", "col": 4, "type": "security", "label": "Không thể tự tất toán", "sublabel": "sai tiền · quá hạn · ví khóa", "tag": "đơn đã trả + IPN mới", "width": 148 },
+    { "id": "x_state", "lane": "review", "col": 5, "type": "database", "label": "Lưu review", "sublabel": "event + order giữ dấu vết", "tag": "không cộng trùng", "width": 148 }
+  ],
+  "edges": [
+    { "id": "open-create", "from": "m_open", "to": "a_create", "label": "POST /fleet/wallets/{id}/topup-qr", "variant": "emphasis" },
+    { "id": "create-order", "from": "a_create", "to": "d_order", "label": "insert pending", "variant": "default" },
+    { "id": "create-qr", "from": "a_create", "to": "a_qr", "label": "trả payload", "variant": "emphasis" },
+    { "id": "qr-to-bank", "from": "a_qr", "to": "b_bank", "label": "KH quét QR & chuyển tiền", "variant": "default" },
+    { "id": "bank-ipn", "from": "b_bank", "to": "a_webhook", "label": "IPN", "variant": "emphasis" },
+    { "id": "webhook-inbox", "from": "a_webhook", "to": "d_inbox", "label": "claim unique txn", "variant": "dashed" },
+    { "id": "webhook-settle", "from": "a_webhook", "to": "a_settle", "label": "đơn hợp lệ", "variant": "emphasis" },
+    { "id": "settle-wallet", "from": "a_settle", "to": "d_wallet", "label": "cộng ví đúng 1 lần", "variant": "emphasis" },
+    { "id": "settle-review", "from": "a_settle", "to": "x_review", "label": "bất thường", "variant": "security", "role": "branch" },
+    { "id": "review-state", "from": "x_review", "to": "x_state", "label": "review_required", "variant": "security" },
+    { "id": "settle-status", "from": "a_settle", "to": "a_status", "label": "đơn paid", "variant": "dashed" },
+    { "id": "status-poll", "from": "a_status", "to": "m_poll", "label": "paid / expired / review", "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Bất biến tiền",
+      "items": [
+        "external_transaction_id unique toàn cục; IPN được lưu trước khi chạm số dư",
+        "Một đơn chỉ cộng ví một lần; IPN thứ hai cho đơn đã trả vào review",
+        "Chỉ cộng khi đúng đơn, đúng số tiền, còn hạn và ví active"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Hợp đồng Mobile",
+      "items": [
+        "QR mới chỉ sinh khi người dùng mở sheet; nội dung NAP TOPUP_<ULID>",
+        "Không gửi plate_number lên server khi tạo QR",
+        "Chỉ status=paid mới báo thành công; expired ẩn QR; review yêu cầu đối soát"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Bằng chứng hồi quy",
+      "items": [
+        "VetcWalletTopupFlowTest: sai ví, sai tiền, quá hạn, trùng IPN, review",
+        "VetcWalletRaceTest: race cạn ví giữ phiên pending, không trả 500",
+        "Mobile: 3 widget test paid/expired/review thay heuristic số dư"
+      ]
+    }
+  ]
+}

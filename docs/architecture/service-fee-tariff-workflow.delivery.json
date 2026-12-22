@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "8877c170-1084-4f57-8f15-a5307ad0ef1f",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\.archify\\service-fee-tariff-20261219\\candidate.json",
+  "output": "C:\\Users\\vohun\\OneDrive\\Máy tính\\BenxeHue\\Kiosk_Rental_System\\docs\\architecture\\service-fee-tariff-workflow.html",
+  "specification": {
+    "sha256": "b9c8a9f0d7bc8993df7f51d2e44dfdd26b059001d0cc37cabb93760a9c1f5135",
+    "bytes": 3904
+  },
+  "artifact": {
+    "sha256": "26348e49afc915651673f0b9bf9765ccbdc9dca6323d3866470d50a3d9059467",
+    "bytes": 939791
+  }
+}

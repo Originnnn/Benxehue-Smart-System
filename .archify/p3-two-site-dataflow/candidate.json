@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "P3 — Data-flow 2 bến / 4 làn (TARGET ONLY – NOT IMPLEMENTED)",
+    "subtitle": "Bến A: BXH-HUE-01 · Bến B: BXH-HUE-02 (minh họa) — thiết kế mục tiêu, chưa triển khai",
+    "output": "docs/architecture/p3-two-site-dataflow.html",
+    "quality_profile": "showcase"
+  },
+  "stages": [
+    { "label": "Bến & thiết bị" },
+    { "label": "Edge node" },
+    { "label": "Laravel API — site context" },
+    { "label": "Lưu trữ" },
+    { "label": "Tiêu thụ theo bến" }
+  ],
+  "nodes": [
+    {
+      "id": "site_a",
+      "type": "frontend",
+      "label": "Bến A",
+      "sublabel": "BXH-HUE-01 · 2 làn",
+      "tag": "2 làn",
+      "stage": 0,
+      "row": 0
+    },
+    {
+      "id": "site_b",
+      "type": "frontend",
+      "label": "Bến B",
+      "sublabel": "BXH-HUE-02 · 2 làn",
+      "tag": "2 làn",
+      "stage": 0,
+      "row": 1
+    },
+    {
+      "id": "edge_a",
+      "type": "backend",
+      "label": "Edge node A",
+      "sublabel": "ALPR · RFID · relay",
+      "tag": "local safety",
+      "stage": 1,
+      "row": 0
+    },
+    {
+      "id": "edge_b",
+      "type": "backend",
+      "label": "Edge node B",
+      "sublabel": "ALPR · RFID · relay",
+      "tag": "local safety",
+      "stage": 1,
+      "row": 1
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Laravel API",
+      "sublabel": "site_code → site_id",
+      "tag": "HMAC · fail-closed",
+      "stage": 2,
+      "row": 0
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "MySQL",
+      "sublabel": "sites · lanes · events",
+      "tag": "site-scoped",
+      "stage": 3,
+      "row": 0
+    },
+    {
+      "id": "monitor",
+      "type": "backend",
+      "label": "Gate Monitor",
+      "sublabel": "lọc theo user_site_roles",
+      "tag": "theo bến",
+      "stage": 4,
+      "row": 0
+    },
+    {
+      "id": "revenue",
+      "type": "backend",
+      "label": "Doanh thu bến",
+      "sublabel": "4 nguồn · lọc site_id",
+      "tag": "gate + kiosk",
+      "stage": 4,
+      "row": 1
+    }
+  ],
+  "flows": [
+    {
+      "id": "site-a-edge-a",
+      "from": "site_a",
+      "to": "edge_a",
+      "label": "camera · RFID",
+      "classification": "sự kiện + tín hiệu cảm biến",
+      "variant": "default"
+    },
+    {
+      "id": "site-b-edge-b",
+      "from": "site_b",
+      "to": "edge_b",
+      "label": "camera · RFID",
+      "classification": "sự kiện + tín hiệu cảm biến",
+      "variant": "default"
+    },
+    {
+      "id": "edge-a-api",
+      "from": "edge_a",
+      "to": "api",
+      "label": "HMAC + site=A",
+      "classification": "event · lane-state · sync",
+      "variant": "emphasis"
+    },
+    {
+      "id": "edge-b-api",
+      "from": "edge_b",
+      "to": "api",
+      "label": "HMAC + site=B",
+      "classification": "event · lane-state · sync",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-db",
+      "from": "api",
+      "to": "db",
+      "label": "ghi site + lane",
+      "classification": "events · sessions · audit",
+      "variant": "emphasis"
+    },
+    {
+      "id": "db-monitor",
+      "from": "db",
+      "to": "monitor",
+      "label": "lọc theo site",
+      "classification": "chỉ bến trong membership",
+      "variant": "default"
+    },
+    {
+      "id": "db-revenue",
+      "from": "db",
+      "to": "revenue",
+      "label": "4 nguồn / site",
+      "classification": "gate · rent · utility · violation",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "TARGET ONLY – NOT IMPLEMENTED",
+      "items": [
+        "Đây là data-flow mục tiêu P3; chưa có sites/lanes/site_id hay 4 làn/2 bến trong mã hiện tại.",
+        "Hiện trạng: 1 bến, 2 làn cố định; 1 SQLite offline dùng chung; 1 bộ NSSM 2 ALPR + 2 RFID + 1 relay; RBAC toàn cục.",
+        "Mọi mũi tên/mốc dưới đây là thiết kế; không phải bằng chứng đã triển khai hay đã đo."
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Hai bến — hai edge node, site là ranh giới",
+      "items": [
+        "Mỗi bến có edge node riêng (PC/ALPR/RFID/relay/controller/safety/UPS) và DB offline riêng; không dùng chung COM/kênh/SQLite.",
+        "Thiết bị gửi site_code + HMAC; device key gắn bến; site_code thiếu/không khớp → 422/403 (fail-closed) khi đã có ≥2 bến.",
+        "Bến mặc định BXH-HUE-01 giữ mã cũ CAM_IN_01/CAM_OUT_01/RFID_IN_01/RFID_OUT_01; bến B dùng mã riêng (ví dụ B-CAM-IN-01) để vận hành dễ phân biệt."
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Dữ liệu & báo cáo theo bến",
+      "items": [
+        "vehicle_events / vehicle_entries_exits mang site_id + lane_id; dedup/fusion/state khóa theo (site_id, lane_id) — không theo gate_type.",
+        "Doanh thu cổng lọc trực tiếp entries_exits.site_id; thuê/điện nước/phạt lọc qua kiosks.site_id; zone chỉ còn là bộ lọc con.",
+        "Gate Monitor + Mobile Staff lọc theo user_site_roles; cross-site 403/404; site_code=all chỉ với quyền tổng hợp tường minh."
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "An toàn làn (P3-3) — chưa có trong hiện trạng",
+      "items": [
+        "Mỗi edge node có Lane Safety FSM: radar + loop/photocell + E-stop + limit + UPS + supervision; chỉ đóng khi TẤT CẢ cảm biến an toàn xác nhận.",
+        "Camera/RFID chỉ kích hoạt/phủ quyết — không phải cảm biến an toàn; lỗi cảm biến → sensor_fault, không hạ tự động.",
+        "Quyết định đóng chạy cục bộ tại edge + hardware interlock; Laravel chỉ yêu cầu/ghi nhận; không xếp lệnh đóng; state/audit theo lane_id."
+      ]
+    }
+  ]
+}

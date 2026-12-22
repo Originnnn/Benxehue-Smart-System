@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Biểu giá dịch vụ xe ra vào bến — ServiceFeeCalculator",
+    "animation": "trace",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "output": "docs/architecture/service-fee-tariff-workflow.html"
+  },
+  "lanes": [
+    { "id": "gate", "label": "Cổng / Phiên xe" },
+    { "id": "data", "label": "Hồ sơ xe · Rate card · Vé tháng" },
+    { "id": "calc", "label": "ServiceFeeCalculator" }
+  ],
+  "phases": [
+    { "id": "read", "label": "1 · Xe ra bến", "fromCol": 0, "toCol": 1, "variant": "emphasis" },
+    { "id": "quote", "label": "2 · Tính phí duy nhất", "fromCol": 2, "toCol": 3 },
+    { "id": "result", "label": "3 · Kết quả fail-closed", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["v_exit", "c_quote", "g_charge"],
+  "nodes": [
+    { "id": "v_exit", "lane": "gate", "col": 0, "type": "frontend", "label": "Xe ra bến", "sublabel": "mỗi lần ra thu 1 lượt", "width": 160 },
+    { "id": "d_inputs", "lane": "data", "col": 1, "type": "database", "label": "Hồ sơ xe + bảng giá", "sublabel": "service_fee_mode · tariff_class · seat_count · rate hiệu lực · vé tháng", "tag": "versioned", "width": 264 },
+    { "id": "c_quote", "lane": "calc", "col": 2, "type": "security", "label": "ServiceFeeCalculator", "sublabel": "quote() → chargeable | exempt | contract_manual | error", "tag": "không đoán giá khi thiếu rate", "width": 206 },
+    { "id": "g_charge", "lane": "data", "col": 4, "type": "backend", "label": "Chargeable", "sublabel": "tạo VietQR / trừ VETC / snapshot", "tag": "VAT included", "width": 160 },
+    { "id": "g_exempt", "lane": "calc", "col": 4, "type": "backend", "label": "Exempt", "sublabel": "miễn thu đúng diện / vé tháng còn hạn", "width": 160 },
+    { "id": "g_manual", "lane": "gate", "col": 4, "type": "security", "label": "Contract / Error", "sublabel": "không tự trừ, không tự mở barie", "tag": "chuyển trực ban", "width": 160 }
+  ],
+  "edges": [
+    { "id": "exit-quote", "from": "v_exit", "to": "c_quote", "label": "xe ra bến", "variant": "emphasis" },
+    { "id": "inputs-quote", "from": "d_inputs", "to": "c_quote", "label": "cấu hình + rate hiệu lực", "variant": "dashed" },
+    { "id": "quote-charge", "from": "c_quote", "to": "g_charge", "label": "chargeable", "variant": "emphasis" },
+    { "id": "quote-exempt", "from": "c_quote", "to": "g_exempt", "label": "exempt", "variant": "default" },
+    { "id": "quote-manual", "from": "c_quote", "to": "g_manual", "label": "contract_manual / error", "variant": "security", "role": "branch" }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Quy tắc tiền",
+      "items": [
+        "Mỗi lần xe ra thu 1 lượt; không còn block giờ; giá đã gồm VAT",
+        "15 nhóm: taxi/xe máy 5k, xe khách 10/15/20k, xe tải 10/15/20k, container 60k, vãng lai 20/25k",
+        "Thiếu rate hoặc trùng hiệu lực → error, không fallback 20.000đ"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Cấu hình an toàn",
+      "items": [
+        "Xe hiện hữu mặc định service_fee_mode=contract; admin cấu hình từng xe có audit",
+        "Xe trung chuyển: vé tháng admin đánh dấu; còn hạn miễn, hết hạn thu vãng lai theo seat_count",
+        "Snapshot tariff_class/rate/VAT lên phiên để đối soát lịch sử"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Bằng chứng",
+      "items": [
+        "ServiceFeeCalculatorTest + VehicleServiceFeeProfileServiceTest + ServiceFeeAdminApiTest",
+        "ServiceFeeGateIntegrationTest: RFID taxi trừ 5.000đ; hợp đồng giữ pending, không mở barie",
+        "Backend full suite 567 passed; Flutter 148 passed; Dart analyze sạch"
+      ]
+    }
+  ]
+}

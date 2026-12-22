@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Cấp Tài Khoản Admin → Mobile · Luồng Có Kiểm Soát (18/12/2026)",
+    "output": "docs/architecture/user-provisioning-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en"
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "admin_web",
+      "type": "frontend",
+      "label": "Admin Web",
+      "sublabel": "/admin/users · Modal Thêm người dùng",
+      "tag": "4 role · temporary password"
+    },
+    {
+      "id": "web_user_controller",
+      "type": "backend",
+      "label": "UserController (Web)",
+      "sublabel": "validate · DB::transaction · revoke cũ",
+      "tag": "Single write path"
+    },
+    {
+      "id": "api_user_controller",
+      "type": "backend",
+      "label": "API\\UserController",
+      "sublabel": "/api/users delegate web flow",
+      "tag": "No bypass"
+    },
+    {
+      "id": "auth_capabilities",
+      "type": "backend",
+      "label": "AuthController",
+      "sublabel": "login · buildCapabilities()",
+      "tag": "Capability thay role thô"
+    },
+    {
+      "id": "sanctum_gate",
+      "type": "security",
+      "label": "Sanctum Guard",
+      "sublabel": "check.status + must_change_password",
+      "tag": "Chặn nghiệp vụ trước đổi MK"
+    },
+    {
+      "id": "mobile_app",
+      "type": "frontend",
+      "label": "Flutter Mobile",
+      "sublabel": "AuthCapabilities → bottom tabs",
+      "tag": "Admin 5 tab · Staff 4 tab"
+    },
+    {
+      "id": "mysql_users",
+      "type": "database",
+      "label": "MySQL · users",
+      "sublabel": "email UQ · phone UQ users_phone_unique",
+      "tag": "Định danh đăng nhập rõ ràng"
+    },
+    {
+      "id": "audit_logs",
+      "type": "database",
+      "label": "Audit & Reset Logs",
+      "sublabel": "audit_logs · password_reset_logs",
+      "tag": "user_created trong transaction"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Laravel 13 Backend · kiosk_rental/ — một đường ghi tài khoản",
+      "wraps": [
+        "web_user_controller",
+        "api_user_controller",
+        "auth_capabilities",
+        "sanctum_gate"
+      ]
+    },
+    {
+      "kind": "security-group",
+      "label": "Identity Perimeter",
+      "wraps": [
+        "sanctum_gate",
+        "auth_capabilities"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "admin-web-to-user",
+      "from": "admin_web",
+      "to": "web_user_controller",
+      "label": "POST /admin/users (JSON)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "api-to-user",
+      "from": "api_user_controller",
+      "to": "web_user_controller",
+      "label": "Delegate store/update/toggleStatus",
+      "variant": "dashed"
+    },
+    {
+      "id": "user-to-mysql",
+      "from": "web_user_controller",
+      "to": "mysql_users",
+      "label": "Validate unique · DB::transaction"
+    },
+    {
+      "id": "user-to-audit",
+      "from": "web_user_controller",
+      "to": "audit_logs",
+      "label": "user_created + reset log",
+      "variant": "dashed"
+    },
+    {
+      "id": "mobile-to-login",
+      "from": "mobile_app",
+      "to": "sanctum_gate",
+      "label": "Đăng nhập email / SĐT → Sanctum",
+      "variant": "security"
+    },
+    {
+      "id": "gate-to-caps",
+      "from": "sanctum_gate",
+      "to": "auth_capabilities",
+      "label": "status=1 · must_change_password"
+    },
+    {
+      "id": "caps-to-mobile",
+      "from": "auth_capabilities",
+      "to": "mobile_app",
+      "label": "capabilities → 4/5 tab",
+      "variant": "emphasis"
+    },
+    {
+      "id": "admin-to-mobile",
+      "from": "admin_web",
+      "to": "mobile_app",
+      "label": "Bàn giao temp_password (1 lần)",
+      "variant": "dashed"
+    },
+    {
+      "id": "mysql-to-caps",
+      "from": "mysql_users",
+      "to": "auth_capabilities",
+      "label": "role + customerProfile",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Một đường ghi tài khoản",
+      "items": [
+        "Tạo mới: mật khẩu tạm 12 ký tự · must_change_password=true · created_by",
+        "User + PasswordResetLog + AuditLog(user_created) trong DB::transaction",
+        "4 role: admin / staff / fleet / customer"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Mobile hoạt động sau khi tạo",
+      "items": [
+        "Đăng nhập bằng email hoặc SĐT; phone unique nên không chọn nhầm user",
+        "Chưa đổi mật khẩu: mọi nghiệp vụ trả 403 MUST_CHANGE_PASSWORD",
+        "Đổi mật khẩu xong: auth/me trả must_change_password=false · staff endpoints 200",
+        "Admin không cần customerProfile vẫn có can_access_merchant=true → 5 tab"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Bất biến đã khóa bằng test",
+      "items": [
+        "Trùng phone → 422; regex phone 0[35789]xxxxxxxx; 0|… bị từ chối",
+        "DELETE /api/users/{id} chỉ khóa mềm (status=0), tuyệt đối không hard delete",
+        "API /api/users dùng cùng validate, forced password, self/last-admin guard với web",
+        "534 backend tests + mobile auth/RBAC widget tests"
+      ]
+    }
+  ]
+}
